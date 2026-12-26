@@ -4,6 +4,8 @@ import { Mic } from './mic.js';
 import { Lane } from './lane.js';
 import { startTv } from './tv.js';
 import { noteParts } from './parts.js';
+import { decode } from './ultrastar.js';
+import { kind, match } from './folder.js';
 import { $, $$, esc, fmt, LEVELS, rank, stars, awards, parts } from './ui.js';
 const store = { get: (k) => { try { return localStorage.getItem(`karaokay.${k}`); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(`karaokay.${k}`, v); } catch {} } };
 const q = new URLSearchParams(location.search), key = q.get('k') || '', isTv = q.has('tv'); let cfg = {};
@@ -57,6 +59,23 @@ function phone() {
   $('#p-hits').onclick = act(async (e) => { const b = e.target.closest('[data-yt]'); if (!b) return; const r = await net.call('import', { yt: b.dataset.yt, title: b.dataset.title }); if (!r.queued) await net.call('pick', { id: r.songId }); $('#p-tabs [data-tab=lib]').click(); });
   $('#p-file').onchange = act(async (e) => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; if (f.size > 150e6) throw new Error('Filen är för stor (högst 150 MB)'); $('#p-up').textContent = 'Laddar upp …'; try { const r = await fetch(`${BASE}upload?name=${encodeURIComponent(f.name)}&k=${encodeURIComponent(room.key)}`, { method: 'POST', body: f }); if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'Uppladdningen misslyckades'); } finally { $('#p-up').textContent = 'Ladda upp en ljudfil'; } $('#p-tabs [data-tab=lib]').click(); });
 
+  // Mappimport: filerna skickas en i taget, och sedan sköter servern resten
+  let plan = null, sending = false; const info = (t) => { $('#f-info').textContent = t; };
+  addEventListener('beforeunload', (e) => { if (sending) e.preventDefault(); });
+  $('#f-dir').onchange = act(async (e) => {
+    const all = [...e.target.files], at = new Map(all.map((f) => [f.webkitRelativePath || f.name, f])); e.target.value = ''; info('Läser mappen …'); const txts = [];
+    for (const [p, f] of at) if (kind(p) === 'txt' && f.size < 2e6) txts.push({ path: p, text: decode(await f.arrayBuffer()) });
+    plan = { at, ...match([...at.keys()].filter((p) => kind(p) === 'audio'), txts, songs) }; const { make, attach, lost } = plan, n = make.length + attach.length, us = make.filter((m) => m.text).length;
+    info(n ? `${make.length} nya låtar${us ? `, varav ${us} med UltraStar-fil` : ''}.${attach.length ? ` ${attach.length} UltraStar-filer till låtar som redan finns.` : ''}` : 'Hittade inget nytt i mappen.'); $('#f-go').hidden = !n; $('#f-go').textContent = `Lägg till ${n}`;
+    $('#f-lost').hidden = !lost.length; $('#f-lost summary').textContent = `${lost.length} UltraStar-filer saknar ljudfil`; $('#f-lost p').textContent = lost.join(', ');
+  });
+  $('#f-go').onclick = act(async () => {
+    const { at, make, attach } = plan, bad = [], n = make.length + attach.length; let i = 0; sending = true; $('#f-go').hidden = true; $('#f-dir').disabled = true;
+    const send = async (url, body) => { for (let k = 0; ; k++) { const r = await fetch(`${BASE}${url}`, { method: 'POST', body }).catch(() => null); if (r?.ok) return r.json(); if (r || k > 5) throw new Error((await r?.json().catch(() => null))?.error || 'Servern svarar inte'); await new Promise((x) => setTimeout(x, 3000 * (k + 1))); } };
+    for (const m of [...attach, ...make]) { info(`Skickar ${++i} av ${n}: ${m.name}. Låt sidan vara öppen.`); try { if (m.id) await send(`ultrastar?id=${encodeURIComponent(m.id)}`, m.text); else { const f = at.get(m.audio); if (f.size > 150e6) throw new Error('för stor'); const u = m.text ? (await send('ultrastar', m.text)).us : ''; await send(`upload?bulk=1&us=${u}&name=${encodeURIComponent(`${m.name}.x1`)}`, f); } } catch (x) { bad.push(`${m.name} (${x.message})`); } }
+    sending = false; $('#f-dir').disabled = false; info(`Klart. ${n - bad.length} skickades. Du kan stänga sidan: låtarna görs i ordning en efter en.${bad.length ? ` Gick inte: ${bad.join(', ')}` : ''}`); plan = null;
+  });
+
   // Analysdatorerna: bara för den som är inloggad
   const pcs = async () => {
     const { list: l, group: gr } = await net.call('computers'), on = l.filter((c) => c.on); $('#c-sum').textContent = on.length ? `${on.length} igång` : 'ingen igång';
@@ -71,9 +90,9 @@ function phone() {
 
   function list() {
     const f = $('#p-filter').value.toLowerCase().trim(), l = songs.filter((s) => !f || `${s.title} ${s.artist}`.toLowerCase().includes(f)); $('#p-filter').hidden = songs.length < 6;
-    $('#p-lib').innerHTML = jobs.list.map((j) => `<div class="song job ${j.state}"><span><b>${esc(j.title)}</b><small>${esc(j.step)}${j.pc && j.state === 'active' ? ` · ${esc(j.pc)}` : ''}</small>${j.state === 'failed' ? `<span class="row">${j.yt ? `<button class="btn sm" data-retry="${j.yt}" data-job="${j.id}" data-title="${esc(j.title)}">Försök igen</button>` : ''}<button class="btn sm" data-dismiss="${j.id}">Dölj</button></span>` : `<i style="transform:scaleX(${j.pct / 100})"></i>`}</span></div>`).join('')
+    $('#p-lib').innerHTML = jobs.list.map((j) => `<div class="song job ${j.state}"><span><b>${esc(j.title)}</b><small>${esc(j.step)}${j.pc && j.state === 'active' ? ` · ${esc(j.pc)}` : ''}</small>${j.state === 'failed' ? `<span class="row">${j.yt ? `<button class="btn sm" data-retry="${j.yt}" data-job="${j.id}" data-title="${esc(j.title)}">Försök igen</button>` : ''}<button class="btn sm" data-dismiss="${j.id}">Dölj</button></span>` : `<i style="transform:scaleX(${j.pct / 100})"></i>`}</span></div>`).join('') + (jobs.more ? `<p class="note">${jobs.more} låtar till väntar i kön.</p>` : '')
       + l.map((s) => { const q = room?.queue.some((x) => x.id === s.id); return `<div class="song"><button class="add" data-id="${esc(s.id)}" ${q ? 'disabled' : ''}>${s.image ? `<img src="${esc(s.image)}" alt="" loading="lazy">` : ''}<span><b>${esc(s.title)}</b><small>${q ? 'Ligger i kön' : esc([s.artist, fmt(s.duration)].filter(Boolean).join(' · '))}</small></span></button><button class="more" data-more="${esc(s.id)}" aria-label="Mer om ${esc(s.title)}">⋯</button></div>`; }).join('') || (songs.length ? '<p class="note">Ingen låt matchar.</p>' : '');
-    $('#p-off').hidden = jobs.online; $('#p-pcs').hidden = !full; if (full && !$('#p-pcs').open) $('#c-sum').textContent = jobs.online ? 'igång' : 'ingen igång';
+    $('#p-off').hidden = jobs.online; $('#p-pcs').hidden = $('#f-box').hidden = !full; if (full && !$('#p-pcs').open) $('#c-sum').textContent = jobs.online ? 'igång' : 'ingen igång';
   }
   function onRoom(r) { room = r; err(r.error); mic.sending = (r.phase === 'load' || r.phase === 'play') && !!mine()?.sing; show(); list(); }
   function show() {

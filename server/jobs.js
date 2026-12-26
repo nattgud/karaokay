@@ -2,6 +2,7 @@
 // Varje låt går till den dator som väntas bli klar först: snabb och ledig vinner, men en upptagen snabb dator kan slå en ledig långsam.
 import crypto from 'crypto';
 
+const rank = (j) => (j.data.group ? 2 : j.data.bulk ? 1 : 0);
 export class Jobs {
   constructor(speeds) { this.jobs = new Map(); this.pcs = new Map(); this.speeds = speeds || { get: () => null, set: () => {} }; this.onChange = () => {}; this.onPcs = () => {}; setInterval(() => this.sweep(), 1000).unref(); }
   get online() { return [...this.pcs.values()].some((p) => this.up(p)); }
@@ -23,7 +24,7 @@ export class Jobs {
   // Planerar kön: varje låt till den som blir klar först. Ger ut dem vars dator väntar just nu.
   plan() {
     const on = [...this.pcs.values()].filter((p) => p.name !== undefined && this.up(p)), at = new Map(on.map((p) => [p.id, this.left(p)])), out = new Map();
-    for (const j of [...this.jobs.values()].sort((a, b) => !!a.data.group - !!b.data.group)) { // egna låtar först
+    for (const j of [...this.jobs.values()].sort((a, b) => rank(a) - rank(b))) { // önskade låtar först, sedan mappimporten och sist gruppens
       if (j.kind !== 'song' || j.state !== 'queued') continue; const ok = on.filter((p) => this.can(p, j)); let l = ok.filter((p) => !j.tried.has(p.id)); if (!l.length) l = ok; if (!l.length) continue;
       const best = l.reduce((a, b) => (at.get(b.id) + this.need(b, j) < at.get(a.id) + this.need(a, j) ? b : a)); if (!at.get(best.id) && !out.has(best.id)) out.set(best.id, j); at.set(best.id, at.get(best.id) + this.need(best, j)); j.plan = best.id;
     }
@@ -60,6 +61,7 @@ export class Jobs {
   fail(id, by, msg) {
     const j = this.jobs.get(id); if (!j || !['queued', 'active'].includes(j.state) || (by && !this.owns(id, by))) return; if (j.by) j.tried.add(j.by);
     if (j.kind === 'song' && j.by && j.tried.size < 3 && [...this.pcs.values()].some((p) => p.name !== undefined && this.up(p) && this.can(p, j) && !j.tried.has(p.id))) { Object.assign(j, { state: 'queued', by: null, pc: null, pct: 0, step: 'Försöker på en annan dator', at: Date.now() }); this.onChange(j); this.onPcs(); return this.deal(); }
+    if (j.data.bulk && j.by && (!by || /tappade kontakten/.test(msg)) && (j.lost = (j.lost || 0) + 1) < 5) { Object.assign(j, { state: 'queued', by: null, pc: null, pct: 0, step: 'Väntar på en ledig dator', at: Date.now() }); this.onChange(j); this.onPcs(); return this.deal(); } // mappimport: datorn somnade, försök igen när den är tillbaka
     j.state = 'failed'; j.step = String(msg).slice(0, 300); j.at = Date.now(); j.no(new Error(j.step)); this.onChange(j); this.onPcs();
   }
   sweep() {
@@ -72,6 +74,9 @@ export class Jobs {
     this.deal();
   }
   drop(id) { const p = this.pcs.get(id); if (!p) return; const j = this.active(p); p.wait.song?.(null); p.wait.search?.(null); this.pcs.delete(id); if (j) this.fail(j.id, null, 'Datorn kopplades bort'); this.onPcs(); }
+  count(bulk) { return [...this.jobs.values()].filter((j) => j.kind === 'song' && !j.data.group && !!j.data.bulk === bulk && ['queued', 'active'].includes(j.state)).length; }
+  // Till skärmarna: det som pågår, felen och början av kön
+  brief() { const l = this.songs(), q = l.filter((j) => j.state === 'queued'), f = l.filter((j) => j.state === 'failed'); return { list: [...l.filter((j) => j.state === 'active'), ...f.slice(-20), ...q.slice(0, 5)], more: Math.max(0, q.length - 5) }; }
   songs() { return [...this.jobs.values()].filter((j) => j.kind === 'song' && !j.data.group && (j.state !== 'done')).map((j) => ({ id: j.id, songId: j.data.songId, title: j.data.title, state: j.state, step: j.step, pct: j.pct, yt: j.data.yt, pc: j.pc })); }
   state(id) { const p = this.pcs.get(id); if (!p || !this.up(p)) return { on: false }; const j = this.active(p); return { on: true, gpu: p.gpu, load: p.load, min: Math.max(1, Math.round((20 + 240 * this.speed(p)) / 60)), ...(j ? { song: j.data.group ? 'en låt åt gruppen' : j.data.title, pct: j.pct } : {}) }; }
 }

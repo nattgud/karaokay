@@ -13,7 +13,7 @@ const fnOr = (f) => (typeof f === 'function' ? f : () => {});
 export class Lobby {
   constructor(io, lib, jobs, scores, dataDir, pcs, group) {
     this.io = io; this.pcs = pcs; this.group = group; this.scores = scores; this.lib = lib; this.jobs = jobs; this.takes = path.join(dataDir, 'takes'); this.rooms = new Map(); let last = 0;
-    const tell = () => { last = Date.now(); io.emit('jobs', { list: jobs.songs(), online: jobs.online }); };
+    const tell = () => { last = Date.now(); io.emit('jobs', { ...jobs.brief(), online: jobs.online }); };
     jobs.onPcs = tell; jobs.onChange = (j) => { if (j.kind !== 'song') return; if (j.state !== 'active' || Date.now() - last > 300) tell(); if (j.state === 'done') io.emit('library', lib.list()); };
     setInterval(tell, 10000).unref();
     io.on('connection', (s) => this.connect(s));
@@ -31,7 +31,7 @@ export class Lobby {
     // Den som bara har en rumsnyckel (QR-koden) kommer bara in i just det rummet
     const enter = (code) => { const r = this.rooms.get(text(code, 8).toUpperCase()); if (!r || (!s.data.full && s.data.key !== r.key)) throw new Error('Rummet finns inte'); return r; };
     s.on('time', (cb) => fnOr(cb)(Date.now()));
-    s.emit('library', this.lib.list()); s.emit('jobs', { list: this.jobs.songs(), online: this.jobs.online });
+    s.emit('library', this.lib.list()); s.emit('jobs', { ...this.jobs.brief(), online: this.jobs.online });
 
     on('tv', (d) => { if (s.data.room) return {}; if (!d.code && !s.data.full) throw new Error('Logga in först'); const r = d.code ? enter(d.code) : this.create(); s.data.room = r; r.tvs.add(s); s.join(r.code); r.sync(); return { room: r.view(), resume: r.phase === 'load' ? r.loadMsg() : null }; });
     on('join', (d) => {
@@ -73,7 +73,7 @@ export class Lobby {
     on('mic', (d) => { s.data.player.mic = !!d.on; const r = room(); r.sync(); r.tryGo(); });
     on('set', (d) => { const r = host(); if (r.phase !== 'lobby') return; if ('guide' in d) r.guide = [0, 0.25, 0.6].includes(d.guide) ? d.guide : 0; if ('rec' in d) r.rec = !!d.rec; r.sync(); });
     on('search', async (d) => { room(); const q = text(d.q, 120); if (!q) throw new Error('Skriv något att söka efter'); if (!this.jobs.online) throw new Error('Analysdatorn är inte igång'); if (s.data.searching) throw new Error('Vänta på förra sökningen'); s.data.searching = true; try { return { hits: await this.jobs.add('search', { q }).done }; } finally { s.data.searching = false; } });
-    on('import', (d) => { room(); if (!/^[\w-]{11}$/.test(d.yt || '')) throw new Error('Ogiltig låt'); const songId = `yt-${d.yt}`; if (this.lib.has(songId)) return { songId }; if (this.jobs.songs().filter((j) => j.state !== 'failed').length >= 10) throw new Error('Kön är full'); this.jobs.add('song', { songId, yt: d.yt, title: text(d.title, 100) }); return { songId, queued: true }; });
+    on('import', (d) => { room(); if (!/^[\w-]{11}$/.test(d.yt || '')) throw new Error('Ogiltig låt'); const songId = `yt-${d.yt}`; if (this.lib.has(songId)) return { songId }; if (this.jobs.count(false) >= 10) throw new Error('Kön är full'); this.jobs.add('song', { songId, yt: d.yt, title: text(d.title, 100) }); return { songId, queued: true }; });
     // Låtkön: alla får lägga till, även medan någon sjunger
     on('pick', (d) => { const r = room(); if (!this.lib.has(String(d.id))) throw new Error('Låten finns inte'); if (r.queue.some((x) => x.id === d.id)) throw new Error('Låten ligger redan i kön'); if (r.queue.length >= 30) throw new Error('Kön är full'); r.queue.push({ id: d.id, by: s.data.player.id, name: s.data.player.name, singers: [s.data.player.id] }); r.sync(); });
     on('unpick', (d) => { const r = room(), x = r.queue.find((q) => q.id === d.id); if (!x) return; if (x.by !== s.data.player.id && r.host !== s.data.player.id) throw new Error('Bara värden kan ta bort andras låtar'); if (r.busy(x)) throw new Error('Låten spelas just nu'); r.queue = r.queue.filter((q) => q !== x); r.sync(); });

@@ -43,6 +43,8 @@
         <p class="note">Välj en version med sång. Spelet tar bort sången själv.</p>
         <div id="p-hits"></div>
         <label class="btn file"><span id="p-up">Ladda upp en ljudfil</span><input id="p-file" type="file" accept="audio/*,video/mp4"></label>
+        <details id="f-box" class="box" hidden><summary>Lägg till en hel mapp</summary><p class="note">Gör det på en dator. Välj en mapp med ljudfiler, gärna med UltraStar-filer (.txt) bredvid. Undermappar följer med.</p>
+          <label class="btn file"><span>Välj mapp</span><input id="f-dir" type="file" webkitdirectory multiple></label><p id="f-info" class="note" role="status"></p><details id="f-lost" hidden><summary></summary><p class="note"></p></details><button id="f-go" class="btn main" hidden></button></details>
       </section>
       <details id="p-pcs" class="box" hidden><summary>Analysdatorer <span id="c-sum" class="dim"></span></summary>
         <p class="note">De tar emot nya låtar och gör om dem till spel. Servern väljer den som blir klar först.</p><ul id="c-list" class="rows"></ul>

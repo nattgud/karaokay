@@ -16,6 +16,7 @@ import { Jobs } from './jobs.js';
 import { Lobby } from './rooms.js';
 import { Scores } from './scores.js';
 import { writeDemo } from './demo.js';
+import { fit, parse } from '../public/js/ultrastar.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), DATA = path.resolve(process.env.DATA_DIR || path.join(ROOT, 'data'));
 const PORT = Number(process.env.PORT) || 3200, SPORT = Number(process.env.HTTPS_PORT) || 0, PASS = process.env.SITE_PASSWORD || '', WKEY = process.env.WORKER_KEY || '';
@@ -48,12 +49,26 @@ app.put('/songs/:id', express.json({ limit: '3mb' }), (q, r) => {
   if (!full(q.headers)) return r.sendStatus(403);
   try { const s = lib.edit(q.params.id, q.body || {}); io.emit('library', lib.list()); r.json({ ok: true, v: s.v }); } catch (e) { r.status(400).json({ error: e.message }); }
 });
+// Uppladdade låtar väntar på disk, så att kön överlever en omstart. En UltraStar-fil läggs på när analysen är klar.
+const us = new Map();
+function queue(id, u) {
+  const to = path.join(uploads, id), clean = () => { fs.rmSync(to, { force: true }); fs.rmSync(`${to}.json`, { force: true }); };
+  jobs.add('song', { songId: id, upload: id, title: u.title, bulk: !!u.bulk }).done.then(() => { if (u.us) try { const m = lay(id, u.us); console.log(`UltraStar ${Math.round(m * 100)} %: ${u.title}`); } catch (e) { console.log(`UltraStar passade inte: ${u.title}. ${e.message}`); } io.emit('library', lib.list()); }, () => {}).finally(clean);
+}
+function lay(id, text) { const s = lib.get(id); if (!s) throw new Error('Låten finns inte'); const x = parse(text), f = fit(s, x); if (f.match < 0.35 || !f.notes.length) throw new Error(`Filen stämmer bara med ${Math.round(f.match * 100)} % av sången`); const root = s.key.pcs[0]; lib.edit(id, { title: x.title || s.title, artist: x.artist || s.artist, key: { root, minor: / moll$/.test(s.key.name) }, notes: f.notes, chords: s.chords, lyrics: f.lyrics.length ? f.lyrics : s.lyrics || [] }); return f.match; }
+app.post('/ultrastar', express.text({ type: () => true, limit: '2mb' }), (q, r) => {
+  if (!full(q.headers)) return r.sendStatus(403); const text = String(q.body || ''); try { parse(text); } catch (e) { return r.status(400).json({ error: e.message }); }
+  if (q.query.id) { try { const m = lay(String(q.query.id), text); io.emit('library', lib.list()); return r.json({ ok: true, match: m }); } catch (e) { return r.status(400).json({ error: e.message }); } }
+  if (us.size > 50) us.clear(); const id = crypto.randomBytes(9).toString('base64url'); us.set(id, text); r.json({ ok: true, us: id });
+});
 app.post('/upload', async (q, r) => { // filen skickas rå i anropet
   if (!full(q.headers) && !lobby.keyOk(q.query.k)) return r.sendStatus(403);
-  if (jobs.songs().filter((j) => j.state !== 'failed').length >= 10) return r.status(429).json({ error: 'Kön är full' });
-  const id = `up-${crypto.randomBytes(6).toString('hex')}`, to = path.join(uploads, id), title = String(q.query.name || 'Låt').replace(/\.\w{2,4}$/, '').replace(/[\u0000-\u001f<>]/g, '').slice(0, 100); let n = 0;
-  try { await pipeline(q, async function* (src) { for await (const c of src) { n += c.length; if (n > 150e6) throw new Error('Filen är för stor (högst 150 MB)'); yield c; } }, fs.createWriteStream(to)); } catch (e) { fs.rmSync(to, { force: true }); return r.status(400).json({ error: e.message }); }
-  jobs.add('song', { songId: id, upload: id, title }).done.catch(() => {}).finally(() => fs.rmSync(to, { force: true })); r.json({ ok: true, songId: id });
+  const bulk = q.query.bulk === '1' && full(q.headers); if (jobs.count(bulk) >= (bulk ? 1000 : 10)) return r.status(429).json({ error: 'Kön är full' });
+  const disk = await fs.promises.statfs(uploads).catch(() => null); if (disk && disk.bavail * disk.bsize < 3e9) return r.status(507).json({ error: 'Servern har för lite ledigt utrymme' });
+  const tmp = path.join(uploads, `ny-${crypto.randomBytes(6).toString('hex')}.part`), sum = crypto.createHash('sha256'), title = String(q.query.name || 'Låt').replace(/\.\w{2,4}$/, '').replace(/[\u0000-\u001f<>]/g, '').slice(0, 100); let n = 0;
+  try { await pipeline(q, async function* (src) { for await (const c of src) { n += c.length; if (n > 150e6) throw new Error('Filen är för stor (högst 150 MB)'); sum.update(c); yield c; } }, fs.createWriteStream(tmp)); } catch (e) { fs.rmSync(tmp, { force: true }); return r.status(400).json({ error: e.message }); }
+  const id = `up-${sum.digest('hex').slice(0, 12)}`, to = path.join(uploads, id); if (lib.has(id) || fs.existsSync(to)) { fs.rmSync(tmp, { force: true }); return r.json({ ok: true, songId: id, had: true }); } // samma fil igen
+  fs.renameSync(tmp, to); const u = { title, bulk, us: bulk && us.get(q.query.us) || null }; us.delete(q.query.us); fs.writeFileSync(`${to}.json`, JSON.stringify(u)); queue(id, u); r.json({ ok: true, songId: id });
 });
 
 // Processorgruppen
@@ -100,6 +115,7 @@ const server = http.createServer(app), io = new Server({ serveClient: false, pin
 io.attach(server);
 io.use((s, next) => { s.data.full = full(s.handshake.headers); s.data.key = s.handshake.auth?.k; next(s.data.full || lobby.keyOk(s.data.key) ? undefined : new Error('login')); });
 const lobby = new Lobby(io, lib, jobs, new Scores(path.join(DATA, 'scores.json')), DATA, pcs, group);
+for (const f of fs.readdirSync(uploads)) { const m = /^(up-[0-9a-f]{12})\.json$/.exec(f); if (m && fs.existsSync(path.join(uploads, m[1])) && !lib.has(m[1])) try { queue(m[1], JSON.parse(fs.readFileSync(path.join(uploads, f), 'utf8'))); } catch {} else if (f.endsWith('.part')) fs.rmSync(path.join(uploads, f), { force: true }); }
 server.listen(PORT, () => console.log(`Karaokay: http://localhost:${PORT}   TV: http://localhost:${PORT}/?tv`));
 
 if (SPORT) { // mobilens mikrofon kräver https, även hemma. Certifikatet är eget, så mobilen varnar första gången.

@@ -84,6 +84,7 @@ Navet är som standard `https://anderssondavid.se/karaokay`. Vill du ha en egen 
 - Sångtext från [LRCLIB](https://lrclib.net) (gratis, ingen nyckel). Artist och titel skickas dit. Texten tidsätts ord för ord med det Whisper hör i låten, och finns ingen text som stämmer används Whispers egen.
 - Solo eller duett. I en duett turas sångarna om och sjunger refrängen ihop. Vem som sjunger vilken rad går att ändra i redigeraren.
 - Låtkö som alla kan fylla på, tre svårighetsgrader, topplista per låt och kvällens ställning.
+- Lägg till en hel mapp från en dator: välj en mapp med ljudfiler, gärna med UltraStar-filer bredvid. Spelet parar ihop dem, hoppar över det som redan finns och gör i ordning låtarna en efter en.
 - UltraStar-filer (.txt): läs in en färdig melodi med text i redigeraren. Filen passas in mot sången, även om den är gjord för en annan video eller tonart.
 - Redigerare för melodi, ackord, tonart och text: tryck på ⋯ vid låten och välj Redigera. Bäst på dator. Originalet sparas som `original.json` i låtens mapp.
 
