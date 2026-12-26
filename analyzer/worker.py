@@ -118,6 +118,18 @@ def post(job, what, **data):
     return r.json()
 
 
+def stubborn(send):
+    """Försöker i två minuter, så att en färdig låt inte går förlorad när servern startar om"""
+    end = time.time() + 120
+    while True:
+        try:
+            return send()
+        except requests.RequestException as e:
+            if (e.response is not None and e.response.status_code < 500) or time.time() > end:
+                raise
+            time.sleep(3)
+
+
 def search(q):
     with yt_dlp.YoutubeDL({**OPTS, 'extract_flat': True}) as y:
         res = y.extract_info(f'ytsearch12:{q}', download=False)
@@ -153,8 +165,11 @@ def song(job, tmp, progress):
     names = sorted(os.listdir(out), key=lambda n: n == 'song.json')  # song.json sist: då finns resten redan
     for k, n in enumerate(names):
         progress('Laddar upp', 92 + k)
-        with open(os.path.join(out, n), 'rb') as f:
-            requests.put(f"{URL}/worker/song/{job['songId']}/{n}", data=f, headers={**HEAD, 'X-Job': job['id']}, timeout=600).raise_for_status()
+
+        def send():
+            with open(os.path.join(out, n), 'rb') as f:
+                requests.put(f"{URL}/worker/song/{job['songId']}/{n}", data=f, headers={**HEAD, 'X-Job': job['id']}, timeout=600).raise_for_status()
+        stubborn(send)
     return secs
 
 
@@ -193,7 +208,7 @@ def handle(job):
         busy.clear()
         stop.set()
         shutil.rmtree(tmp, ignore_errors=True)
-    post(job['id'], 'done', result=None, secs=secs)
+    stubborn(lambda: post(job['id'], 'done', result=None, secs=secs))
 
 
 def loop(kind):

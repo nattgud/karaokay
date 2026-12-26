@@ -1,10 +1,20 @@
 // Jobbkön till analysdatorerna. De frågar efter jobb (long poll), så inga portar behöver öppnas hemma.
 // Varje låt går till den dator som väntas bli klar först: snabb och ledig vinner, men en upptagen snabb dator kan slå en ledig långsam.
 import crypto from 'crypto';
+import fs from 'fs';
 
 const rank = (j) => (j.data.group ? 2 : j.data.bulk ? 1 : 0);
 export class Jobs {
-  constructor(speeds) { this.jobs = new Map(); this.pcs = new Map(); this.speeds = speeds || { get: () => null, set: () => {} }; this.onChange = () => {}; this.onPcs = () => {}; setInterval(() => this.sweep(), 1000).unref(); }
+  constructor(speeds, file) { this.file = file; this.jobs = new Map(); this.pcs = new Map(); this.speeds = speeds || { get: () => null, set: () => {} }; this.onChange = () => {}; this.onPcs = () => {}; setInterval(() => this.sweep(), 1000).unref(); }
+  // Kön sparas på disk, så att den överlever att servern startar om. En dator som är mitt i en låt fortsätter med samma jobb.
+  restore(ok) {
+    let l = []; try { l = JSON.parse(fs.readFileSync(this.file, 'utf8')); } catch (e) { if (e.code !== 'ENOENT') console.log(`Kön gick inte att läsa: ${e.message}`); }
+    for (const x of l) if (ok(x.data)) { const j = { ...x, at: x.state === 'failed' ? x.at : Date.now(), tried: new Set(x.tried) }; j.done = new Promise((y, n) => { j.ok = y; j.no = n; }); j.done.catch(() => {}); if (j.state === 'failed') j.no(new Error(j.step)); this.jobs.set(j.id, j); }
+  }
+  changed(j) {
+    if (this.file) { const l = [...this.jobs.values()].filter((x) => x.kind === 'song' && !x.data.group && x.state !== 'done'), v = l.map((x) => `${x.id}${x.state}${x.by}`).join(); if (v !== this.saved) try { fs.writeFileSync(`${this.file}.part`, JSON.stringify(l.map(({ id, kind, data, state, step, pct, at, start, by, pc, tried, lost }) => ({ id, kind, data, state, step, pct, at, start, by, pc, lost, tried: [...tried] })))); fs.renameSync(`${this.file}.part`, this.file); this.saved = v; } catch (e) { console.log(`Kön gick inte att spara: ${e.message}`); } }
+    this.onChange(j);
+  }
   get online() { return [...this.pcs.values()].some((p) => this.up(p)); }
   up(p) { return p.wait.search || p.wait.song || Date.now() - p.seen < (this.active(p) ? 90000 : 12000); }
   active(p) { return [...this.jobs.values()].find((j) => j.kind === 'song' && j.state === 'active' && j.by === p.id); }
@@ -20,7 +30,7 @@ export class Jobs {
   can(p, j) { if (p.away && (j.data.upload || p.id === `grupp-${j.data.group}` || (p.id === 'gruppen' && j.data.group))) return false; if (j.data.group) return p.away || this.speeds.share?.(p.id); return !p.away || ![...this.pcs.values()].some((x) => !x.away && x.name !== undefined && this.up(x)); }
   helpers(but) { return [...this.pcs.values()].filter((p) => p.id !== but && p.id !== 'gruppen' && this.up(p) && (p.away || this.speeds.share?.(p.id))).length; }
   spare() { if ([...this.jobs.values()].some((j) => j.kind === 'song' && j.state === 'queued')) return null; return [...this.pcs.values()].filter((p) => !p.away && p.wait.song && this.speeds.share?.(p.id) && !(p.load > 0.5) && !p.cramped).sort((a, b) => this.speed(a) - this.speed(b))[0] || null; }
-  cancel(id) { const j = this.jobs.get(id); if (!j) return; if (['queued', 'active'].includes(j.state)) { j.state = 'failed'; j.no(new Error('Avbruten')); } this.jobs.delete(id); this.onChange(j); }
+  cancel(id) { const j = this.jobs.get(id); if (!j) return; if (['queued', 'active'].includes(j.state)) { j.state = 'failed'; j.no(new Error('Avbruten')); } this.jobs.delete(id); this.changed(j); }
   // Planerar kön: varje låt till den som blir klar först. Ger ut dem vars dator väntar just nu.
   plan() {
     const on = [...this.pcs.values()].filter((p) => p.name !== undefined && this.up(p)), at = new Map(on.map((p) => [p.id, this.left(p)])), out = new Map();
@@ -38,9 +48,9 @@ export class Jobs {
     const same = kind === 'song' && [...this.jobs.values()].find((j) => j.data.songId === data.songId && ['queued', 'active'].includes(j.state)); if (same) return same;
     const j = { id: crypto.randomUUID(), kind, data, state: 'queued', step: 'Väntar på en ledig dator', pct: 0, at: Date.now(), tried: new Set() };
     j.done = new Promise((ok, no) => { j.ok = ok; j.no = no; }); j.done.catch(() => {});
-    this.jobs.set(j.id, j); this.deal(); this.onChange(j); return j;
+    this.jobs.set(j.id, j); this.deal(); this.changed(j); return j;
   }
-  take(j, p) { j.state = 'active'; j.at = j.start = Date.now(); j.by = p.id; j.pc = p.name; j.step = 'Startar'; this.onChange(j); this.onPcs(); return { id: j.id, kind: j.kind, ...j.data }; }
+  take(j, p) { j.state = 'active'; j.at = j.start = Date.now(); j.by = p.id; j.pc = p.name; j.step = 'Startar'; this.changed(j); this.onPcs(); return { id: j.id, kind: j.kind, ...j.data }; }
   // Ger nästa jobb till datorn, eller null efter ms millisekunder
   next(kind, p, ms, gone) {
     p.wait[kind]?.(null);
@@ -50,26 +60,26 @@ export class Jobs {
     });
   }
   owns(id, by) { const j = this.jobs.get(id); return !!j && j.state === 'active' && j.by === by; }
-  dismiss(id) { const j = this.jobs.get(id); if (j?.state === 'failed') { this.jobs.delete(id); this.onChange(j); } }
-  progress(id, by, step, pct) { if (!this.owns(id, by)) return false; const j = this.jobs.get(id); j.at = Date.now(); if (step) { j.step = String(step).slice(0, 120); j.pct = Number(pct) || 0; this.onChange(j); } return true; }
+  dismiss(id) { const j = this.jobs.get(id); if (j?.state === 'failed') { this.jobs.delete(id); this.changed(j); } }
+  progress(id, by, step, pct) { if (!this.owns(id, by)) return false; const j = this.jobs.get(id); j.at = Date.now(); if (step) { j.step = String(step).slice(0, 120); j.pct = Number(pct) || 0; this.changed(j); } return true; }
   finish(id, by, result, secs) {
     if (!this.owns(id, by)) return; const j = this.jobs.get(id); j.state = 'done'; j.pct = 100; j.step = 'Klar'; j.at = Date.now();
     if (j.kind === 'song' && secs > 30) { const p = this.pcs.get(by), v = Math.max(0.05, ((Date.now() - j.start) / 1000 - 20) / secs), o = this.speeds.get(by); if (p && !(p.load > 0.5)) this.speeds.set(by, o ? o * 0.6 + v * 0.4 : v); } // lär sig hur snabb datorn är på riktigt
-    j.ok(result); this.onChange(j); this.onPcs(); this.deal();
+    j.ok(result); this.changed(j); this.onPcs(); this.deal();
   }
   // Misslyckas en dator får en annan försöka, om det finns någon
   fail(id, by, msg) {
     const j = this.jobs.get(id); if (!j || !['queued', 'active'].includes(j.state) || (by && !this.owns(id, by))) return; if (j.by) j.tried.add(j.by);
-    if (j.kind === 'song' && j.by && j.tried.size < 3 && [...this.pcs.values()].some((p) => p.name !== undefined && this.up(p) && this.can(p, j) && !j.tried.has(p.id))) { Object.assign(j, { state: 'queued', by: null, pc: null, pct: 0, step: 'Försöker på en annan dator', at: Date.now() }); this.onChange(j); this.onPcs(); return this.deal(); }
-    if (j.data.bulk && j.by && (!by || /tappade kontakten/.test(msg)) && (j.lost = (j.lost || 0) + 1) < 5) { Object.assign(j, { state: 'queued', by: null, pc: null, pct: 0, step: 'Väntar på en ledig dator', at: Date.now() }); this.onChange(j); this.onPcs(); return this.deal(); } // mappimport: datorn somnade, försök igen när den är tillbaka
-    j.state = 'failed'; j.step = String(msg).slice(0, 300); j.at = Date.now(); j.no(new Error(j.step)); this.onChange(j); this.onPcs();
+    if (j.kind === 'song' && j.by && j.tried.size < 3 && [...this.pcs.values()].some((p) => p.name !== undefined && this.up(p) && this.can(p, j) && !j.tried.has(p.id))) { Object.assign(j, { state: 'queued', by: null, pc: null, pct: 0, step: 'Försöker på en annan dator', at: Date.now() }); this.changed(j); this.onPcs(); return this.deal(); }
+    if (j.kind === 'song' && !j.data.group && j.by && (!by || /tappade kontakten/.test(msg)) && (j.lost = (j.lost || 0) + 1) < 5) { Object.assign(j, { state: 'queued', by: null, pc: null, pct: 0, step: 'Väntar på en ledig dator', at: Date.now() }); this.changed(j); this.onPcs(); return this.deal(); } // datorn stängdes av eller somnade: försök igen när någon dator är tillbaka
+    j.state = 'failed'; j.step = String(msg).slice(0, 300); j.at = Date.now(); j.no(new Error(j.step)); this.changed(j); this.onPcs();
   }
   sweep() {
     const now = Date.now(), was = this.was, on = [...this.pcs.values()].filter((p) => this.up(p)).map((p) => p.id).join(); this.was = on; if (was !== undefined && was !== on) this.onPcs();
     for (const j of this.jobs.values()) {
       if (j.state === 'active' && now - j.at > 90000) this.fail(j.id, null, 'Analysdatorn slutade svara');
       if (j.kind === 'search' && j.state === 'queued' && now - j.at > 25000) this.fail(j.id, null, 'Ingen analysdator är igång');
-      if (['done', 'failed'].includes(j.state) && now - j.at > 600000) this.jobs.delete(j.id);
+      if (['done', 'failed'].includes(j.state) && now - j.at > (j.state === 'failed' && j.kind === 'song' ? 7 * 86400000 : 600000)) this.jobs.delete(j.id); // fel ligger kvar så att man hinner se dem
     }
     this.deal();
   }

@@ -26,7 +26,7 @@ if (process.env.NODE_ENV === 'production' && (!PASS || WKEY.length < 16)) { cons
 
 const songs = path.resolve(process.env.SONGS_DIR || path.join(DATA, 'songs')), uploads = path.join(DATA, 'uploads'); fs.mkdirSync(uploads, { recursive: true }); fs.mkdirSync(songs, { recursive: true });
 if (process.env.DEMO) writeDemo(songs); else fs.rmSync(path.join(songs, 'demo'), { recursive: true, force: true }); // testlåten finns bara i testerna
-const lib = new Library(songs), pcs = new Computers(path.join(DATA, 'computers.json'), path.join(ROOT, 'analyzer')), jobs = new Jobs(pcs.speeds);
+const lib = new Library(songs), pcs = new Computers(path.join(DATA, 'computers.json'), path.join(ROOT, 'analyzer')), jobs = new Jobs(pcs.speeds, path.join(DATA, 'queue.json'));
 const store = new Store({ file: path.join(DATA, 'store.json'), lib, known: (id) => id.startsWith('egen-') || pcs.list().some((c) => c.id === id), using: () => lobby.using(), onChange: () => { clearTimeout(store.t); store.t = setTimeout(() => io.emit('library', lib.list()), 1000); } });
 lib.mark = (r) => (store.can(r.id) ? r : { ...r, off: true });
 const same = (a, b) => { const h = (x) => crypto.createHash('sha256').update(String(x)).digest(); return crypto.timingSafeEqual(h(a), h(b)); };
@@ -133,6 +133,7 @@ const server = http.createServer(app), io = new Server({ serveClient: false, pin
 io.attach(server);
 io.use((s, next) => { s.data.full = full(s.handshake.headers); s.data.key = s.handshake.auth?.k; next(s.data.full || lobby.keyOk(s.data.key) ? undefined : new Error('login')); });
 const lobby = new Lobby(io, lib, jobs, new Scores(path.join(DATA, 'scores.json')), DATA, pcs, group, auth, store);
+jobs.restore((d) => ID.test(d.songId) && (!d.upload || fs.existsSync(path.join(uploads, d.upload))));
 for (const f of fs.readdirSync(uploads)) { const m = /^(up-[0-9a-f]{12})\.json$/.exec(f); if (m && fs.existsSync(path.join(uploads, m[1])) && !lib.has(m[1])) try { queue(m[1], JSON.parse(fs.readFileSync(path.join(uploads, f), 'utf8'))); } catch {} else if (f.endsWith('.part')) fs.rmSync(path.join(uploads, f), { force: true }); }
 server.listen(PORT, () => console.log(`Karaokay: http://localhost:${PORT}   TV: http://localhost:${PORT}/?tv`));
 
