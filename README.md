@@ -118,6 +118,15 @@ Servrar som är med hjälper varandra att göra i ordning låtar. Du väljer sj�
 
 Navet är som standard `https://anderssondavid.se/karaokay`. Vill du ha en egen grupp startar du en server med `GROUP_HUB=1` och anger dess adress i `GROUP_URL` på de andra.
 
+## Öva eller tävla
+
+Värden väljer läge överst på mobilen. **Öva** är fri sång med en gemensam kö, ensam eller i duett. I **Tävling** turas alla om, samlar poäng och får en vinnare på prispallen.
+
+- **Låtar per spelare:** 1, 2, 3 eller 5. Alla sjunger en låt per runda, och den som leder sjunger sist.
+- **Vilka låtar:** slumpa bland alla, slumpa från en eller flera genrer, eller låt var och en välja sina egna. Låtar som inte sjungits i en tidigare tävling i rummet kommer först.
+- **Poäng:** procenten gånger 10. Medel ger 15 % extra och Svår 50 %, så att alla kan välja en nivå som passar.
+- **Byt låt** går en gång per slumpad låt. Värden kan hoppa över en låt (0 poäng). En avbruten låt sjungs om.
+
 ## Dela på mobiler
 
 Alla behöver inte en egen mobil. En räcker till hela sällskapet.

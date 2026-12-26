@@ -76,7 +76,7 @@ export class Match {
     }
     return r;
   }
-  live(now) { // poäng och utmärkelser sedan sist. gone: toner som visade sig vara grannen
-    const r = {}; for (const [id, p] of this.p) { r[id] = { gone: p.gone, fx: p.fx, s: p.scorer.score(now), cal: p.cal ? p.cal.ok : null, low: p.near.length >= 500 && p.near.reduce((a, b) => a + b, 0) < 125 }; p.gone = []; p.fx = []; } return r;
+  live(now) { // s: snittet hittills. sum: andelen av hela låten som redan är hemma, växer från noll. poäng och utmärkelser sedan sist. gone: toner som visade sig vara grannen
+    const r = {}; for (const [id, p] of this.p) { r[id] = { gone: p.gone, fx: p.fx, s: p.scorer.score(now), sum: p.scorer.score(Infinity).total, cal: p.cal ? p.cal.ok : null, low: p.near.length >= 500 && p.near.reduce((a, b) => a + b, 0) < 125 }; p.gone = []; p.fx = []; } return r;
   }
 }

@@ -3,6 +3,7 @@ import { BASE } from './net.js';
 import { chirp, CHIRPS } from './chirp.js';
 import { Lane } from './lane.js';
 import { lineParts, noteParts } from './parts.js';
+import { points, standings } from './points.js';
 import { $, esc, LEVELS, rank, stars, awards, parts } from './ui.js';
 
 export function startTv(net, code, lan) {
@@ -13,7 +14,7 @@ export function startTv(net, code, lan) {
   const halt = () => { for (const s of src) { s.onended = null; try { s.stop(); } catch {} } src = []; load = null; };
 
   async function prepare(m) {
-    halt(); const me = (load = { ...m }); lane.load(m.song); live = {}; line = -2; duet(m.singers); lyric(-10);
+    halt(); const me = (load = { ...m }); lane.load(m.song); live = {}; passed = null; line = -2; duet(m.singers); lyric(-10);
     try {
       const get = async (f) => { const r = await fetch(`${BASE}songs/${m.song.id}/${f}?k=${encodeURIComponent(room.key)}&v=${m.song.v || 1}`); if (!r.ok) throw new Error('ljudfilen saknas'); const b = await r.arrayBuffer(); return new Promise((ok, no) => ctx().decodeAudioData(b, ok, no)); };
       me.back = await get(m.song.files.backing); if (m.guide) me.voc = await get(m.song.files.vocals);
@@ -29,7 +30,7 @@ export function startTv(net, code, lan) {
     play(me.back, at, 1).onended = () => { if (load === me) net.sock.emit('ended', { run }); }; if (me.voc) play(me.voc, at, me.guide);
     const start = net.now() + (at - ac.currentTime) * 1000 + (ac.outputLatency || ac.baseLatency || 0) * 1000; net.sock.emit('started', { run, t0: start });
   });
-  net.sock.on('live', (d) => { for (const id in d) { lane.drop(+id, d[id].gone); live[id] = d[id].s; for (const fx of d[id].fx) pop(+id, fx); } scores(); });
+  net.sock.on('live', (d) => { for (const id in d) { lane.drop(+id, d[id].gone); live[id] = { ...d[id].s, sum: d[id].sum }; for (const fx of d[id].fx) pop(+id, fx); } scores(); });
   net.sock.on('now', (d) => { for (const id in d) lane.add(+id, d[id]); });
   net.sock.on('library', (l) => { songs = l; if (room) show(); });
   net.onStale = () => {}; const fresh = () => { if (net.stale && !['load', 'play'].includes(room.phase)) location.href = `${BASE}?tv=${room.code}&k=${room.key}`; };
@@ -56,23 +57,40 @@ export function startTv(net, code, lan) {
     if (!ac || ac.state !== 'running') return; [[0, 523], [0.13, 659], [0.26, 784], [0.42, 1047]].forEach(([at, f], i) => { for (const h of [1, 2]) { const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime + at, d = i === 3 ? 0.9 : 0.16; o.type = 'triangle'; o.frequency.value = f * h; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.16 / h, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + d); o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t + d + 0.05); } });
   }
   function pop(id, txt) { const el = $(`#t-scores [data-id="${id}"] .fx`); if (!el) return; el.textContent = txt; el.classList.remove('go'); void el.offsetWidth; el.classList.add('go'); }
-  function scores() { for (const id in live) { const el = $(`#t-scores [data-id="${id}"]`); if (el) { el.querySelector('.pts').textContent = `${live[id].total} %`; el.querySelector('.sub').textContent = parts(live[id]); } } }
+  const rows3 = (l, on) => l.map((x) => `<li style="--c:${x.color}" class="${x.on ? '' : 'off'}${x.id === on ? ' now' : ''}"><i>${x.place}</i><b>${esc(x.name)}</b><span>${x.pts} p</span></li>`).join('');
+  // Tävling: poängen tickar upp medan man sjunger, och ställningen flyttar sig med
+  function race() {
+    const c = room.contest, p = room.players.find((x) => x.sing); if (!c || !p) return; const s = live[p.id], got = s ? points(s.sum, p.level) : 0, l = standings(c, room.players, { [p.id]: got }), my = l.find((x) => x.id === p.id), el = $(`#t-scores [data-id="${p.id}"]`); if (!el || !my) return;
+    const next = l.filter((x) => x.pts > my.pts).pop(); el.querySelector('.pts').textContent = `${got} p`; el.querySelector('.sub').textContent = `${s ? `${s.total} % · ` : ''}${next ? `${next.pts - my.pts} p kvar till ${next.name}` : l.some((x) => x !== my && x.pts === my.pts) ? 'Delad ledning' : 'I ledningen'}`;
+    const h = rows3(l, p.id), ol = $('#t-race'); if (ol && ol.dataset.h !== h) { ol.dataset.h = h; ol.innerHTML = h; }
+    if (passed !== null && my.place < passed && s) pop(p.id, my.place === 1 ? 'Tar ledningen!' : `Upp på plats ${my.place}!`); passed = my.place;
+  }
+  let passed = null;
+  function podium(c) {
+    const l = standings(c, room.players), first = l.filter((x) => x.place === 1), h = JSON.stringify(l) + c.stage; if ($('#t-podium').dataset.h === h) return; $('#t-podium').dataset.h = h;
+    $('#t-win').textContent = first.length > 1 ? `Delad seger: ${first.map((x) => x.name).join(' & ')}` : `${first[0]?.name || 'Ingen'} vann!`; const top = l.slice(0, 3);
+    $('#t-steps').innerHTML = [1, 0, 2].filter((i) => top[i]).map((i) => `<div class="step s${top[i].place}" style="--c:${top[i].color};--i:${top.length - i}"><b>${esc(top[i].name)}</b><span class="pts">${top[i].pts} p</span><i>${top[i].place}</i></div>`).join('');
+    $('#t-rest').innerHTML = l.slice(3).map((x) => `<li><i>${x.place}</i> ${esc(x.name)} <b>${x.pts} p</b></li>`).join(''); $('#t-best').textContent = c.best ? `Tävlingens bästa låt: ${c.best.name} med ${c.best.title}, ${c.best.pts} p` : ''; setTimeout(fanfare, 2200); // vinnaren avslöjas sist
+  }
+  function scores() { if (room.contest) return race(); for (const id in live) { const el = $(`#t-scores [data-id="${id}"]`); if (el) { el.querySelector('.pts').textContent = `${live[id].total} %`; el.querySelector('.sub').textContent = parts(live[id]); } } }
   function show() {
-    const p = room.phase, playing = p === 'load' || p === 'play'; $('#tv').hidden = false; $('#t-lobby').hidden = playing || p === 'result'; $('#t-play').hidden = !playing; $('#t-result').hidden = p !== 'result'; if (p !== 'play' && p !== 'load') halt();
+    const p = room.phase, playing = p === 'load' || p === 'play'; $('#tv').hidden = false; const c = room.contest, won = c?.stage === 'done' && p === 'lobby', run = c?.stage === 'run'; $('#t-lobby').hidden = playing || p === 'result' || won; $('#t-podium').hidden = !won; if (won) podium(c); else $('#t-podium').dataset.h = ''; $('#t-play').hidden = !playing; $('#t-result').hidden = p !== 'result'; if (p !== 'play' && p !== 'load') halt();
     const url = `${lan || location.origin + BASE}?room=${room.code}&k=${room.key}`;
     if ($('#t-qr').dataset.u !== url) { $('#t-qr').dataset.u = url; const q = window.qrcode(0, 'M'); q.addData(url); q.make(); $('#t-qr').innerHTML = q.createSvgTag({ cellSize: 4, margin: 2, scalable: true }); }
     $('#t-code').textContent = room.code; const s = songs.find((x) => x.id === room.pick), title = (id) => songs.find((x) => x.id === id)?.title || '', names = (q) => q.singers.map((i) => room.players.find((p) => p.id === i)?.name).filter(Boolean).join(' & ');
-    $('#t-queue').innerHTML = room.queue.slice(1, 5).map((x) => `<li>${esc(title(x.id))}<small>${esc(names(x))}</small></li>`).join(''); $('#t-qhead').hidden = room.queue.length < 2;
+    $('#t-queue').innerHTML = room.queue.slice(1, run ? 3 : 5).map((x) => `<li>${esc(title(x.id))}<small>${esc(names(x))}</small></li>`).join(''); $('#t-qhead').hidden = room.queue.length < 2;
     $('#t-song').innerHTML = s ? `<b>${esc(s.title)}</b><span>${esc([s.artist, names(room.queue[0])].filter(Boolean).join(' · '))}</span>` : '<b>Ingen låt vald</b><span>Lägg till låtar från mobilen</span>'; $('#t-msg').textContent = room.error || '';
-    $('#t-players').innerHTML = room.players.map((x) => `<li style="--c:${x.color}" class="${x.on ? '' : 'off'}">${esc(x.name)}<small>${x.sing ? `Sjunger härnäst · ${x.mic ? 'mikrofonen är på' : 'väntar på mikrofon'}${x.uses !== null && x.uses !== x.id ? ` · mobil: ${esc(room.players.find((y) => y.id === x.uses)?.name || '')}` : ''}` : 'I publiken'}</small></li>`).join('');
-    if (playing) { const ids = room.players.filter((x) => x.sing).map((x) => x.id).join(); if ($('#t-scores').dataset.ids !== ids + room.phase) { $('#t-scores').dataset.ids = ids + room.phase; $('#t-scores').innerHTML = room.players.filter((x) => x.sing).map((x) => `<div data-id="${x.id}" style="--c:${x.color}"><b>${esc(x.name)}</b><span class="pts">0 %</span><small class="sub"></small><em class="fx"></em></div>`).join(''); } scores(); if (!frame) draw(); }
+    $('#t-h1').textContent = run ? `Runda ${c.round} av ${c.rounds}` : c ? 'Tävling' : 'Karaokay'; $('#t-lead').textContent = !c ? 'Skanna koden med mobilen och sjung.' : run ? `Låt ${c.total - c.left + 1} av ${c.total}` : `${c.rounds} ${c.rounds === 1 ? 'låt' : 'låtar'} var. ${{ all: 'Låtarna slumpas bland alla.', genres: `Låtarna slumpas från ${c.genres.join(', ') || 'valda genrer'}.`, own: 'Välj dina låtar på mobilen.' }[c.source]} Skanna koden för att vara med.`;
+    if (run && s) $('#t-song').innerHTML = `<b style="color:${room.players.find((x) => x.sing)?.color}">${esc(names(room.queue[0]))} sjunger</b><span>${esc(s.title)}, ${esc(s.artist)}</span>`; else if (c) $('#t-song').innerHTML = ''; $('#t-stand').hidden = !run; $('#t-stand').classList.toggle('many', !!run && c.who.length > 4); $('#t-players').hidden = run; if (run) $('#t-stand').innerHTML = rows3(standings(c, room.players), room.queue[0]?.singers[0]);
+    if (c && !run) $('#t-players').innerHTML = room.players.map((x) => `<li style="--c:${x.color}" class="${x.on && !c.out.includes(x.id) ? '' : 'off'}">${esc(x.name)}<small>${c.out.includes(x.id) ? 'I publiken' : c.source === 'own' ? `Har valt ${c.picks[x.id]?.length || 0} av ${c.rounds}` : 'Är med'}</small></li>`).join(''); else $('#t-players').innerHTML = room.players.map((x) => `<li style="--c:${x.color}" class="${x.on ? '' : 'off'}">${esc(x.name)}<small>${x.sing ? `Sjunger härnäst · ${x.mic ? 'mikrofonen är på' : 'väntar på mikrofon'}${x.uses !== null && x.uses !== x.id ? ` · mobil: ${esc(room.players.find((y) => y.id === x.uses)?.name || '')}` : ''}` : 'I publiken'}</small></li>`).join('');
+    if (playing) { const ids = room.players.filter((x) => x.sing).map((x) => x.id).join(); if ($('#t-scores').dataset.ids !== ids + room.phase) { $('#t-scores').dataset.ids = ids + room.phase; $('#t-scores').innerHTML = room.players.filter((x) => x.sing).map((x) => `<div data-id="${x.id}" style="--c:${x.color}"><b>${esc(x.name)}</b><span class="pts">0 %</span><small class="sub"></small><em class="fx"></em></div>`).join('') + (c ? '<ol id="t-race" class="stand"></ol>' : ''); passed = null; } scores(); if (!frame) draw(); }
     if (p === 'result') {
       const aw = awards(room.result), rest = room.players.filter((x) => x.songs > 1 || (x.songs && room.players.filter((y) => y.songs).length > 1)).sort((x, y) => y.sum - x.sum);
-      $('#t-done').textContent = room.done.whole ? room.done.title : `${room.done.title} (avbruten, räknas inte)`;
+      $('#t-done').textContent = room.done.whole ? room.done.title : `${room.done.title} (avbruten, ${c ? 'sjungs om' : 'räknas inte'})`;
       $('#t-duo').hidden = !room.done.duo; $('#t-duo').innerHTML = room.done.duo ? `<b>${esc(room.done.duo.name)}</b><span class="pts">${room.done.duo.total} %</span>${stars(room.done.duo.total)}` : '';
-      $('#t-list').innerHTML = room.result.map((x, i) => `<li style="--c:${x.color};--i:${i}"><b>${esc(x.name)}</b><span class="pts">${x.total} %</span><span class="rk">${stars(x.total)} ${rank(x.total).name}</span><small>${parts(x)} · ${LEVELS[x.level]}</small>${(aw[x.id] || []).concat(x.rank === 1 ? ['Nytt rekord!'] : []).map((w) => `<em>${w}</em>`).join('')}</li>`).join('');
+      $('#t-list').innerHTML = room.result.map((x, i) => `<li style="--c:${x.color};--i:${i}"><b>${esc(x.name)}</b><span class="pts">${x.pts === undefined ? `${x.total} %` : `${x.pts} p`}</span><span class="rk">${x.pts === undefined ? '' : `${x.total} % `}${stars(x.total)} ${rank(x.total).name}</span><small>${parts(x)} · ${LEVELS[x.level]}</small>${(aw[x.id] || []).concat(x.rank === 1 ? ['Nytt rekord!'] : []).map((w) => `<em>${w}</em>`).join('')}</li>`).join('');
       $('#t-top').innerHTML = room.done.top.map((x) => `<li>${esc(x.name)}<b>${x.total} %</b></li>`).join(''); $('#t-tophead').hidden = !room.done.top.length;
-      $('#t-sum').innerHTML = rest.map((x) => `<li>${esc(x.name)}<b>${x.sum} p</b></li>`).join(''); $('#t-sumhead').hidden = !rest.length; if (phase !== 'result') fanfare();
+      $('#t-sum').className = c ? 'stand' : ''; $('#t-sumhead').textContent = c ? (c.left ? 'Ställningen' : 'Slutställningen') : 'Kvällens ställning'; $('#t-sum').innerHTML = c ? rows3(standings(c, room.players), room.result[0]?.id) : rest.map((x) => `<li>${esc(x.name)}<b>${x.sum} p</b></li>`).join(''); $('#t-sumhead').hidden = !c && !rest.length; if (phase !== 'result') fanfare();
     }
     phase = p;
   }

@@ -4,6 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { Settings, admin } from './admin.js';
+import { Contest } from './contest.js';
 import { Match, makeRef } from './match.js';
 import { LEVELS } from './score.js';
 import { simplify } from './simplify.js';
@@ -36,7 +37,7 @@ export class Lobby {
   ahead(r) { for (const q of r.queue.slice(0, 3)) if (!this.store.ready(q.id) && !r.asked.has(q.id)) { r.asked.add(q.id); this.store.need(q.id, 5).catch(() => {}).finally(() => setTimeout(() => r.asked.delete(q.id), 15000)); } }
   removeSong(id) {
     for (const r of this.rooms.values()) if (r.song?.id === id && ['load', 'play'].includes(r.phase)) throw new Error('Låten spelas just nu');
-    this.lib.remove(id); this.store.removed(id); this.scores.remove(id); for (const r of this.rooms.values()) { const n = r.queue.length; r.queue = r.queue.filter((x) => x.id !== id); if (n !== r.queue.length) r.sync(); }
+    this.lib.remove(id); this.store.removed(id); this.scores.remove(id); for (const r of this.rooms.values()) { const c = r.contest; if (!c && !r.queue.some((x) => x.id === id)) continue; c?.lost(id); r.queue = r.queue.filter((x) => x.id !== id); c?.check(); r.sync(); }
   }
   close(r) { // stänger rummet för alla
     if (r.phase !== 'lobby') { r.phase = r.phase === 'result' ? 'load' : r.phase; r.abort(null); } r.emit('kicked'); this.rooms.delete(r.code);
@@ -65,7 +66,7 @@ export class Lobby {
         p = { id: r.nextId++, token: crypto.randomUUID(), name, color, mic: false, level: 'normal', sum: 0, songs: 0 }; r.players.push(p);
       }
       if (p.sock && p.sock !== s) { p.sock.data.player = null; p.sock.data.room = null; p.sock.disconnect(true); }
-      p.sock = s; s.data.room = r; s.data.player = p; s.join(r.code); if (!r.players.some((x) => x.id === r.host && x.sock)) r.host = p.id;
+      p.sock = s; s.data.room = r; s.data.player = p; s.join(r.code); if (!r.players.some((x) => x.id === r.owner)) r.owner = p.id; if (p.id === r.owner || !r.players.some((x) => x.id === r.host && x.sock)) r.host = p.id; // den som startade rummet är värd igen så fort mobilen är tillbaka
       r.heard(p, true); r.sync(); return { full: s.data.full, me: p.id, token: p.token, room: r.view(), song: slim(r.song), t0: r.t0 };
     });
     // Spelare utan egen mobil, och vilken mobil som är mikrofon åt vem
@@ -74,8 +75,13 @@ export class Lobby {
     on('add-player', (d) => { const r = room(), name = text(d.name, 14); if (!name) throw new Error('Skriv ett namn'); if (r.players.length >= MAX_PLAYERS) throw new Error('Rummet är fullt'); if (r.players.some((p) => p.name.toLowerCase() === name.toLowerCase())) throw new Error('Namnet finns redan i rummet'); const p = { id: r.nextId++, token: null, name, color: COLORS.find((c) => !r.players.some((x) => x.color === c)), local: true, by: s.data.player.id, via: s.data.player.id, mic: false, level: 'normal', sum: 0, songs: 0 }; r.players.push(p); r.sync(); return { id: p.id }; });
     on('use-mic', (d) => { const r = room(); still(r); const p = who(r, d.id), t = who(r, d.via); if (t.local || !t.sock) throw new Error('Den mobilen är inte ansluten'); if (t !== s.data.player && r.host !== s.data.player.id && !mine(r, p.id)) throw new Error('Bara värden kan välja mikrofon åt andra'); p.via = t === p ? null : t.id; r.sync(); });
     // Solo eller duett: vem som sjunger bestäms per låt i kön
+    const calm = (r) => { if (r.contest) throw new Error('Det går inte under en tävling'); return r; }; // kön styrs av tävlingen
+    const turn = () => { const r = room(), i = r.queue[0]?.singers[0]; if (!(r.contest?.stage === 'run' && i !== undefined && mine(r, i))) host(); return r; }; // i en tävling får även den som står på tur starta
+    on('contest', (d) => { const r = host(); if (d.on === false) { if (['load', 'play'].includes(r.phase)) throw new Error('Vänta tills låten är slut'); if (r.contest) { r.phase = 'lobby'; const c = r.contest; r.contest = null; c.close(); r.tidy(); } } else { if (r.phase !== 'lobby') throw new Error('Vänta tills låten är slut'); if (d.on && (!r.contest || r.contest.stage === 'done')) { r.error = null; r.contest = new Contest(r, r.contest); } else if (!r.contest) throw new Error('Ingen tävling är igång'); if (d.set) r.contest.set(d.set); if (d.go) r.contest.go(); if (d.skip) r.contest.skip(); } r.sync(); });
+    on('choose', (d) => { const r = room(), p = who(r, d.who); if (!r.contest) throw new Error('Ingen tävling är igång'); if (!mine(r, p.id) && !(p.local && r.host === s.data.player.id)) throw new Error('Du kan bara välja åt dig själv'); r.contest.choose(p, String(d.id)); r.sync(); });
+    on('swap', () => { const r = turn(); if (!r.contest || r.phase !== 'lobby') throw new Error('Det går inte att byta låt nu'); r.fetching = null; r.contest.swap(); r.sync(); });
     on('singers', (d) => {
-      const r = room(), me = s.data.player.id, q = r.queue.find((x) => x.id === d.id); if (!q) throw new Error('Låten ligger inte i kön'); if (r.busy(q)) throw new Error('Låten spelas just nu');
+      const r = calm(room()), me = s.data.player.id, q = r.queue.find((x) => x.id === d.id); if (!q) throw new Error('Låten ligger inte i kön'); if (r.busy(q)) throw new Error('Låten spelas just nu');
       const ids = Array.isArray(d.ids) ? [...new Set(d.ids)] : []; if (!ids.length || ids.length > 2 || !ids.every((i) => r.players.some((p) => p.id === i))) throw new Error('Välj en eller två sångare');
       const join = !q.singers.includes(me) && q.singers.length === 1 && ids.length === 2 && ids[0] === q.singers[0] && mine(r, ids[1]); // vem som helst får hoppa in som andra sångare
       if (r.host !== me && q.by !== me && !q.singers.some((i) => mine(r, i)) && !join) throw new Error('Bara värden kan ändra andras låtar'); q.singers = ids; r.sync();
@@ -112,12 +118,12 @@ export class Lobby {
     });
     on('import', (d) => { may(); if (!/^[\w-]{11}$/.test(d.yt || '')) throw new Error('Ogiltig låt'); const songId = `yt-${d.yt}`; if (this.lib.has(songId)) return { songId }; if (this.jobs.count(false) >= 10) throw new Error('Kön är full'); this.jobs.add('song', { songId, yt: d.yt, title: text(d.title, 100) }); return { songId, queued: true }; });
     // Låtkön: alla får lägga till, även medan någon sjunger
-    on('pick', (d) => { const r = room(); if (!this.lib.has(String(d.id))) throw new Error('Låten finns inte'); if (r.queue.some((x) => x.id === d.id)) throw new Error('Låten ligger redan i kön'); if (!this.store.can(d.id)) throw new Error('Datorn där låten ligger är avstängd'); if (r.queue.length >= 30) throw new Error('Kön är full'); r.queue.push({ id: d.id, by: s.data.player.id, name: s.data.player.name, singers: [d.who === undefined ? s.data.player.id : who(r, d.who).id] }); r.sync(); });
-    on('unpick', (d) => { const r = room(), x = r.queue.find((q) => q.id === d.id); if (!x) return; if (x.by !== s.data.player.id && r.host !== s.data.player.id) throw new Error('Bara värden kan ta bort andras låtar'); if (r.busy(x)) throw new Error('Låten spelas just nu'); r.queue = r.queue.filter((q) => q !== x); r.sync(); });
-    on('first', (d) => { const r = host(), x = r.queue.find((q) => q.id === d.id); if (!x || r.phase === 'load' || r.phase === 'play') return; r.queue = [x, ...r.queue.filter((q) => q !== x)]; r.sync(); });
-    on('start', () => host().start());
+    on('pick', (d) => { const r = calm(room()); if (!this.lib.has(String(d.id))) throw new Error('Låten finns inte'); if (r.queue.some((x) => x.id === d.id)) throw new Error('Låten ligger redan i kön'); if (!this.store.can(d.id)) throw new Error('Datorn där låten ligger är avstängd'); if (r.queue.length >= 30) throw new Error('Kön är full'); r.queue.push({ id: d.id, by: s.data.player.id, name: s.data.player.name, singers: [d.who === undefined ? s.data.player.id : who(r, d.who).id] }); r.sync(); });
+    on('unpick', (d) => { const r = calm(room()), x = r.queue.find((q) => q.id === d.id); if (!x) return; if (x.by !== s.data.player.id && r.host !== s.data.player.id) throw new Error('Bara värden kan ta bort andras låtar'); if (r.busy(x)) throw new Error('Låten spelas just nu'); r.queue = r.queue.filter((q) => q !== x); r.sync(); });
+    on('first', (d) => { const r = calm(host()), x = r.queue.find((q) => q.id === d.id); if (!x || r.phase === 'load' || r.phase === 'play') return; r.queue = [x, ...r.queue.filter((q) => q !== x)]; r.sync(); });
+    on('start', () => turn().start());
     on('stop', () => host().end(true));
-    on('again', () => { const r = host(); if (r.phase === 'result') { r.phase = 'lobby'; r.sync(); } });
+    on('again', () => { const r = turn(); if (r.phase === 'result') { r.phase = 'lobby'; r.contest?.check(); r.sync(); } });
     on('reset', () => { const r = host(); for (const p of r.players) { p.sum = 0; p.songs = 0; } r.sync(); });
     const tv = () => { const r = room(); if (!r.tvs.has(s)) throw new Error('Bara TV:n kan göra det'); return r; };
     on('tvReady', (d) => { const r = tv(); if (d.run !== r.run) return; r.tvOk = s; r.tryGo(); });
@@ -126,21 +132,22 @@ export class Lobby {
     on('ended', (d) => { const r = tv(); if (d.run === r.run && r.tvOk === s) r.end(false); });
     // Mikrofonljud: löpnummer för första samplet, servertid (ms), 16 kHz mono
     s.on('a', (first, t, buf) => { const p = s.data.player, r = s.data.room; if (!p || !r?.match || !Buffer.isBuffer(buf) || buf.length > 32000 || buf.length % 2 || !Number.isSafeInteger(first) || first < 0 || !Number.isFinite(t)) return; r.audio(p, first, t, buf); });
-    s.on('disconnect', () => { const r = s.data.room, p = s.data.player; if (!r) return; r.touched = Date.now(); r.tvs.delete(s); if (p) { p.sock = null; p.mic = false; r.heard(p, false); if (r.phase === 'lobby') setTimeout(() => { if (!p.sock && r.phase === 'lobby' && !(p.via && r.phone(p)?.sock)) { r.drop(p); r.sync(); } }, 60000).unref(); if (r.host === p.id) { const n = r.players.find((x) => x.sock); if (n) r.host = n.id; } } if (r.tvOk === s && r.phase !== 'lobby' && r.phase !== 'result') r.abort('TV:n tappade kontakten'); r.sync(); });
+    s.on('disconnect', () => { const r = s.data.room, p = s.data.player; if (!r) return; r.touched = Date.now(); r.tvs.delete(s); if (p) { p.sock = null; p.mic = false; r.heard(p, false); if (r.phase === 'lobby') setTimeout(() => { if (!p.sock && !r.contest && r.phase === 'lobby' && !(p.via && r.phone(p)?.sock)) { r.drop(p); r.sync(); } }, 60000).unref(); if (r.host === p.id) { const n = r.players.find((x) => x.sock); if (n) r.host = n.id; } } if (r.tvOk === s && r.phase !== 'lobby' && r.phase !== 'result') r.abort('TV:n tappade kontakten'); r.sync(); });
   }
 }
 
 class Room {
-  constructor(lobby, code) { Object.assign(this, { lobby, code, key: crypto.randomBytes(12).toString('base64url'), players: [], tvs: new Set(), host: null, nextId: 1, phase: 'lobby', queue: [], asked: new Set(), guide: 0, rec: false, run: 0, touched: Date.now(), error: null, result: null }); }
-  view() { return { code: this.code, key: this.key, phase: this.phase, host: this.host, pick: this.queue[0]?.id || null, fetch: this.fetching && this.fetching === this.queue[0]?.id ? this.lobby.store.pct(this.fetching) ?? 0 : null, queue: this.queue, guide: this.guide, rec: this.rec, tv: this.tvs.size, error: this.error, result: this.result, done: this.done || null, players: this.players.map((p) => { const { id, name, color, level, sum, songs } = p, m = this.phone(p); return { id, name, color, sing: this.turn().includes(id), mic: !!(m?.sock && m.mic), uses: m?.id ?? null, local: !!p.local, by: p.by ?? null, phone: !!p.sock, level, sum, songs, on: !!(p.sock || m?.sock) }; }) }; }
+  constructor(lobby, code) { Object.assign(this, { lobby, code, key: crypto.randomBytes(12).toString('base64url'), players: [], tvs: new Set(), host: null, nextId: 1, phase: 'lobby', queue: [], contest: null, asked: new Set(), guide: 0, rec: false, run: 0, touched: Date.now(), error: null, result: null }); }
+  view() { return { code: this.code, key: this.key, phase: this.phase, host: this.host, pick: this.queue[0]?.id || null, fetch: this.fetching && this.fetching === this.queue[0]?.id ? this.lobby.store.pct(this.fetching) ?? 0 : null, queue: this.queue, guide: this.guide, rec: this.rec, tv: this.tvs.size, error: this.error, result: this.result, done: this.done || null, contest: this.contest?.view() || null, players: this.players.map((p) => { const { id, name, color, level, sum, songs } = p, m = this.phone(p); return { id, name, color, sing: this.turn().includes(id), mic: !!(m?.sock && m.mic), uses: m?.id ?? null, local: !!p.local, by: p.by ?? null, phone: !!p.sock, level, sum, songs, on: !!(p.sock || m?.sock) }; }) }; }
   // Mobilen som är mikrofon åt spelaren: den valda, annars den egna. Utan egen mobil: den som lade till spelaren, sedan värdens.
   phone(p) { const get = (id) => this.players.find((x) => x.id === id && !x.local && x.sock); return get(p.via) || (p.local ? get(p.by) || get(this.host) || null : p); }
   heard(p, on) { for (const [i, m] of this.match?.p || []) if (this.mics.get(i) === p.id) m.online = on; }
   turn() { return ['load', 'play'].includes(this.phase) ? this.singers || [] : this.queue[0]?.singers || []; } // de som sjunger nu eller härnäst
   busy(q) { return ['load', 'play'].includes(this.phase) && q === this.queue[0]; }
   drop(p) { // spelaren lämnar: låtar utan sångare försvinner ur kön
-    this.players = this.players.filter((x) => x !== p); for (const x of this.players) if (x.via === p.id) x.via = null; for (const q of this.queue) q.singers = q.singers.filter((i) => i !== p.id); this.queue = this.queue.filter((q) => q.singers.length);
+    this.players = this.players.filter((x) => x !== p); for (const x of this.players) if (x.via === p.id) x.via = null; for (const q of this.queue) q.singers = q.singers.filter((i) => i !== p.id); this.queue = this.queue.filter((q) => q.singers.length); this.contest?.drop(p);
   }
+  tidy() { for (const p of [...this.players]) if (!this.phone(p)?.sock && !p.local && p.id !== this.host) this.drop(p); } // under en tävling väntar rummet på den som tappat kontakten
   sync() { this.touched = Date.now(); this.lobby.ahead(this); this.lobby.io.to(this.code).emit('room', this.view()); }
   emit(...a) { this.lobby.io.to(this.code).emit(...a); }
   loadMsg() { return { run: this.run, song: slim(this.song), guide: this.guide, singers: this.singers }; }
@@ -198,8 +205,8 @@ class Room {
       this.ending = false; if (this.phase !== 'play') return; this.match.step(0, true); const whole = !early && !this.short, upto = whole ? Infinity : undefined; this.emit('live', this.match.live(upto)); // avbrutna låtar räknas inte till ställningen eller topplistan
       this.result = this.players.filter((p) => this.match.p.has(p.id)).map((p) => { const m = this.match.p.get(p.id); return { id: p.id, name: p.name, color: p.color, level: p.level, ...m.scorer.score(upto), ...m.scorer.count, cal: !!m.cal?.ok, heard: m.due > 300 ? Math.round((100 * m.heard) / m.due) : null, delay: m.cal ? Math.round(m.cal.delay * 1000) : null, blocked: Math.round((100 * m.blocked) / Math.max(1, m.frames.length)) }; }).sort((a, b) => this.singers.indexOf(a.id) - this.singers.indexOf(b.id));
       const duo = this.result.length === 2 ? { id: 'duo', name: this.result.map((x) => x.name).join(' & '), total: Math.round((this.result[0].total + this.result[1].total) / 2), level: ['easy', 'normal', 'hard'].find((l) => this.result.some((x) => x.level === l)) } : null;
-      if (whole) { const rank = this.lobby.scores.add(this.song.id, duo ? [duo] : this.result); for (const x of this.result) { x.rank = rank[duo ? 'duo' : x.id]; const p = this.players.find((q) => q.id === x.id); p.sum += x.total; p.songs++; } }
-      this.done = { id: this.song.id, title: this.song.title, artist: this.song.artist, whole, duo: duo && { name: duo.name, total: duo.total }, top: this.lobby.scores.top(this.song.id) }; this.queue = this.queue.filter((q) => q.id !== this.song.id);
+      if (whole) { const rank = this.lobby.scores.add(this.song.id, duo ? [duo] : this.result); for (const x of this.result) { x.rank = rank[duo ? 'duo' : x.id]; if (this.contest) { x.pts = this.contest.score(x.id, x.total, x.level, this.song); continue; } const p = this.players.find((q) => q.id === x.id); p.sum += x.total; p.songs++; } }
+      this.done = { id: this.song.id, title: this.song.title, artist: this.song.artist, whole, duo: duo && { name: duo.name, total: duo.total }, top: this.lobby.scores.top(this.song.id) }; if (!this.contest) this.queue = this.queue.filter((q) => q.id !== this.song.id); else if (whole) this.contest.next(); // en avbruten tävlingslåt sjungs om
       this.halt(); this.phase = 'result'; this.sync();
     }, 1200);
   }
