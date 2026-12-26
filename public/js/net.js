@@ -7,6 +7,7 @@ export class Net {
     this.offset = 0; this.joined = false; this.samples = [];
     this.sock = io({ path: `${BASE}socket.io`, auth: { k }, transports: ['websocket', 'polling'] });
     this.sock.on('connect', () => { this.samples = []; for (let i = 0; i < 8; i++) setTimeout(() => this.ping(), i * 120); }); this.sock.on('disconnect', () => { this.joined = false; });
+    this.stale = false; this.onStale = () => location.reload(); this.sock.on('version', (v) => { this.v ??= v; if (v !== this.v) { this.stale = true; this.onStale(); } }); // spelet har uppdaterats medan sidan var öppen
     if (!k) this.sock.on('connect_error', (e) => { if (e.message === 'login') location.reload(); }); // lösenordet är bytt: visa inloggningen
     setInterval(() => this.ping(), 5000);
   }

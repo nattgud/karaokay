@@ -32,9 +32,10 @@ export function startTv(net, code, lan) {
   net.sock.on('live', (d) => { for (const id in d) { lane.drop(+id, d[id].gone); live[id] = d[id].s; for (const fx of d[id].fx) pop(+id, fx); } scores(); });
   net.sock.on('now', (d) => { for (const id in d) lane.add(+id, d[id]); });
   net.sock.on('library', (l) => { songs = l; if (room) show(); });
-  net.sock.on('room', (r) => { room = r; show(); });
+  net.onStale = () => {}; const fresh = () => { if (net.stale && !['load', 'play'].includes(room.phase)) location.href = `${BASE}?tv=${room.code}&k=${room.key}`; };
+  net.sock.on('room', (r) => { room = r; show(); fresh(); });
   net.sock.on('connect', join); if (net.sock.connected) join();
-  async function join() { try { const r = await net.call('tv', { code }); code = r.room.code; room = r.room; net.joined = true; show(); if (r.resume) prepare(r.resume); } catch (e) { if (code && room && /finns inte/.test(e.message)) { code = ''; return join(); } $('#tv').hidden = false; $('#t-lobby').hidden = false; $('#t-play').hidden = $('#t-result').hidden = true; $('#t-msg').textContent = `${e.message}. Starta TV:n från mobilen igen.`; } }
+  async function join() { try { const r = await net.call('tv', { code }); code = r.room.code; room = r.room; net.joined = true; show(); fresh(); if (r.resume) prepare(r.resume); } catch (e) { if (code && room && /finns inte/.test(e.message)) { code = ''; return join(); } $('#tv').hidden = false; $('#t-lobby').hidden = false; $('#t-play').hidden = $('#t-result').hidden = true; $('#t-msg').textContent = `${e.message}. Starta TV:n från mobilen igen.`; } }
 
   // Duett: varje rad får sin sångares namn och färg
   function duet(ids) {

@@ -29,7 +29,7 @@ function phone() {
   }
   $('#join').onsubmit = async (e) => { e.preventDefault(); $('#join .err').textContent = ''; try { await join(); } catch (x) { $('#join .err').textContent = x.message; } };
   const back = code && store.get(`token.${code.toUpperCase()}`) && $('#name').value; // omladdad sida: gå med direkt igen
-  net.sock.on('connect', () => { if (me !== null) join().catch((e) => { if (!/finns inte/.test(e.message)) return err(e); mic.stop(); me = null; code = ''; $('#code').value = ''; $('#phone').hidden = true; $('#join').hidden = false; $('#join-go').textContent = 'Starta ett rum'; $('#join .err').textContent = 'Rummet är stängt. Skanna TV:ns kod igen eller starta ett nytt.'; }); else if (back) join().catch(() => {}); });
+  net.sock.on('connect', () => { if (me !== null) join().catch((e) => { if (!/finns inte/.test(e.message)) return err(e); if (net.stale) { history.replaceState(null, '', key ? `?k=${key}` : BASE); return location.reload(); } mic.stop(); me = null; code = ''; $('#code').value = ''; $('#phone').hidden = true; $('#join').hidden = false; $('#join-go').textContent = 'Starta ett rum'; $('#join .err').textContent = 'Rummet är stängt. Skanna TV:ns kod igen eller starta ett nytt.'; }); else if (back) join().catch(() => {}); });
   net.sock.on('disconnect', () => err('Tappade kontakten. Försöker igen …')); net.sock.on('room', onRoom);
   net.sock.on('library', (l) => { songs = l; list(); if ($('#s-box').open) getLists(net.call('lists')).catch(() => {}); }); net.sock.on('jobs', (j) => { jobs = j; list(); if ($('#s-box').open) drawList(); });
   net.sock.on('load', (d) => { song = d.song; t0 = null; lane.load(song); $('#p-fx').textContent = ''; }); net.sock.on('play', (d) => { t0 = d.t0; });
@@ -118,7 +118,9 @@ function phone() {
       + l.map((s) => { const q = room?.queue.some((x) => x.id === s.id); return `<div class="song"><button class="add" data-id="${esc(s.id)}" ${q || s.off ? 'disabled' : ''}>${s.image ? `<img src="${esc(s.image)}" alt="" loading="lazy">` : ''}<span><b>${esc(s.title)}</b><small>${q ? 'Ligger i kön' : s.off ? 'Datorn där låten ligger är avstängd' : esc([s.artist, fmt(s.duration)].filter(Boolean).join(' · '))}</small></span></button><button class="more" data-more="${esc(s.id)}" aria-label="Mer om ${esc(s.title)}">⋯</button></div>`; }).join('') || (songs.length ? '<p class="note">Ingen låt matchar.</p>' : jobs.list.length ? '' : '<p class="note">Inga låtar än. Sök efter en låt för att lägga till den.</p>');
     $('#p-off').hidden = jobs.online; $('#p-pcs').hidden = $('#f-box').hidden = $('#p-admin').hidden = !full; if (full && !$('#p-pcs').open) $('#c-sum').textContent = jobs.online ? 'igång' : 'ingen igång';
   }
-  function onRoom(r) { room = r; if ($('#s-box').open) drawList(); err(r.error); mic.sending = (r.phase === 'load' || r.phase === 'play') && !!using().length; show(); list(); }
+  // Uppdaterat spel: ladda om, men aldrig mitt i en låt
+  const fresh = () => { if (net.stale && !['load', 'play'].includes(room?.phase)) location.reload(); }; net.onStale = () => { if (me === null) location.reload(); };
+  function onRoom(r) { room = r; fresh(); if ($('#s-box').open) drawList(); err(r.error); mic.sending = (r.phase === 'load' || r.phase === 'play') && !!using().length; show(); list(); }
   function show() {
     const p = room.phase, m = mine(); if (!m) return; const host = room.host === me, s = songs.find((x) => x.id === room.pick);
     $('#p-lobby').hidden = p !== 'lobby'; $('#p-play').hidden = p !== 'load' && p !== 'play'; $('#p-result').hidden = p !== 'result'; $('#p-code').textContent = room.code; $('#p-me').textContent = m.name; $('#phone').style.setProperty('--c', m.color);

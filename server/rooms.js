@@ -2,6 +2,7 @@
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
+import { fileURLToPath } from 'url';
 import { Settings, admin } from './admin.js';
 import { Match, makeRef } from './match.js';
 import { LEVELS } from './score.js';
@@ -10,6 +11,8 @@ import { Playlists, query, rank } from './playlist.js';
 
 const LETTERS = 'ABCDEFGHJKLMNPRSTUVXYZ', COLORS = ['#ff4d6d', '#2ec4ff', '#ffd23f', '#5ee08a', '#c77dff', '#ff9f1c', '#f15bb5', '#9bf6ff'];
 export const MAX_PLAYERS = 8;
+// Ändras när sidorna ändras. En skärm som var öppen under en uppdatering laddar då om sig själv.
+const VERSION = (() => { const h = crypto.createHash('sha256'), walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) { const f = path.join(d, e.name); if (e.isDirectory()) walk(f); else if (/\.(js|css|html)$/.test(e.name)) h.update(e.name).update(fs.readFileSync(f)); } }; walk(fileURLToPath(new URL('../public', import.meta.url))); return h.digest('hex').slice(0, 12); })();
 const slim = (s) => s && { ...s, heard: undefined, raw: undefined };
 const text = (s, n) => String(s ?? '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, n);
 const fnOr = (f) => (typeof f === 'function' ? f : () => {});
@@ -46,7 +49,7 @@ export class Lobby {
     // Den som bara har en rumsnyckel (QR-koden) kommer bara in i just det rummet
     const enter = (code) => { const r = this.rooms.get(text(code, 8).toUpperCase()); if (!r || (!s.data.full && s.data.key !== r.key)) throw new Error('Rummet finns inte'); return r; };
     s.on('time', (cb) => fnOr(cb)(Date.now()));
-    s.emit('library', this.lib.list()); s.emit('jobs', { ...this.jobs.brief(), online: this.jobs.online });
+    s.emit('version', VERSION); s.emit('library', this.lib.list()); s.emit('jobs', { ...this.jobs.brief(), online: this.jobs.online });
 
     on('tv', (d) => { if (s.data.room) return {}; if (!d.code && !s.data.full) throw new Error('Logga in först'); const r = d.code ? enter(d.code) : this.create(); s.data.room = r; r.tvs.add(s); s.join(r.code); r.sync(); return { room: r.view(), resume: r.phase === 'load' ? r.loadMsg() : null }; });
     on('join', (d) => {
