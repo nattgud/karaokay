@@ -30,7 +30,7 @@ function phone() {
   const back = code && store.get(`token.${code.toUpperCase()}`) && $('#name').value; // omladdad sida: gå med direkt igen
   net.sock.on('connect', () => { if (me !== null) join().catch((e) => { if (!/finns inte/.test(e.message)) return err(e); mic.stop(); me = null; code = ''; $('#code').value = ''; $('#phone').hidden = true; $('#join').hidden = false; $('#join-go').textContent = 'Starta ett rum'; $('#join .err').textContent = 'Rummet är stängt. Skanna TV:ns kod igen eller starta ett nytt.'; }); else if (back) join().catch(() => {}); });
   net.sock.on('disconnect', () => err('Tappade kontakten. Försöker igen …')); net.sock.on('room', onRoom);
-  net.sock.on('library', (l) => { songs = l; list(); }); net.sock.on('jobs', (j) => { jobs = j; list(); });
+  net.sock.on('library', (l) => { songs = l; list(); if ($('#s-box').open) getLists(net.call('lists')).catch(() => {}); }); net.sock.on('jobs', (j) => { jobs = j; list(); if ($('#s-box').open) drawList(); });
   net.sock.on('load', (d) => { song = d.song; t0 = null; lane.load(song); $('#p-fx').textContent = ''; }); net.sock.on('play', (d) => { t0 = d.t0; });
   net.sock.on('live', (d) => { for (const id in d) if (+id === me) { lane.drop(me, d[id].gone); $('#p-pts').textContent = `${d[id].s.total} %`; $('#p-sub').textContent = parts(d[id].s); const fx = d[id].fx.slice(-1)[0]; if (fx) { const el = $('#p-fx'); el.textContent = fx; el.classList.remove('go'); void el.offsetWidth; el.classList.add('go'); } } });
 
@@ -58,6 +58,23 @@ function phone() {
   $('#p-search').onsubmit = act(async (e) => { e.preventDefault(); $('#p-q').blur(); $('#p-hits').innerHTML = '<p class="note">Söker …</p>'; try { const { hits } = await net.call('search', { q: $('#p-q').value }); $('#p-hits').innerHTML = hits.map((h) => `<button class="song" data-yt="${h.yt}" data-title="${esc(h.title)}" ${h.duration > 600 ? 'disabled' : ''}><img src="${esc(h.image)}" alt=""><span><b>${esc(h.title)}</b><small>${esc(h.channel)} · ${h.duration > 600 ? 'för lång' : fmt(h.duration)}</small></span></button>`).join('') || '<p class="note">Inga träffar.</p>'; } catch (x) { $('#p-hits').innerHTML = ''; throw x; } });
   $('#p-hits').onclick = act(async (e) => { const b = e.target.closest('[data-yt]'); if (!b) return; const r = await net.call('import', { yt: b.dataset.yt, title: b.dataset.title }); if (!r.queued) await net.call('pick', { id: r.songId }); $('#p-tabs [data-tab=lib]').click(); });
   $('#p-file').onchange = act(async (e) => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; if (f.size > 150e6) throw new Error('Filen är för stor (högst 150 MB)'); $('#p-up').textContent = 'Laddar upp …'; try { const r = await fetch(`${BASE}upload?name=${encodeURIComponent(f.name)}&k=${encodeURIComponent(room.key)}`, { method: 'POST', body: f }); if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'Uppladdningen misslyckades'); } finally { $('#p-up').textContent = 'Ladda upp en ljudfil'; } $('#p-tabs [data-tab=lib]').click(); });
+
+  // Spotify-spellistor
+  let lists = [], open = null, asking = null, maybe = null; const getLists = async (r) => { lists = (await r).lists; if (!lists.some((l) => l.id === open)) open = lists[0]?.id || null; drawList(); };
+  function drawList() {
+    const l = lists.find((x) => x.id === open); $('#s-row').hidden = !l; $('#s-drop').hidden = !full; $('#s-filter').hidden = !l || l.tracks.length < 10; if (!l) { $('#s-list').innerHTML = ''; $('#s-info').textContent = ''; return; }
+    $('#s-pick').innerHTML = lists.map((x) => `<option value="${esc(x.id)}" ${x.id === open ? 'selected' : ''}>${esc(x.name)}</option>`).join(''); const f = $('#s-filter').value.toLowerCase().trim();
+    $('#s-info').textContent = `${l.tracks.filter((t) => t.song).length} av ${l.tracks.length} finns i spelet.${l.cut ? ' Spotify visar bara de första 100 låtarna. Dela upp längre listor.' : ''}`;
+    $('#s-list').innerHTML = l.tracks.filter((t) => !f || `${t.title} ${t.artist}`.toLowerCase().includes(f)).map((t) => { const j = t.wait && jobs.list.find((x) => x.songId === t.wait && x.state !== 'failed'), q = t.song && room?.queue.some((x) => x.id === t.song), st = q ? 'Ligger i kön' : t.song ? 'Klar att sjunga' : j ? j.step : asking === t.id ? 'Letar efter rätt version …' : '';
+      return `<button class="song" data-t="${esc(t.id)}" ${q || j || asking === t.id ? 'disabled' : ''}><span><b>${esc(t.title)}</b><small>${esc(t.artist)} · ${st ? `<strong>${esc(st)}</strong>` : fmt(t.duration)}</small></span></button>${maybe?.id === t.id ? `<div class="maybe"><p class="note">${maybe.hits.length ? 'Osäker träff. Välj rätt version:' : 'Hittade ingen version som passar. Prova att söka själv.'}</p>${maybe.hits.map((h) => `<button class="song" data-v="${esc(h.yt)}"><img src="${esc(h.image)}" alt=""><span><b>${esc(h.title)}</b><small>${esc(h.channel)} · ${fmt(h.duration)}</small></span></button>`).join('')}</div>` : ''}`; }).join('');
+  }
+  $('#s-box').ontoggle = act(() => $('#s-box').open && getLists(net.call('lists'))); $('#s-pick').onchange = (e) => { open = e.target.value; maybe = null; drawList(); }; $('#s-filter').oninput = drawList;
+  $('#s-add').onsubmit = act(async (e) => { e.preventDefault(); $('#s-info').textContent = 'Hämtar …'; try { const r = await net.call('list-add', { url: $('#s-url').value }); open = r.open; $('#s-url').value = ''; $('#s-filter').value = ''; await getLists(r); } catch (x) { drawList(); throw x; } });
+  $('#s-drop').onclick = act(() => confirm('Ta bort spellistan? Låtarna i spelet blir kvar.') && getLists(net.call('list-drop', { id: open })));
+  $('#s-list').onclick = act(async (e) => {
+    const v = e.target.closest('[data-v]'), b = e.target.closest('[data-t]'); if (!v && !b) return; const id = v ? maybe.id : b.dataset.t, t = lists.flatMap((l) => l.tracks).find((x) => x.id === id); if (t.song) return net.call('pick', { id: t.song }); if (asking) throw new Error('Vänta på förra sökningen');
+    asking = id; maybe = null; drawList(); try { const r = await net.call('track', { id, yt: v?.dataset.v }); if (r.hits) maybe = { id, hits: r.hits }; else if (!r.queued) await net.call('pick', { id: r.songId }); await getLists(net.call('lists')); } finally { asking = null; drawList(); }
+  });
 
   // Mappimport: filerna skickas en i taget, och sedan sköter servern resten
   let plan = null, sending = false; const info = (t) => { $('#f-info').textContent = t; };
@@ -94,7 +111,7 @@ function phone() {
       + l.map((s) => { const q = room?.queue.some((x) => x.id === s.id); return `<div class="song"><button class="add" data-id="${esc(s.id)}" ${q ? 'disabled' : ''}>${s.image ? `<img src="${esc(s.image)}" alt="" loading="lazy">` : ''}<span><b>${esc(s.title)}</b><small>${q ? 'Ligger i kön' : esc([s.artist, fmt(s.duration)].filter(Boolean).join(' · '))}</small></span></button><button class="more" data-more="${esc(s.id)}" aria-label="Mer om ${esc(s.title)}">⋯</button></div>`; }).join('') || (songs.length ? '<p class="note">Ingen låt matchar.</p>' : '');
     $('#p-off').hidden = jobs.online; $('#p-pcs').hidden = $('#f-box').hidden = !full; if (full && !$('#p-pcs').open) $('#c-sum').textContent = jobs.online ? 'igång' : 'ingen igång';
   }
-  function onRoom(r) { room = r; err(r.error); mic.sending = (r.phase === 'load' || r.phase === 'play') && !!mine()?.sing; show(); list(); }
+  function onRoom(r) { room = r; if ($('#s-box').open) drawList(); err(r.error); mic.sending = (r.phase === 'load' || r.phase === 'play') && !!mine()?.sing; show(); list(); }
   function show() {
     const p = room.phase, m = mine(); if (!m) return; const host = room.host === me, s = songs.find((x) => x.id === room.pick);
     $('#p-lobby').hidden = p !== 'lobby'; $('#p-play').hidden = p !== 'load' && p !== 'play'; $('#p-result').hidden = p !== 'result'; $('#p-code').textContent = room.code; $('#p-me').textContent = m.name; $('#phone').style.setProperty('--c', m.color);

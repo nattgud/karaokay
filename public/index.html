@@ -42,6 +42,11 @@
         <form id="p-search" class="row"><input id="p-q" type="search" placeholder="Artist och låt" aria-label="Sök på YouTube" required><button class="btn main">Sök</button></form>
         <p class="note">Välj en version med sång. Spelet tar bort sången själv.</p>
         <div id="p-hits"></div>
+        <details id="s-box" class="box"><summary>Spotify-spellista</summary>
+          <form id="s-add" class="row"><input id="s-url" type="url" placeholder="Länk till spellistan" aria-label="Länk till Spotify-spellista" required><button class="btn main">Hämta</button></form>
+          <p class="note">Spellistan måste vara offentlig. Tryck på en låt när någon vill sjunga den, så hittar spelet rätt version.</p>
+          <div id="s-row" class="row" hidden><select id="s-pick" aria-label="Spellista"></select><button id="s-drop" class="btn sm" type="button">Ta bort</button></div>
+          <input id="s-filter" type="search" placeholder="Filtrera spellistan" aria-label="Filtrera spellistan" hidden><p id="s-info" class="note" role="status"></p><div id="s-list"></div></details>
         <label class="btn file"><span id="p-up">Ladda upp en ljudfil</span><input id="p-file" type="file" accept="audio/*,video/mp4"></label>
         <details id="f-box" class="box" hidden><summary>Lägg till en hel mapp</summary><p class="note">Gör det på en dator. Välj en mapp med ljudfiler, gärna med UltraStar-filer (.txt) bredvid. Undermappar följer med.</p>
           <label class="btn file"><span>Välj mapp</span><input id="f-dir" type="file" webkitdirectory multiple></label><p id="f-info" class="note" role="status"></p><details id="f-lost" hidden><summary></summary><p class="note"></p></details><button id="f-go" class="btn main" hidden></button></details>
