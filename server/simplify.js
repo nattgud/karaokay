@@ -1,6 +1,7 @@
 // Rensar bort brustoner ur melodin och förenklar den efter svårigheten. Både bilden och poängen utgår från resultatet.
 // Originalets toner ligger kvar i song.raw: den som sjunger precis som på skivan har alltid rätt.
 // min: kortare toner går ihop med grannen. tol: så olika toner får vara (halvtoner) och ändå bli en. rep: så korta uppehåll försvinner. max: längsta sammanslagna ton
+import { purify } from './purify.js';
 import { fewer } from './rhythm.js';
 export const SIMPLE = { easy: { min: 0.4, tol: 2.2, rep: 0.12, max: 1.6 }, normal: { min: 0.26, tol: 1.2, rep: 0.06, max: 1.2 }, hard: { min: 0.14, tol: 0.5, rep: 0.03, max: 9 } };
 const mid = (a) => [...a].sort((x, y) => x - y)[a.length >> 1], end = (n) => n.t + n.d;
@@ -23,8 +24,8 @@ export function denoise(song) {
   return kept.length < N.length * 0.3 ? N.map((n) => ({ ...n })) : kept;
 }
 
-export function simplify(full, level = 'normal') {
-  const beat = full.notes.filter((n) => n.g), song = beat.length ? { ...full, notes: full.notes.filter((n) => !n.g) } : full, o = SIMPLE[level] || SIMPLE.normal, clean = denoise(song); /* taktslagen (g) är redan rensade */ let L = clean.map((n) => ({ ...n, d: n.d, of: [n] }));
+export function simplify(full, level = 'normal', pure = purify) {
+  const beat = full.notes.filter((n) => n.g), song = beat.length ? { ...full, notes: full.notes.filter((n) => !n.g) } : full, o = SIMPLE[level] || SIMPLE.normal, clean = denoise(song); /* taktslagen (g) är redan rensade */ let L = pure(song, clean).map((n) => ({ ...n, of: [n] }));
   const join = (a, b) => { const of = [...a.of, ...b.of], w = of.reduce((s, x) => s + x.d, 0); let h = 0; const m = [...of].sort((x, y) => x.m - y.m).find((x) => (h += x.d) >= w / 2).m; const t = Math.min(a.t, b.t); return { t, d: Math.max(end(a), end(b)) - t, m, of, ...(of.some((x) => x.e) ? { e: 1 } : {}), ...(of.every((x) => x.u) ? { u: 1 } : {}) }; };
   // Korta toner går in i den närmaste grannen, den kortaste först
   for (;;) {
@@ -35,6 +36,7 @@ export function simplify(full, level = 'normal') {
   // Nästan samma ton efter varandra blir en
   for (let i = 1; i < L.length;) { const a = L[i - 1], b = L[i], gap = b.t - end(a); if (Math.abs(a.m - b.m) <= o.tol && gap < (a.m === b.m ? o.rep : 0.1) && end(b) - a.t <= o.max) L.splice(i - 1, 2, join(a, b)); else i++; }
   for (let i = 1; i < L.length; i++) if (end(L[i - 1]) > L[i].t) L[i - 1].d = Math.max(0.03, L[i].t - L[i - 1].t); // överlappande toner i originalet
+  for (let i = 1; i < L.length; i++) { const a = L[i - 1], gap = L[i].t - end(a); if (!a.e && gap > 0 && gap < 0.15 && gap < a.d * 0.35) a.d += gap; } // små hål mellan tonerna är konsonanter: låt tonen räcka fram till nästa
   if (level !== 'hard') L = L.filter((n) => n.e || n.d >= 0.12);
   const notes = L.map(({ of, done, ...n }) => ({ ...n, t: +n.t.toFixed(3), d: +n.d.toFixed(3) }));
   if (beat.length) { notes.push(...fewer(beat, level)); notes.sort((a, b) => a.t - b.t); for (let i = notes.length - 1; i > 0; i--) if (end(notes[i - 1]) > notes[i].t) { notes[i - 1].d = +(notes[i].t - notes[i - 1].t).toFixed(3); if (notes[i - 1].d < 0.06) notes.splice(i - 1, 1); } }

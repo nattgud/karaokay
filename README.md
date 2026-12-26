@@ -168,6 +168,7 @@ analyzer/.venv/Scripts/python -m pip install -r analyzer/requirements.txt
 - Intro, solon och pauser ger ingenting. Samma egna ton om och om igen tappar i värde.
 - Toner som analysen är osäker på syns svagt och räknas inte.
 - Brus i melodin rensas bort: korta toner för sig själva, toner utan sång och hopp långt från melodin. Den som sjunger som på skivan har alltid rätt.
+- Melodin felrättas med musikteori: en ton som hamnat en halvton snett rättas efter tonarten, ackordet, låtens vanligaste toner och grannarna. Toner utanför tonarten som sjungs ofta får vara kvar, liksom det som ändrats i redigeraren. Små hål mellan tonerna fylls. Starttiderna rörs inte, för sångare följer sällan taktens rutnät.
 
 | | Lätt | Medel | Svår |
 | --- | --- | --- | --- |
