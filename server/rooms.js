@@ -5,6 +5,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { Settings, admin } from './admin.js';
 import { Contest } from './contest.js';
+import { place } from '../public/js/align.js';
 import { Match, makeRef } from './match.js';
 import { LEVELS } from './score.js';
 import { simplify } from './simplify.js';
@@ -93,6 +94,11 @@ export class Lobby {
     const free = (id) => { for (const r of this.rooms.values()) if (r.song?.id === id && ['load', 'play'].includes(r.phase)) throw new Error('Låten spelas just nu'); };
     on('delete', (d) => { full(); this.removeSong(String(d.id)); this.io.emit('library', this.lib.list()); });
     on('again-analyze', (d) => { full(); free(d.id); const m = /^yt-([\w-]{11})$/.exec(d.id || ''), x = this.lib.get(d.id); if (!m || !x) throw new Error('Bara låtar från YouTube kan analyseras om'); this.jobs.add('song', { songId: d.id, yt: m[1], title: x.title }); });
+    on('words', async (d) => { // en inklistrad låttext synkas med sången och sparas
+      if (!s.data.full) throw new Error('Det kräver att du är inloggad'); const id = String(d.id), t = String(d.text ?? ''); if (!this.lib.has(id)) throw new Error('Låten finns inte'); if (t.length > 30000) throw new Error('Texten är för lång'); await this.lib.rhythm(id).catch(() => {});
+      const x = this.lib.get(id), r = place(x, t); if (!r.lines.length) throw new Error('Klistra in låttexten först'); if (r.heard < 0.2 && !d.force) return { ask: Math.round(r.heard * 100) };
+      this.lib.edit(id, { title: x.title, artist: x.artist, key: { root: x.key.pcs[0], minor: / moll$/.test(x.key.name) }, notes: x.notes, chords: x.chords, lyrics: r.lines }); this.io.emit('library', this.lib.list()); return { lines: r.lines.length, heard: Math.round(r.heard * 100), loose: r.loose.length };
+    });
     on('lyrics', async (d) => { if (!s.data.full) throw new Error('Det kräver att du är inloggad'); const x = this.lib.get(String(d.id)), title = text(d.title, 100); if (!x || !title) throw new Error('Skriv låtens titel först'); if (!this.jobs.online) throw new Error('Analysdatorn är inte igång'); const heard = x.heard || (x.lyrics || []).flatMap((l) => l.words.map((w) => [w.t, w.d, w.w])); return this.jobs.add('search', { lyrics: { artist: text(d.artist, 100), title, duration: x.duration, heard } }).done; });
     admin(this, s, on); const may = () => { room(); if (!s.data.full && !this.settings.d.guests) throw new Error('Gäster får inte lägga till låtar här'); };
     // Analysdatorerna

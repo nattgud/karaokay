@@ -3,9 +3,10 @@ import { chordTones, NAMES } from './chords.js';
 import { $, esc, fmt } from './ui.js';
 import { lineParts } from './parts.js';
 import { Net } from './net.js';
+import { place } from './align.js';
 import { parse, fit, decode } from './ultrastar.js';
 const BASE = new URL('.', location.href.split(/[?#]/)[0]).pathname, id = new URLSearchParams(location.search).get('id') || '', cv = $('#roll'), g = cv.getContext('2d');
-let s = null, t = 0, sel = null, undo = [], dirty = false, ac = null, buf = {}, src = [], gain = {}, playing = false, from = 0, at0 = 0, drag = null, lo = 48, hi = 72, view = 0, beep = 0, tap = { at: 0 };
+let loose = new Set(), s = null, t = 0, sel = null, undo = [], dirty = false, ac = null, buf = {}, src = [], gain = {}, playing = false, from = 0, at0 = 0, drag = null, lo = 48, hi = 72, view = 0, beep = 0, tap = { at: 0 };
 const msg = (m) => { $('#msg').textContent = m; }, r3 = (x) => Math.round(x * 1000) / 1000, zoom = () => +$('#zoom').value, TOP = 26;
 const snap = () => { undo.push(JSON.stringify([s.notes, s.chords, s.lyrics])); if (undo.length > 100) undo.shift(); change(); }, change = () => { dirty = true; $('#save').disabled = false; $('#undo').disabled = !undo.length; };
 
@@ -64,13 +65,13 @@ addEventListener('keydown', (e) => {
 // ---------- Sångtext ----------
 const text = (l) => l.words.map((w) => w.w).join(' ');
 const PART = { '': 'Auto', a: 'Sångare 1', b: 'Sångare 2', ab: 'Båda' };
-function lines() { draw.k = -2; const auto = lineParts(s.lyrics.map(({ p, ...l }) => l)); $('#lines').innerHTML = s.lyrics.map((l, i) => `<div class="line" data-i="${i}"><button data-a="go" aria-label="Spela raden">▶</button><input class="tm" value="${l.t.toFixed(2)}" inputmode="decimal" aria-label="Start i sekunder"><input class="txt" value="${esc(text(l))}" aria-label="Text"><select aria-label="Vem sjunger raden i en duett">${Object.entries(PART).map(([k, v]) => `<option value="${k}" ${(l.p || '') === k ? 'selected' : ''}>${k ? v : `Auto: ${PART[auto[i]]}`}</option>`).join('')}</select><button data-a="now" title="Börja raden vid spelhuvudet" aria-label="Börja raden vid spelhuvudet">⇤</button><button data-a="rm" aria-label="Ta bort raden">✕</button></div>`).join('') || '<p class="note">Ingen text än.</p>'; }
+function lines() { draw.k = -2; const auto = lineParts(s.lyrics.map(({ p, ...l }) => l)); $('#lines').innerHTML = s.lyrics.map((l, i) => `<div class="line${loose.has(l) ? ' loose' : ''}" data-i="${i}"><button data-a="go" aria-label="Spela raden">▶</button><input class="tm" value="${l.t.toFixed(2)}" inputmode="decimal" aria-label="Start i sekunder"><input class="txt" value="${esc(text(l))}" aria-label="Text"><select aria-label="Vem sjunger raden i en duett">${Object.entries(PART).map(([k, v]) => `<option value="${k}" ${(l.p || '') === k ? 'selected' : ''}>${k ? v : `Auto: ${PART[auto[i]]}`}</option>`).join('')}</select><button data-a="now" title="Börja raden vid spelhuvudet" aria-label="Börja raden vid spelhuvudet">⇤</button><button data-a="rm" aria-label="Ta bort raden">✕</button></div>`).join('') || '<p class="note">Ingen text än.</p>'; }
 const move = (l, to) => { const k = to - l.t; l.t = r3(to); for (const w of l.words) w.t = r3(Math.max(0, w.t + k)); s.lyrics.sort((a, b) => a.t - b.t); lines(); };
-$('#lines').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; const l = s.lyrics[b.closest('.line').dataset.i]; if (b.dataset.a === 'go') { stop(); t = Math.max(0, l.t - 0.3); play(); } else if (b.dataset.a === 'rm') { snap(); s.lyrics = s.lyrics.filter((x) => x !== l); lines(); } else { snap(); move(l, t); } };
+$('#lines').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; const l = s.lyrics[b.closest('.line').dataset.i]; if (b.dataset.a === 'go') { stop(); t = Math.max(0, l.t - 0.3); play(); } else if (b.dataset.a === 'rm') { snap(); s.lyrics = s.lyrics.filter((x) => x !== l); lines(); } else { snap(); loose.delete(l); move(l, t); } };
 $('#lines').onchange = (e) => {
   const l = s.lyrics[e.target.closest('.line').dataset.i];
   if (e.target.tagName === 'SELECT') { snap(); if (e.target.value) l.p = e.target.value; else delete l.p; return lines(); }
-  if (e.target.className === 'tm') { const v = parseFloat(e.target.value.replace(',', '.')); if (!(v >= 0 && v <= s.duration)) return lines(); snap(); return move(l, v); }
+  if (e.target.className === 'tm') { const v = parseFloat(e.target.value.replace(',', '.')); if (!(v >= 0 && v <= s.duration)) return lines(); snap(); loose.delete(l); return move(l, v); }
   const w = e.target.value.trim().split(/\s+/).filter(Boolean); if (!w.length) return lines(); snap();
   if (w.length === l.words.length) w.forEach((x, i) => { l.words[i].w = x; }); else { const n = w.reduce((a, x) => a + x.length + 1, 0); let u = l.t; l.words = w.map((x) => { const d = (l.d * (x.length + 1)) / n, o = { t: r3(u), d: r3(d), w: x }; u += d; return o; }); } // nya ord fördelas efter längd
 };
@@ -81,6 +82,14 @@ $('#fetch').onclick = async () => {
   if (s.lyrics.length && !confirm('Ersätta texten med den från LRCLIB? Du kan ångra.')) return; const b = $('#fetch'); b.disabled = true; msg('Söker efter texten …');
   try { net ||= new Net(''); const r = await net.call('lyrics', { id, title: $('#title').value, artist: $('#artist').value }); if (!r.lines) throw new Error('Hittade ingen text som stämmer. Kontrollera artist och titel.'); snap(); s.lyrics = r.lines; lines(); msg('Texten är hämtad. Tryck på Spara för att behålla den.'); } catch (e) { msg(e.message); }
   b.disabled = false;
+};
+// Hela texten på en gång: varje ord får sin tid av det som hördes i sången. Rader som inte hördes märks ut.
+
+$('#paste').onclick = () => { const b = $('#pbox'); b.hidden = !b.hidden; if (!b.hidden) { $('#ptext').value ||= s.lyrics.map((l, i) => (l.b && i ? '\n' : '') + text(l)).join('\n'); $('#ptext').focus(); } };
+$('#psync').onclick = () => {
+  try { const r = place(s, $('#ptext').value); if (!r.lines.length) throw new Error('Klistra in låttexten först'); const p = Math.round(r.heard * 100); if (r.heard < 0.2 && !confirm(`Bara ${p} % av orden hördes i låten. Är det rätt text? Tryck på OK för att lägga in den ändå.`)) return;
+    snap(); s.lyrics = r.lines; loose = new Set(r.loose.map((i) => r.lines[i])); $('#pbox').hidden = true; lines(); msg(`${p} % av orden hördes i sången. ${r.loose.length ? `${r.loose.length === 1 ? 'En rad' : `${r.loose.length} rader`} med gul kant hördes inte: lyssna och flytta vid behov.` : ''} Tryck på Spara för att behålla texten.`); $('#msg').scrollIntoView({ block: 'center' });
+  } catch (e) { msg(e.message); }
 };
 // UltraStar-fil: någon har redan skrivit ner melodi och text för hand
 $('#us').onclick = () => $('#usf').click();

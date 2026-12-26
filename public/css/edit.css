@@ -3,3 +3,5 @@
 .time { font-variant-numeric: tabular-nums; min-width: 4.5em; font-weight: 700; } #roll { width: 100%; height: min(46vh, 460px); background: #130a28; border-radius: 14px; touch-action: none; }
 #lines { display: grid; gap: .4rem; margin: .6rem 0; } .line { display: grid; grid-template-columns: auto 5.5rem 1fr 10rem auto auto; gap: .4rem; align-items: center; } .line input { padding: .45em .6em !important; } .line.on input { border-color: var(--spot) !important; } .line button { background: var(--up); border: 2px solid var(--line); border-radius: 10px; min-width: 44px; min-height: 44px; }
 @media (max-width: 600px) { .line { grid-template-columns: auto 4.5rem minmax(0, 1fr) auto auto; } .line .txt { grid-column: 1 / -1; grid-row: 2; } }
+
+#pbox { display: grid; gap: .6rem; margin: .6rem 0; } #pbox[hidden] { display: none; } .line.loose .tm, .line.loose .txt { border-color: #ffd23f !important; }

@@ -85,3 +85,5 @@ details.box > * + * { margin-top: .8rem; } details.box > .note + .rows, #c-how >
 #t-play .track { height: 10px; border-radius: 5px; margin-top: 6px; } #t-parts { position: relative; height: 1.5em; font-size: .72em; margin-top: 10px; } #t-parts:empty { display: none; }
 #t-parts span { position: absolute; bottom: 0; box-sizing: border-box; padding: 0 0 5px 1px; border-bottom: 4px solid rgba(255,255,255,.28); color: rgba(255,255,255,.6); font-weight: 700; line-height: 1; overflow: hidden; white-space: nowrap; }
 #t-parts span.r { border-color: #ffd23f; color: #ffd23f; } #t-parts span.on { color: #fff; border-color: #fff; } #t-parts span.r.on { color: #ffd23f; border-color: #ffd23f; text-shadow: 0 0 12px rgba(255,210,63,.8); }
+
+textarea { width: 100%; box-sizing: border-box; font: inherit; font-size: 1rem; line-height: 1.4; background: var(--bg, #1c1236); color: inherit; border: 2px solid var(--line); border-radius: 12px; padding: .7em; resize: vertical; }

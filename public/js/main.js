@@ -78,10 +78,20 @@ function phone() {
     }
   }
   const dlg = $('#p-song'), dact = (f) => act(async (e) => { dlg.close(); await f(e); });
-  async function openSong(id) { const s = songs.find((x) => x.id === id); if (!s) return; openId = id; $('#d-title').textContent = s.title; $('#d-info').textContent = [s.artist, s.key, s.bpm && `${Math.round(s.bpm)} bpm`, fmt(s.duration), s.text ? 'med sångtext' : 'utan sångtext'].filter(Boolean).join(' · '); $('#d-top').innerHTML = ''; $('#d-edit').hidden = !full; $('#d-edit').href = `${BASE}edit.html?id=${encodeURIComponent(id)}`; $('#d-redo').hidden = !full || !id.startsWith('yt-') || !jobs.online; $('#d-del').hidden = !full || id === 'demo'; dlg.showModal(); const { top } = await net.call('top', { id }); if (openId === id) $('#d-top').innerHTML = top.map((x) => `<li><span>${esc(x.name)} <small>${LEVELS[x.level] || ''} ${esc(x.at)}</small></span><b>${x.total}</b></li>`).join('') || '<li><small>Ingen har sjungit den än.</small></li>'; }
+  async function openSong(id) { const s = songs.find((x) => x.id === id); if (!s) return; openId = id; $('#d-title').textContent = s.title; $('#d-info').textContent = [s.artist, s.key, s.bpm && `${Math.round(s.bpm)} bpm`, fmt(s.duration), s.text ? 'med sångtext' : 'utan sångtext'].filter(Boolean).join(' · '); $('#d-top').innerHTML = ''; $('#d-words').hidden = $('#d-edit').hidden = !full; $('#d-edit').href = `${BASE}edit.html?id=${encodeURIComponent(id)}`; $('#d-redo').hidden = !full || !id.startsWith('yt-') || !jobs.online; $('#d-del').hidden = !full || id === 'demo'; dlg.showModal(); const { top } = await net.call('top', { id }); if (openId === id) $('#d-top').innerHTML = top.map((x) => `<li><span>${esc(x.name)} <small>${LEVELS[x.level] || ''} ${esc(x.at)}</small></span><b>${x.total}</b></li>`).join('') || '<li><small>Ingen har sjungit den än.</small></li>'; }
   $('#d-close').onclick = () => dlg.close(); dlg.onclick = (e) => { if (e.target === dlg) dlg.close(); };
   $('#d-redo').onclick = dact(() => confirm('Analysera om låten? Ändringar du gjort i redigeraren skrivs över.') && net.call('again-analyze', { id: openId }));
   $('#d-del').onclick = dact(() => confirm('Ta bort låten och dess topplista? Det går inte att ångra.') && net.call('delete', { id: openId }));
+
+  // Klistra in en hel låttext
+  const wd = $('#p-words'), wmsg = (m) => { $('#w-msg').textContent = m; };
+  $('#d-words').onclick = () => { dlg.close(); $('#w-text').value = ''; $('#w-ok').hidden = false; wmsg(''); wd.showModal(); }; $('#w-close').onclick = () => wd.close();
+  $('#w-ok').onclick = async () => {
+    const b = $('#w-ok'), d = { id: openId, text: $('#w-text').value }; b.disabled = true; wmsg('Synkar …');
+    try { let r = await net.call('words', d); if (r.ask !== undefined) { if (!confirm(`Bara ${r.ask} % av orden hördes i låten. Är det rätt text? Tryck på OK för att lägga in den ändå.`)) { wmsg('Inget är ändrat.'); return; } r = await net.call('words', { ...d, force: true }); }
+      b.hidden = true; wmsg(`Klart. ${r.heard} % av orden hördes i sången. ${r.loose ? `${r.loose === 1 ? 'En rad' : `${r.loose} rader`} av ${r.lines} hördes inte, så platsen är en gissning. Den går att ändra under Redigera.` : 'Alla rader har fått sin plats.'}`);
+    } catch (e) { wmsg(e.message); } finally { b.disabled = false; }
+  };
 
   const micOn = async () => { await mic.start(); mic.onLost = () => net.sock.emit('mic', { on: false }); net.sock.emit('mic', { on: true }); show(); };
   $('#p-mic').onclick = act(async () => { if (mic.on) { mic.stop(); net.sock.emit('mic', { on: false }); show(); } else await micOn(); });

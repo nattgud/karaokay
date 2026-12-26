@@ -38,7 +38,7 @@ def parse(rec):
                 out.append((int(m[1]) * 60 + float(m[2]), m[3]))
     else:
         out = [(None, x) for x in (rec.get('plainLyrics') or '').splitlines()]
-    return [(t, re.sub(r'\s+', ' ', s).strip()) for t, s in out if s.strip() and not re.fullmatch(r'\s*[\[(].*[\])]\s*|[♪\s]+', s)]
+    return [(t, re.sub(r'\s+', ' ', s).strip()) for t, s in out if s.strip() and not re.fullmatch(r'\s*[\[(].*[\])]\s*|[♪♫\s]+', s)]
 
 
 def stanzas(rec, rows):
@@ -47,7 +47,7 @@ def stanzas(rec, rows):
     for raw in (rec.get('plainLyrics') or '', re.sub(r'(?m)^\s*\[[\d:.]+\]\s*', '', rec.get('syncedLyrics') or '')):
         flat, new = [], True
         for x in raw.splitlines():
-            if not x.strip() or re.fullmatch(r'\s*\[.*\]\s*|[♪\s]+', x):
+            if not x.strip() or re.fullmatch(r'\s*\[.*\]\s*|[♪♫\s]+', x):
                 new = True
                 continue
             flat.append((''.join(norm(w) for w in x.split()), new))
