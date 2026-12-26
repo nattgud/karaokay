@@ -30,7 +30,7 @@ export class Match {
     const heads = [...this.p.values()].filter((p) => p.online).map((p) => p.frames.at(-1)?.t ?? -1);
     const until = flush ? Infinity : Math.max(now - 1.5, Math.min(...heads, Infinity));
     for (const [id, p] of this.p) {
-      while (p.done < p.frames.length && p.frames[p.done].t <= until && (flush || p.done + (this.p.size > 1 ? 17 : 3) < p.frames.length || now - p.frames[p.done].t > 1.5)) {
+      while (p.done < p.frames.length && p.frames[p.done].t <= until && (flush || p.done + 17 < p.frames.length || now - p.frames[p.done].t > 1.5)) {
         const f = p.frames[p.done++];
         if (f.midi !== null && !this.steady(p.frames, p.done - 1)) f.midi = null; // knäpp och brus
         if (f.midi !== null) { if (this.leaks(id, f)) { f.midi = null; f.blocked = true; if (p.done <= p.shown) p.gone.push(+f.quick.t.toFixed(3)); } }
@@ -41,8 +41,8 @@ export class Match {
     }
     if (flush) for (const p of this.p.values()) p.scorer.close();
   }
-  // En röst håller tonen i minst fyra steg (64 ms). Brus hoppar runt.
-  steady(F, i) { let n = 1; for (const d of [-1, 1]) for (let k = 1, m = F[i].m0; k < 4; k++) { const x = F[i + d * k]?.m0; if (x == null || Math.abs(x - m) > 1.2) break; m = x; n++; } return n >= 4; }
+  // En röst håller tonen i minst fyra steg (64 ms). Brus hoppar runt. Svaga djupa toner kan vara musikens bas och måste hållas i 0,2 sekunder.
+  steady(F, i) { const need = F[i].weak ? 13 : 4; let n = 1; for (const d of [-1, 1]) for (let k = 1, m = F[i].m0; k < need; k++) { const x = F[i + d * k]?.m0; if (x == null || Math.abs(x - m) > 1.2) break; m = x; n++; } return n >= need; }
   // Grannen hörs: samma ton mycket starkare i en annan mobil, eller exakt samma tonkurva och starkare. Två personer på samma ton skiljer sig alltid lite.
   leaks(id, f) {
     const p = this.p.get(id); for (const [o, q] of this.p) {

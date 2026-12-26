@@ -152,7 +152,7 @@ analyzer/.venv/Scripts/python -m pip install -r analyzer/requirements.txt
 
 ## Poäng i procent
 
-- **100 %** är hela sången prickad: rätt ton (tre fjärdedelar) och rätt takt (en fjärdedel), ton för ton. Oktaven spelar ingen roll.
+- **100 %** är hela sången prickad: rätt ton (tre fjärdedelar) och rätt takt (en fjärdedel), ton för ton. Oktaven spelar ingen roll: sjung med mörkare eller ljusare röst än originalet om du vill.
 - **Stil** läggs ovanpå, högst 50 %. Den ges för egna toner som passar ackordet (mest) eller skalan (mindre), medan det sjungs eller strax före och efter. Stilen skalas med procenten: den som prickar halva låten får halva stilen.
 - En egen ton i sångens takt kan ersätta melodins, om melodin sjungs runt omkring.
 - Intro, solon och pauser ger ingenting. Samma egna ton om och om igen tappar i värde.

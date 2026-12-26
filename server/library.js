@@ -36,7 +36,7 @@ export class Library {
     const chords = arr(b.chords, 3000).map((c) => ({ t: num(c.t, 0, D), d: num(c.d, 0, D), name: str(c.name, 8), pcs: chordTones(str(c.name, 8)) || bad(`Känner inte till ackordet ${str(c.name, 8)}`) })).sort(byT);
     const lyrics = arr(b.lyrics, 1000).map((l) => { const words = arr(l.words, 60).map((w) => ({ t: num(w.t, 0, D), d: num(w.d, 0, 60), w: str(w.w, 40) })).filter((w) => w.w); return { t: num(l.t, 0, D), d: num(l.d, 0, 120), ...(['a', 'b', 'ab'].includes(l.p) ? { p: l.p } : {}), words }; }).filter((l) => l.words.length).sort(byT);
     const root = Math.round(num(b.key?.root, 0, 11));
-    return { ...s, title: str(b.title, 100) || s.title, artist: str(b.artist, 100), key: keyOf(root, !!b.key.minor), notes, chords, lyrics, v: Date.now() };
+    const { was, ...keep } = s; return { ...keep, title: str(b.title, 100) || s.title, artist: str(b.artist, 100), key: keyOf(root, !!b.key.minor), notes, chords, lyrics, v: Date.now() };
   }
   // Tar emot en låt från gruppen. Den kommer från någon annans dator, så allt kontrolleras och skrivs om innan det sparas.
   adopt(id, dir, yt) {
@@ -51,7 +51,7 @@ export class Library {
   // Growl och rap får taktrader i stället för toner. Görs en gång per låt, när ljudet finns här. Det som ändrats i redigeraren rörs inte.
   async rhythm(id) {
     const s = this.raw(id); if (!s || s.rhythm === VERSION || this.edited(id) || !fs.existsSync(this.path(id, 'ref_v.pcm'))) return false;
-    const x = await rhythm(s, await this.pcm(id, 'ref_v.pcm')), now = this.raw(id); if (!now || this.edited(id) || now.v !== s.v || now.title !== s.title) return false; const file = this.path(id, 'song.json'); fs.writeFileSync(`${file}.part`, JSON.stringify(x)); fs.renameSync(`${file}.part`, file); return true;
+    const { was, ...o } = s, x = await rhythm({ ...o, notes: was || s.notes.filter((n) => !n.g) }, await this.pcm(id, 'ref_v.pcm')), now = this.raw(id); if (!now || this.edited(id) || now.v !== s.v || now.title !== s.title) return false; const file = this.path(id, 'song.json'); fs.writeFileSync(`${file}.part`, JSON.stringify(x)); fs.renameSync(`${file}.part`, file); return true;
   }
   async pcm(id, file) { const b = await fs.promises.readFile(this.path(id, file)); return new Int16Array(b.buffer.slice(b.byteOffset, b.byteOffset + (b.length & ~1))); }
 }

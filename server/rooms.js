@@ -13,7 +13,7 @@ const LETTERS = 'ABCDEFGHJKLMNPRSTUVXYZ', COLORS = ['#ff4d6d', '#2ec4ff', '#ffd2
 export const MAX_PLAYERS = 8;
 // Ändras när sidorna ändras. En skärm som var öppen under en uppdatering laddar då om sig själv.
 const VERSION = (() => { const h = crypto.createHash('sha256'), walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) { const f = path.join(d, e.name); if (e.isDirectory()) walk(f); else if (/\.(js|css|html)$/.test(e.name)) h.update(e.name).update(fs.readFileSync(f)); } }; walk(fileURLToPath(new URL('../public', import.meta.url))); return h.digest('hex').slice(0, 12); })();
-const slim = (s) => s && { ...s, heard: undefined, raw: undefined };
+const slim = (s) => s && { ...s, heard: undefined, raw: undefined, was: undefined };
 const text = (s, n) => String(s ?? '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, n);
 const fnOr = (f) => (typeof f === 'function' ? f : () => {});
 
