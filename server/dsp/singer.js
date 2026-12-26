@@ -1,10 +1,10 @@
 // En sångares ljudkedja: mikrofonljud in, tonhöjd per 16 ms i låttid ut.
 import { EchoCanceller, BLOCK } from './echo.js';
 import { VoicePitch } from './voice.js';
-import { findChirps } from './calibrate.js';
+import { findChirps, findMusic } from './calibrate.js';
 
 export const RATE = 16000, HOP = BLOCK / RATE;
-const FROM = -4.6, CAL_END = -0.6; // ljudet i det här spannet används till kalibreringen
+const FROM = -4.6, TRY = [-0.6, 0.3, 6]; // mätningen görs tidigt om TV:n är snabb, annars när även ett sent ljud hunnit fram, och sist med hjälp av musiken
 const WINDOW = 1024, QUICK = 640;  // poängen mäts noggrant på 64 ms, bilden snabbt på 40 ms
 // Rösten mot resterna av TV-ljudet: så mycket för att börja räknas, och för att fortsätta. För djupa toner (under DEEP) räknas bara övertonerna: dem har en mörk röst, men knappt musikens bas.
 const DEEP = 50, START = 1.2, KEEP = 0.4, SAID = 0.9;
@@ -28,16 +28,17 @@ export class Singer {
       if (song < FROM) return;
       if (this.preAt === null) this.preAt = { song, first };
       this.pre.push([first, x]);
-      if (song > CAL_END) this.calibrate();
+      this.tries ||= 0; if (song > TRY[this.tries]) this.calibrate(this.tries++);
       return;
     }
     this.feed(first, x);
   }
-  calibrate() {
+  calibrate(k) {
     const { song, first } = this.preAt, [lf, lx] = this.pre.at(-1);
     const all = new Float32Array(Math.min(RATE * 12, lf + lx.length - first));
     for (const [f, x] of this.pre) if (f - first + x.length <= all.length) all.set(x, f - first);
-    const c = findChirps(all, song);
+    let c = findChirps(all, song); if (!c.ok && k === 0) return; // vänta in ett senare ljud
+    if (!c.ok && this.fallback === null) { if (k === 1) return; c = findMusic(all, song, this.ref); }
     if (!c.ok) c.delay = this.fallback ?? 0.12;
     this.cal = c; this.onCalibrated?.(c);
     this.base = Math.round((song - c.delay) * RATE) - first; // låttid i sampel = löpnummer + base

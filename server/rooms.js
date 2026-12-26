@@ -12,6 +12,7 @@ import { Playlists, query, rank } from './playlist.js';
 
 const LETTERS = 'ABCDEFGHJKLMNPRSTUVXYZ', COLORS = ['#ff4d6d', '#2ec4ff', '#ffd23f', '#5ee08a', '#c77dff', '#ff9f1c', '#f15bb5', '#9bf6ff'];
 export const MAX_PLAYERS = 8;
+const MIC = 0.03; // mobilens egen del av den uppmätta fördröjningen
 // Ändras när sidorna ändras. En skärm som var öppen under en uppdatering laddar då om sig själv.
 const VERSION = (() => { const h = crypto.createHash('sha256'), walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) { const f = path.join(d, e.name); if (e.isDirectory()) walk(f); else if (/\.(js|css|html)$/.test(e.name)) h.update(e.name).update(fs.readFileSync(f)); } }; walk(fileURLToPath(new URL('../public', import.meta.url))); return h.digest('hex').slice(0, 12); })();
 const slim = (s) => s && { ...s, heard: undefined, raw: undefined, was: undefined };
@@ -67,7 +68,7 @@ export class Lobby {
       }
       if (p.sock && p.sock !== s) { p.sock.data.player = null; p.sock.data.room = null; p.sock.disconnect(true); }
       p.sock = s; s.data.room = r; s.data.player = p; s.join(r.code); if (!r.players.some((x) => x.id === r.owner)) r.owner = p.id; if (p.id === r.owner || !r.players.some((x) => x.id === r.host && x.sock)) r.host = p.id; // den som startade rummet är värd igen så fort mobilen är tillbaka
-      r.heard(p, true); r.sync(); return { full: s.data.full, me: p.id, token: p.token, room: r.view(), song: slim(r.song), t0: r.t0 };
+      r.heard(p, true); r.sync(); return { full: s.data.full, me: p.id, token: p.token, room: r.view(), song: slim(r.song), t0: r.t0, lag: r.seen() };
     });
     // Spelare utan egen mobil, och vilken mobil som är mikrofon åt vem
     const mine = (r, id) => id === s.data.player.id || r.players.some((p) => p.id === id && p.local && p.by === s.data.player.id), still = (r) => { if (['load', 'play'].includes(r.phase)) throw new Error('Vänta tills låten är slut'); };
@@ -126,10 +127,10 @@ export class Lobby {
     on('again', () => { const r = turn(); if (r.phase === 'result') { r.phase = 'lobby'; r.contest?.check(); r.sync(); } });
     on('reset', () => { const r = host(); for (const p of r.players) { p.sum = 0; p.songs = 0; } r.sync(); });
     const tv = () => { const r = room(); if (!r.tvs.has(s)) throw new Error('Bara TV:n kan göra det'); return r; };
-    on('tvReady', (d) => { const r = tv(); if (d.run !== r.run) return; r.tvOk = s; r.tryGo(); });
+    on('tvReady', (d) => { const r = tv(); if (d.run !== r.run) return; if (r.lagTv !== s.id) { r.lagTv = s.id; r.lag = null; } r.tvOk = s; r.tryGo(); });
     on('tvError', (d) => { const r = tv(); if (d.run === r.run && r.phase === 'load') r.abort(`TV:n kunde inte spela låten: ${text(d.error, 120)}`); });
     on('started', (d) => { const r = tv(); if (d.run === r.run && r.tvOk === s) r.begin(Number(d.t0)); });
-    on('ended', (d) => { const r = tv(); if (d.run === r.run && r.tvOk === s) r.end(false); });
+    on('ended', (d) => { const r = tv(); if (d.run === r.run && r.phase === 'play') console.log(`Synk: ${[...(r.match?.p.values() || [])].map((p) => `${p.cal ? `${Math.round(p.cal.delay * 1000)} ms${p.cal.ok ? (p.cal.music ? ' (musiken)' : '') : ' (gissning)'}, skärpa ${Math.round(p.cal.sharp)}` : 'inget ljud'}`).join(' | ')}. Linjen på TV:n: ${Number(d.age) || 0} ms efter, ${Number(d.fps) || 0} bilder/s`); if (d.run === r.run && r.tvOk === s) r.end(false); });
     // Mikrofonljud: löpnummer för första samplet, servertid (ms), 16 kHz mono
     s.on('a', (first, t, buf) => { const p = s.data.player, r = s.data.room; if (!p || !r?.match || !Buffer.isBuffer(buf) || buf.length > 32000 || buf.length % 2 || !Number.isSafeInteger(first) || first < 0 || !Number.isFinite(t)) return; r.audio(p, first, t, buf); });
     s.on('disconnect', () => { const r = s.data.room, p = s.data.player; if (!r) return; r.touched = Date.now(); r.tvs.delete(s); if (p) { p.sock = null; p.mic = false; r.heard(p, false); if (r.phase === 'lobby') setTimeout(() => { if (!p.sock && !r.contest && r.phase === 'lobby' && !(p.via && r.phone(p)?.sock)) { r.drop(p); r.sync(); } }, 60000).unref(); if (r.host === p.id) { const n = r.players.find((x) => x.sock); if (n) r.host = n.id; } } if (r.tvOk === s && r.phase !== 'lobby' && r.phase !== 'result') r.abort('TV:n tappade kontakten'); r.sync(); });
@@ -138,7 +139,10 @@ export class Lobby {
 
 class Room {
   constructor(lobby, code) { Object.assign(this, { lobby, code, key: crypto.randomBytes(12).toString('base64url'), players: [], tvs: new Set(), host: null, nextId: 1, phase: 'lobby', queue: [], contest: null, asked: new Set(), guide: 0, rec: false, run: 0, touched: Date.now(), error: null, result: null }); }
-  view() { return { code: this.code, key: this.key, phase: this.phase, host: this.host, pick: this.queue[0]?.id || null, fetch: this.fetching && this.fetching === this.queue[0]?.id ? this.lobby.store.pct(this.fetching) ?? 0 : null, queue: this.queue, guide: this.guide, rec: this.rec, tv: this.tvs.size, error: this.error, result: this.result, done: this.done || null, contest: this.contest?.view() || null, players: this.players.map((p) => { const { id, name, color, level, sum, songs } = p, m = this.phone(p); return { id, name, color, sing: this.turn().includes(id), mic: !!(m?.sock && m.mic), uses: m?.id ?? null, local: !!p.local, by: p.by ?? null, phone: !!p.sock, level, sum, songs, on: !!(p.sock || m?.sock) }; }) }; }
+  view() { return { code: this.code, key: this.key, phase: this.phase, host: this.host, pick: this.queue[0]?.id || null, fetch: this.fetching && this.fetching === this.queue[0]?.id ? this.lobby.store.pct(this.fetching) ?? 0 : null, queue: this.queue, next: this.next(), guide: this.guide, rec: this.rec, tv: this.tvs.size, error: this.error, result: this.result, done: this.done || null, contest: this.contest?.view() || null, players: this.players.map((p) => { const { id, name, color, level, sum, songs } = p, m = this.phone(p); return { id, name, color, sing: this.turn().includes(id), mic: !!(m?.sock && m.mic), uses: m?.id ?? null, local: !!p.local, by: p.by ?? null, phone: !!p.sock, level, sum, songs, on: !!(p.sock || m?.sock) }; }) }; }
+  next() { // låten som sjungs härnäst: TV:n laddar den i förväg, så att den startar direkt
+    const id = this.queue[['load', 'play'].includes(this.phase) ? 1 : 0]?.id, { lib, store } = this.lobby; if (!id || !lib.has(id) || !store.ready(id)) return null; const s = lib.get(id); return { id, v: s.v || 1, files: s.files };
+  }
   // Mobilen som är mikrofon åt spelaren: den valda, annars den egna. Utan egen mobil: den som lade till spelaren, sedan värdens.
   phone(p) { const get = (id) => this.players.find((x) => x.id === id && !x.local && x.sock); return get(p.via) || (p.local ? get(p.by) || get(this.host) || null : p); }
   heard(p, on) { for (const [i, m] of this.match?.p || []) if (this.mics.get(i) === p.id) m.online = on; }
@@ -150,7 +154,8 @@ class Room {
   tidy() { for (const p of [...this.players]) if (!this.phone(p)?.sock && !p.local && p.id !== this.host) this.drop(p); } // under en tävling väntar rummet på den som tappat kontakten
   sync() { this.touched = Date.now(); this.lobby.ahead(this); this.lobby.io.to(this.code).emit('room', this.view()); }
   emit(...a) { this.lobby.io.to(this.code).emit(...a); }
-  loadMsg() { return { run: this.run, song: slim(this.song), guide: this.guide, singers: this.singers }; }
+  loadMsg() { return { run: this.run, song: slim(this.song), guide: this.guide, singers: this.singers, lag: this.seen() }; }
+  seen() { return Math.max(0, +((this.lag ?? 0) - MIC).toFixed(3)); } // så mycket ska bilden vänta för att följa det som hörs
   async start() {
     if (this.phase !== 'lobby') return; const { lib } = this.lobby, pick = this.queue[0]?.id;
     if (!pick || !lib.has(pick)) throw new Error('Välj en låt först'); if (!this.tvs.size) throw new Error('Öppna TV-vyn först');
@@ -175,11 +180,11 @@ class Room {
   }
   begin(t0) {
     if (this.phase !== 'load' || !Number.isFinite(t0) || Math.abs(t0 - Date.now()) > 15000) return;
-    clearTimeout(this.timer); this.t0 = t0; this.phase = 'play'; this.match = new Match(this.song, this.ref, t0); this.mics = new Map(); // sångare -> mobil, låst under låten
+    clearTimeout(this.timer); this.t0 = t0; this.phase = 'play'; this.match = new Match(this.song, this.ref, t0, this.lag ?? null); this.mics = new Map(); // sångare -> mobil, låst under låten
     const duet = this.singers.length === 2; this.singers.forEach((i, k) => { const p = this.players.find((x) => x.id === i), m = p && this.phone(p); if (m?.sock && m.mic) { this.match.add(i, p.level, duet ? 'ab'[k] : null); this.mics.set(i, m.id); } });
     if (this.rec) this.openTakes();
     this.emit('play', { run: this.run, t0 }); this.sync();
-    this.tick = setInterval(() => { const now = (Date.now() - t0) / 1000; this.match.step(now); this.emit('live', this.match.live(Math.max(0, now - 1.5))); if (now > this.song.duration + 4) this.end(false); }, 50);
+    this.tick = setInterval(() => { const now = (Date.now() - t0) / 1000; this.match.step(now); const lag = this.match.lag(); if (lag !== null && lag !== this.lag) { this.lag = lag; this.emit('sync', { run: this.run, lag: this.seen() }); } this.emit('live', this.match.live(Math.max(0, now - 1.5 - (this.lag || 0)))); if (now > this.song.duration + 6) this.end(false); }, 50);
   }
   audio(p, first, t, buf) {
     for (const [id, phone] of this.mics) if (phone === p.id) this.voice(id, p, first, t, buf);
@@ -208,6 +213,6 @@ class Room {
       if (whole) { const rank = this.lobby.scores.add(this.song.id, duo ? [duo] : this.result); for (const x of this.result) { x.rank = rank[duo ? 'duo' : x.id]; if (this.contest) { x.pts = this.contest.score(x.id, x.total, x.level, this.song); continue; } const p = this.players.find((q) => q.id === x.id); p.sum += x.total; p.songs++; } }
       this.done = { id: this.song.id, title: this.song.title, artist: this.song.artist, whole, duo: duo && { name: duo.name, total: duo.total }, top: this.lobby.scores.top(this.song.id) }; if (!this.contest) this.queue = this.queue.filter((q) => q.id !== this.song.id); else if (whole) this.contest.next(); // en avbruten tävlingslåt sjungs om
       this.halt(); this.phase = 'result'; this.sync();
-    }, 1200);
+    }, 1200 + (this.lag || 0) * 1000);
   }
 }

@@ -17,6 +17,7 @@ function run(mics, parts = []) {
   for (let i = 0; i + 640 <= LEN; i += 640) { pcm.forEach((x, k) => m.push(k, i, (i / RATE - PRE) * 1000, x.subarray(i, i + 640))); if (i % 6400 === 0) m.step(i / RATE - PRE); }
   m.step(0, true); return mics.map((_, k) => { const p = m.p.get(k); return { ...p.scorer.score(Infinity), cal: p.cal }; });
 }
+const far = (lag, sync) => { const x = tvStream(B, PRE, LEN); if (!sync) x.fill(0, 0, PRE * RATE); return run([mix([delay(convolve(x, roomIR()), lag), 0.3], [noise, 1], [delay(voice(song.notes, LEN, PRE), lag), 1])]); };
 const show = (s) => `${s.total} % = ${s.pct} % + stil ${s.style} (ton ${s.hit}, takt ${s.time})`;
 const one = (o, g = 0.3) => () => run([mix([tv, g], [noise, 1], [sing(o), 1])]);
 const free = (notes) => () => run([mix([tv, 0.3], [noise, 1], [delay(voice(notes, LEN, PRE), LAG), 1])]);
@@ -28,6 +29,8 @@ const CASES = {
   egna: free(song.notes.map((n, i) => { const c = song.chords.find((x) => n.t + n.d / 2 < x.t + x.d), o = c.pcs.filter((p) => p !== n.m % 12); return i % 4 ? n : { ...n, m: 60 + o[i % o.length] }; })),
   duett: () => { const P = noteParts(song), of = (c) => delay(voice(song.notes.filter((_, i) => P[i].includes(c)), LEN, PRE, { seed: c === 'a' ? 3 : 5 }), LAG), x = of('a'), y = of('b'); return run([mix([tv, 0.3], [noise, 1], [x, 1], [y, 0.12]), mix([tv, 0.3], [noise, 1], [y, 1], [x, 0.12])], ['a', 'b']); },
   allt: () => { const v = sing({}); return run([mix([tv, 0.3], [noise, 1], [v, 1])], ['a']); },
+  // En TV som är långt efter (Chromecast, TV och högtalare i rad), och en där synkljudet inte hörs alls: då mäts musiken
+  sen: () => far(1.2, true), stum: () => far(0.9, false),
   granne: () => { const v = sing({}); return run([mix([tv, 0.3], [noise, 1], [v, 1]), mix([tv, 0.3], [noise, 1], [v, 0.15])]); },
 };
 if (!isMainThread) { for (const n of workerData) parentPort.postMessage([n, CASES[n]()]); }
@@ -42,6 +45,7 @@ for (const m of [40, 52, 60, 69, 76]) { const f = 440 * 2 ** ((m - 69) / 12), x 
   const [good] = R.bra, t = (n, ok, s) => check(ok(R[n][0]), `${s}: ${show(R[n][0])}`);
   t('bra', (s) => s.pct > 90, 'bra sångare');
   t('hog', (s) => s.pct > 75, 'bra sångare, hög TV');
+  for (const [n, lag, s] of [['sen', 1.2, 'TV:n är 1,2 s sen'], ['stum', 0.9, 'synkljudet hörs inte, musiken mäts']]) { const c = R[n][0].cal; check(c.ok && Math.abs(c.delay - lag) < 0.006, `${s}: fördröjning ${(c.delay * 1000).toFixed(1)} ms (skärpa ${c.sharp.toFixed(0)})`); t(n, (x) => x.pct > 85, s); }
   t('oktav', (s) => s.pct > 90, 'en oktav under');
   t('cent45', (s) => s.pct > 90, '45 cent för högt förlåts');
   t('glid', (s) => s.pct <= good.pct, 'glidande toner');

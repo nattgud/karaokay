@@ -109,6 +109,35 @@ def listen(voc):
     return lines, res.get('language')
 
 
+def relisten(voc, holes, lang, model=None):
+    """Lyssnar en gång till på partier där det sjungs men inget hördes första gången. Bara ord som hörs tydligt tas med: [[t, d, ord]]"""
+    import librosa, torch, whisper
+    if not holes:
+        return []
+    y = librosa.resample(voc.mean(0), orig_sr=SR, target_sr=16000).astype(np.float32)
+    cuda, out = torch.cuda.is_available(), []
+    m = model or whisper.load_model('turbo' if cuda else 'small')
+    try:
+        for a, b in holes:
+            a, b = max(0, a - 0.6), min(len(y) / 16000, b + 0.6)
+            x = y[int(a * 16000):int(b * 16000)]
+            top = np.abs(x).max() if len(x) else 0
+            if top < 0.01:
+                continue
+            res = m.transcribe(x * min(0.8 / top, 6), language=lang, word_timestamps=True, condition_on_previous_text=False, fp16=cuda, verbose=None, temperature=0.0)
+            for seg in res['segments']:
+                ws = [w for w in seg.get('words', []) if w['word'].strip()]
+                if len(ws) < 2 or seg['no_speech_prob'] > 0.5 or seg['avg_logprob'] < -0.9 or seg['compression_ratio'] > 2.4 or np.mean([w['probability'] for w in ws]) < 0.6:
+                    continue
+                out += [[round(a + float(w['start']), 2), round(max(0.08, float(w['end'] - w['start'])), 2), w['word'].strip()] for w in ws]
+    finally:
+        if model is None:
+            m = None
+            if cuda:
+                torch.cuda.empty_cache()
+    return out
+
+
 def to_notes(midi, tuning, hop=0.01):
     """Delar upp melodin i toner: jämnar ut vibrato, avrundar till halvtoner och tar bort skräp."""
     n, m = len(midi), midi - tuning
@@ -260,10 +289,16 @@ def analyze(src, out, meta, progress=lambda step, pct: None):
     progress('Hämtar sångtexten', 88)
     try:
         import lyrics
-        found, score = lyrics.find(meta.get('artist', ''), meta['title'], dur, heard)
+        sung = [(n['t'], n['d']) for n in notes if not n.get('u')]
+        found, score = lyrics.find(meta.get('artist', ''), meta['title'], dur, heard, sung)
         print(f'LRCLIB: träffsäkerhet {score:.0%}', 'används' if found else 'används inte')
         if found:
             text, source = found, 'lrclib'
+            try:  # där det sjungs men texten är tom lyssnar vi en gång till
+                more = relisten(voc, lyrics.holes(text, sung), lang)
+                text = lyrics.fill(text, sorted(more))
+            except Exception as e:
+                print('Kunde inte lyssna en gång till:', e)
     except Exception as e:  # nätet eller tjänsten nere: då gäller det vi hörde
         print('LRCLIB svarade inte:', e)
     notes = clean(notes, midi, sure, fine, tuning, set(key['pcs']), heard, [(x['t'], x['d']) for x in text])

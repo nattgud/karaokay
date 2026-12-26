@@ -9,7 +9,7 @@ import requests
 
 API = 'https://lrclib.net/api'
 HEAD = {'User-Agent': 'lyrics-client/1.0'}
-JUNK = re.compile(r'[(\[][^)\]]*(official|video|audio|lyric|visuali[sz]er|remaster|musikvideo|h\.?q|hd|4k|live|karaoke|text)[^)\]]*[)\]]', re.I)
+JUNK = re.compile(r'[(\[][^)\]]*(official|video|audio|lyrics?|visuali[sz]er|remaster|musikvideo|h\.?q|hd|4k|live|karaoke|text)[^)\]]*[)\]]', re.I)
 
 
 def split_title(title, channel=''):
@@ -21,7 +21,7 @@ def split_title(title, channel=''):
         artist, name = parts[0], parts[1]
     else:
         artist, name = chan, parts[0] if parts else t
-    return artist, re.sub(r'\s+(official|lyric|music)[\w ]*video\s*$|\s+[(\[]?(ft|feat)\.? .*$', '', name, flags=re.I).strip() or name
+    return artist, re.sub(r'\s+(official|lyrics?|music)[\w ]*video\s*$|\s+(with |\+ ?)?(lyrics|text)\s*$|\s+[(\[]?(ft|feat)\.? .*$', '', name, flags=re.I).strip() or name
 
 
 def norm(w):
@@ -39,6 +39,24 @@ def parse(rec):
     else:
         out = [(None, x) for x in (rec.get('plainLyrics') or '').splitlines()]
     return [(t, re.sub(r'\s+', ' ', s).strip()) for t, s in out if s.strip() and not re.fullmatch(r'\s*[\[(].*[\])]\s*|[♪\s]+', s)]
+
+
+def stanzas(rec, rows):
+    """Radnummer där ett nytt stycke börjar, enligt de tomma raderna i texten"""
+    best = set()
+    for raw in (rec.get('plainLyrics') or '', re.sub(r'(?m)^\s*\[[\d:.]+\]\s*', '', rec.get('syncedLyrics') or '')):
+        flat, new = [], True
+        for x in raw.splitlines():
+            if not x.strip() or re.fullmatch(r'\s*\[.*\]\s*|[♪\s]+', x):
+                new = True
+                continue
+            flat.append((''.join(norm(w) for w in x.split()), new))
+            new = False
+        hit = align([''.join(norm(w) for w in s.split()) for _, s in rows], [f[0] for f in flat]) if flat else {}
+        b = {i for i, j in hit.items() if flat[j][1]}
+        if len(b) > len(best) and len(b) <= 0.7 * len(rows):
+            best = b
+    return best
 
 
 def align(a, b):
@@ -76,7 +94,7 @@ def align(a, b):
     return out
 
 
-def build(rows, heard, duration):
+def build(rows, heard, duration, breaks=()):
     """Rader med tid per ord. heard: [[t, d, ord], ...]"""
     words, first = [], []
     for k, (_, s) in enumerate(rows):
@@ -138,8 +156,9 @@ def build(rows, heard, duration):
             y['t'] = max(y['t'], round(x['t'] + 0.05, 2))
             x['d'] = round(max(0.05, min(x['d'], y['t'] - x['t'])), 2)
         half = len(ws) // 2 if sum(len(w['w']) + 1 for w in ws) > 46 and len(ws) > 3 else 0
-        for part in ([ws[:half], ws[half:]] if half else [ws]):
-            lines.append({'t': part[0]['t'], 'd': round(part[-1]['t'] + part[-1]['d'] - part[0]['t'], 2), 'words': part})
+        for n, part in enumerate([ws[:half], ws[half:]] if half else [ws]):
+            lines.append({'b': 1} if k in breaks and not n else {})
+            lines[-1].update({'t': part[0]['t'], 'd': round(part[-1]['t'] + part[-1]['d'] - part[0]['t'], 2), 'words': part})
     lines.sort(key=lambda x: x['t'])
     return [x for x in lines if x['t'] < duration]
 
@@ -162,8 +181,23 @@ def ask(params):
     raise err
 
 
-def fetch(artist, title, duration, heard):
-    """Bästa texten som (rader, träffsäkerhet), eller (None, 0)."""
+def covered(lines, t, slack=0.7):
+    return any(x['t'] - slack <= t <= x['t'] + x['d'] + slack for x in lines)
+
+
+def grade(lines, heard, sung):
+    """Hur väl raderna täcker låten: hörda ord och sjungna toner som har text, minus text där ingen sjunger."""
+    h = sum(covered(lines, w[0] + w[1] / 2) for w in heard) / max(1, len(heard))
+    tot = sum(d for _, d in sung)
+    c = sum(d for t, d in sung if covered(lines, t + d / 2)) / tot if tot else h
+    ws = [w for x in lines for w in x['words']]
+    lost = sum(not any(t - 1 <= w['t'] <= t + d + 1 for t, d in sung) for w in ws) / max(1, len(ws)) if sung else 0
+    squeezed = sum(x['d'] < 0.11 * len(x['words']) for x in lines) / max(1, len(lines))  # rader som inte får plats: texten hör till en längre utgåva
+    return h + c - lost - 2 * squeezed
+
+
+def fetch(artist, title, duration, heard, sung=()):
+    """Bästa texten som (färdiga rader, träffsäkerhet), eller (None, 0). Flera texter jämförs: många saknar slutet eller upprepade refränger."""
     found = {}
     for params in ({'track_name': title, 'artist_name': artist} if artist else None, {'q': f'{artist} {title}'.strip()}, {'q': title} if artist else None):
         if not params or len(found) >= 5:
@@ -171,25 +205,75 @@ def fetch(artist, title, duration, heard):
         for x in ask(params):
             if not x.get('instrumental') and (x.get('syncedLyrics') or x.get('plainLyrics')):
                 found[x['id']] = x
-    cand = sorted(found.values(), key=lambda x: (abs((x.get('duration') or 0) - duration) > 8, not x.get('syncedLyrics'), abs((x.get('duration') or 0) - duration)))[:6]
-    hw, best = [norm(h[2]) for h in heard], (None, 0.0)
-    for x in cand:
+    return choose(list(found.values()), duration, heard, sung)
+
+
+def choose(found, duration, heard, sung=()):
+    far = lambda x: abs((x.get('duration') or 0) - duration)
+    cand, seen = [], set()
+    for x in sorted(found, key=lambda x: (far(x) > 8, not x.get('syncedLyrics'), far(x))):
         rows = parse(x)
+        key = tuple(s.lower() for _, s in rows), rows[0][0] is None if rows else None
+        if len(rows) >= 4 and key not in seen:
+            seen.add(key)
+            cand.append((x, rows))
+    hw, best = [norm(h[2]) for h in heard], (None, 0.0, -9)
+    texts = {x.get('plainLyrics') or x.get('syncedLyrics'): x for x in found}.values()
+    for x, rows in cand[:14]:
         lw = [norm(w) for _, s in rows for w in s.split()]
-        if len(rows) < 4:
-            continue
-        near = abs((x.get('duration') or 0) - duration) <= 3 and x.get('syncedLyrics')
         if len(hw) < 20:  # hördes för lite för att kontrollera: lita bara på rätt längd
-            score = 0.4 if near else 0.0
+            score = 0.4 if far(x) <= 3 and x.get('syncedLyrics') else 0.0
         else:
             score = len(align(lw, hw)) / max(1, min(len(lw), len(hw)))
-        if score > best[1] + (0.03 if best[0] else 0):
-            best = (rows, score)
-        if score > 0.85:
-            break
-    return best if best[1] >= 0.4 else (None, best[1])
+        if score < 0.4:
+            best = best if best[0] else (None, max(best[1], score), -9)
+            continue
+        cuts = stanzas(x, rows)
+        lines = build(rows, heard, duration, cuts)
+        g = grade(lines, heard, sung) + 0.5 * score
+        if g > best[2] + 0.01:
+            best = (lines, score, g)
+            keep = (rows, cuts)
+    if best[0] and len(keep[1]) < 3:  # texten saknar stycken: ta indelningen från en annan utgåva av samma text
+        rows = keep[0]
+        best = (build(rows, heard, duration, max((stanzas(x, rows) for x in texts), key=len)), *best[1:])
+    return best[0], best[1]
 
 
-def find(artist, title, duration, heard):
-    rows, score = fetch(artist, title, duration, heard)
-    return (build(rows, heard, duration), score) if rows else (None, score)
+def holes(lines, sung, least=1.5):
+    """[(från, till)] där det sjungs men ingen text finns"""
+    out = []
+    for t, d in sung:
+        if covered(lines, t + d / 2):
+            continue
+        if out and t - out[-1][1] < 3 and t + d - out[-1][0] < 28 and not any(out[-1][1] < x['t'] < t for x in lines):
+            out[-1][1:] = [t + d, out[-1][2] + d]
+        else:
+            out.append([t, t + d, d])
+    return [(a, b) for a, b, d in out if d >= least]
+
+
+def fill(lines, heard):
+    """Det som hördes tydligt men saknas i texten: egna rader av de hörda orden."""
+    out, cur = [], []
+
+    def flush():
+        n = len({norm(w['w']) for w in cur})
+        if len(cur) >= 3 and n >= 2 and cur[-1]['t'] - cur[0]['t'] > 0.5:
+            out.append({'t': cur[0]['t'], 'd': round(cur[-1]['t'] + cur[-1]['d'] - cur[0]['t'], 2), 'words': list(cur)})
+        cur.clear()
+    for t, d, w in heard:
+        if covered(lines, t + d / 2, 0.25):
+            flush()
+            continue
+        if cur and (t - cur[-1]['t'] - cur[-1]['d'] > 0.9 or sum(len(x['w']) + 1 for x in cur) + len(w) > 40):
+            flush()
+        cur.append({'t': round(t, 2), 'd': round(max(0.08, d), 2), 'w': w})
+    flush()
+    return sorted(lines + out, key=lambda x: x['t'])
+
+
+def find(artist, title, duration, heard, sung=()):
+    """sung: [(t, d)] där det sjungs enligt melodin."""
+    lines, score = fetch(artist, title, duration, heard, sung)
+    return (fill(lines, heard), score) if lines else (None, score)

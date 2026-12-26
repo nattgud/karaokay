@@ -1,5 +1,6 @@
 // TV:n: visar rummet, spelar musiken och ritar tonbanan.
 import { BASE } from './net.js';
+import { sections } from './sections.js';
 import { chirp, CHIRPS } from './chirp.js';
 import { Lane } from './lane.js';
 import { lineParts, noteParts } from './parts.js';
@@ -8,15 +9,25 @@ import { $, esc, LEVELS, rank, stars, awards, parts } from './ui.js';
 
 export function startTv(net, code, lan) {
   const lane = new Lane($('#t-lane')); let room = null, ac = null, src = [], load = null, t0ctx = 0, live = {}, songs = [], frame = 0, line = -2, words = [], phase = '', rows = null;
+  let out = 0, lag = 0, want = 0, ages = [], frames = 0, seen = -5; // lag: så mycket senare än bilden som ljudet hörs i rummet
   document.body.classList.add('tv');
   const ctx = () => { if (!ac) { const A = window.AudioContext || window.webkitAudioContext; try { ac = /CrKey/.test(navigator.userAgent) ? new A({ sampleRate: 32000 }) : new A(); } catch { ac = new A(); } } /* Chromecast har ont om minne */ if (ac.state === 'suspended') ac.resume().catch(() => {}); return ac; };
   const need = () => { $('#t-unlock').hidden = !ac || ac.state === 'running'; }; ctx().onstatechange = need; setTimeout(need, 600); addEventListener('pointerdown', () => { ctx(); setTimeout(need, 200); }); addEventListener('keydown', () => { ctx(); setTimeout(need, 200); });
   const halt = () => { for (const s of src) { s.onended = null; try { s.stop(); } catch {} } src = []; load = null; };
 
+  // Nästa låt laddas så fort den är vald. Medan en annan låt spelas hämtas bara filen: att packa upp den tar för mycket minne på en Chromecast.
+  let kept = new Map(); const nameOf = (s, f) => `${s.id}/${f}?v=${s.v || 1}`;
+  const file = async (s, f) => { const r = await fetch(`${BASE}songs/${s.id}/${f}?k=${encodeURIComponent(room.key)}&v=${s.v || 1}`); if (!r.ok) throw new Error('ljudfilen saknas'); return r.arrayBuffer(); };
+  const unpack = (b) => new Promise((ok, no) => ctx().decodeAudioData(b, ok, no));
+  function ahead() {
+    const s = room.next, calm = !['load', 'play'].includes(room.phase), want = s ? [s.files.backing, ...(room.guide ? [s.files.vocals] : [])] : []; const names = want.map((f) => nameOf(s, f)); if (room.phase === 'load') return; // låten som ska starta går först
+    for (const k of kept.keys()) if (!names.includes(k)) kept.delete(k);
+    want.forEach((f, i) => { const k = names[i]; let e = kept.get(k); if (!e) { e = { raw: file(s, f) }; kept.set(k, e); e.raw.catch(() => { if (kept.get(k) === e) kept.delete(k); }); } if (calm && !e.buf) { e.buf = e.raw.then(unpack); e.buf.catch(() => { if (kept.get(k) === e) kept.delete(k); }); } });
+  }
   async function prepare(m) {
-    halt(); const me = (load = { ...m }); lane.load(m.song); live = {}; passed = null; line = -2; duet(m.singers); lyric(-10);
+    halt(); const me = (load = { ...m }); lane.load(m.song); live = {}; passed = null; line = -2; markers(m.song); lag = m.lag || 0; want = lag; ages = []; frames = 0; duet(m.singers); lyric(-10);
     try {
-      const get = async (f) => { const r = await fetch(`${BASE}songs/${m.song.id}/${f}?k=${encodeURIComponent(room.key)}&v=${m.song.v || 1}`); if (!r.ok) throw new Error('ljudfilen saknas'); const b = await r.arrayBuffer(); return new Promise((ok, no) => ctx().decodeAudioData(b, ok, no)); };
+      const get = async (f) => { const k = nameOf(m.song, f), e = kept.get(k); kept.delete(k); if (e) try { return await (e.buf || e.raw.then(unpack)); } catch {} return unpack(await file(m.song, f)); };
       me.back = await get(m.song.files.backing); if (m.guide) me.voc = await get(m.song.files.vocals);
       if (load !== me) return; for (let i = 0; ac.state !== 'running'; i++) { need(); if (i > 150) throw new Error('ljudet är blockerat'); await new Promise((r) => setTimeout(r, 200)); if (load !== me) return; }
       need(); net.sock.emit('tvReady', { run: m.run });
@@ -24,20 +35,26 @@ export function startTv(net, code, lan) {
   }
   net.sock.on('load', prepare); net.sock.on('halt', halt); net.sock.on('kicked', () => { location.href = `${BASE}?tv`; });
   net.sock.on('go', ({ run }) => {
-    if (!load || load.run !== run) return; const me = load, at = ac.currentTime + 5; t0ctx = at;
+    if (!load || load.run !== run) return; const me = load, at = ac.currentTime + 4.4; t0ctx = at; out = ac.outputLatency || ac.baseLatency || 0; // samma värde hela låten: servern mäter resten, och bilden får inte hoppa
     const play = (buf, t, g) => { const s = ac.createBufferSource(), v = ac.createGain(); s.buffer = buf; v.gain.value = g; s.connect(v); v.connect(ac.destination); s.start(t); src.push(s); return s; };
     const c = chirp(ac.sampleRate), cb = ac.createBuffer(1, c.length, ac.sampleRate); cb.getChannelData(0).set(c); for (const t of CHIRPS) play(cb, at + t, 1);
-    play(me.back, at, 1).onended = () => { if (load === me) net.sock.emit('ended', { run }); }; if (me.voc) play(me.voc, at, me.guide);
-    const start = net.now() + (at - ac.currentTime) * 1000 + (ac.outputLatency || ac.baseLatency || 0) * 1000; net.sock.emit('started', { run, t0: start });
+    play(me.back, at, 1).onended = () => { if (load === me) net.sock.emit('ended', { run, age: Math.round((ages.sort((x, y) => x - y)[ages.length >> 1] || 0) * 1000), fps: Math.round(frames / me.back.duration) }); }; if (me.voc) play(me.voc, at, me.guide);
+    const start = net.now() + (at - ac.currentTime) * 1000 + out * 1000; net.sock.emit('started', { run, t0: start });
   });
   net.sock.on('live', (d) => { for (const id in d) { lane.drop(+id, d[id].gone); live[id] = { ...d[id].s, sum: d[id].sum }; for (const fx of d[id].fx) pop(+id, fx); } scores(); });
-  net.sock.on('now', (d) => { for (const id in d) lane.add(+id, d[id]); });
+  net.sock.on('sync', (d) => { if (load?.run === d.run) want = d.lag; });
+  net.sock.on('now', (d) => { for (const id in d) { lane.add(+id, d[id]); const l = d[id][d[id].length - 1]; if (l && seen > 0 && ages.length < 4000) ages.push(seen - l[0]); } });
   net.sock.on('library', (l) => { songs = l; if (room) show(); });
   net.onStale = () => {}; const fresh = () => { if (net.stale && !['load', 'play'].includes(room.phase)) location.href = `${BASE}?tv=${room.code}&k=${room.key}`; };
-  net.sock.on('room', (r) => { room = r; show(); fresh(); });
+  net.sock.on('room', (r) => { room = r; show(); fresh(); ahead(); });
   net.sock.on('connect', join); if (net.sock.connected) join();
-  async function join() { try { const r = await net.call('tv', { code }); code = r.room.code; room = r.room; net.joined = true; show(); fresh(); if (r.resume) prepare(r.resume); } catch (e) { if (code && room && /finns inte/.test(e.message)) { code = ''; return join(); } $('#tv').hidden = false; $('#t-lobby').hidden = false; $('#t-play').hidden = $('#t-result').hidden = true; $('#t-msg').textContent = `${e.message}. Starta TV:n från mobilen igen.`; } }
+  async function join() { try { const r = await net.call('tv', { code }); code = r.room.code; room = r.room; net.joined = true; show(); fresh(); ahead(); if (r.resume) prepare(r.resume); } catch (e) { if (code && room && /finns inte/.test(e.message)) { code = ''; return join(); } $('#tv').hidden = false; $('#t-lobby').hidden = false; $('#t-play').hidden = $('#t-result').hidden = true; $('#t-msg').textContent = `${e.message}. Starta TV:n från mobilen igen.`; } }
 
+  // Markörerna ovanför tidslinjen. Namnet skrivs bara ut där det får plats.
+  let marks = [];
+  function markers(song) {
+    const box = $('#t-parts'), D = song.duration; box.textContent = ''; marks = sections(song).filter((x) => x.k).map((x) => { const e = document.createElement('span'); e.className = x.k === 'Refräng' ? 'r' : ''; e.textContent = x.k; e.style.left = `${(100 * x.t) / D}%`; e.style.width = `calc(${(100 * (x.e - x.t)) / D}% - 3px)`; box.append(e); return { ...x, el: e }; });
+  }
   // Duett: varje rad får sin sångares namn och färg
   function duet(ids) {
     rows = null; if (ids?.length !== 2) return; const [a, b] = ids.map((i) => room.players.find((p) => p.id === i)); if (!a || !b) return; const np = noteParts(lane.song); lane.paint(np, a.color, b.color);
@@ -96,8 +113,10 @@ export function startTv(net, code, lan) {
   }
   function draw() {
     if ($('#t-play').hidden) { frame = 0; return; } frame = requestAnimationFrame(draw); if (!lane.song) return;
-    const playing = room.phase === 'play' && src.length, lag = ac.outputLatency || 0, t = playing ? ac.currentTime - t0ctx - lag : -5; lane.draw(t, room.players, { big: true }); lyric(t);
+    const playing = room.phase === 'play' && src.length, t = playing ? ac.currentTime - t0ctx - out - lag : -5; seen = t; frames++; if (Math.abs(want - lag) > 0.002) lag = t < 0 ? want : lag + (want - lag) * 0.06; lane.draw(t, room.players, { big: true }); lyric(t);
     $('#t-count').textContent = !playing ? 'Laddar låten …' : t < -1.4 ? 'Lyssnar in rummet, var tysta …' : t < 0 ? 'Nu kör vi!' : '';
+    if (marks.length && !marks.fit) { marks.fit = true; const big = marks.filter((m) => m.el.scrollWidth > m.el.clientWidth + 1); for (const m of big) m.el.textContent = '\u00a0'; }
+    for (const m of marks) { const on = t >= m.t && t < m.e; if (on !== m.on) { m.on = on; m.el.classList.toggle('on', on); } }
     $('#t-title').textContent = t < 0 ? lane.song.title : ''; $('#t-bar').style.transform = `scaleX(${Math.max(0, Math.min(1, t / lane.song.duration))})`;
   }
 }

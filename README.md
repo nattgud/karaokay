@@ -139,7 +139,8 @@ Alla behöver inte en egen mobil. En räcker till hela sällskapet.
 ## Funktioner
 
 - Sök på YouTube från mobilen eller ladda upp en fil. Välj en version med sång.
-- Sångtext från [LRCLIB](https://lrclib.net) (gratis, ingen nyckel). Artist och titel skickas dit. Texten tidsätts ord för ord med det Whisper hör i låten, och finns ingen text som stämmer används Whispers egen.
+- Sångtext från [LRCLIB](https://lrclib.net) (gratis, ingen nyckel). Artist och titel skickas dit. Texten tidsätts ord för ord med det Whisper hör i låten, och finns ingen text som stämmer används Whispers egen. Flera utgåvor av texten jämförs, och den som täcker mest av sången vinner. Det som hörs tydligt men saknas i texten läggs till.
+- Vers, refräng och mellanspel märks ut på TV:ns tidslinje. Refrängen är det stycke som kommer tillbaka. Går det inte att avgöra säkert visas ingen markör.
 - Låtarna ligger under teman, genre och artist, med det mest populära först.
 - Solo eller duett. I en duett turas sångarna om och sjunger refrängen ihop. Vem som sjunger vilken rad går att ändra i redigeraren.
 - Låtkö som alla kan fylla på, tre svårighetsgrader, topplista per låt och kvällens ställning.
@@ -202,7 +203,7 @@ Servern hämtar genre, årtal och popularitet från Deezer och iTunes (gratis, i
 | `analyzer/` | Sökning, hämtning och låtanalys. Ansluter ut till servern. `install.ps1` är raden man klistrar in. |
 | `public/` | Mobil- och TV-vyn, och redigeraren |
 
-TV:n spelar fyra korta svep före låten. Servern letar upp dem i varje mobils ljud och mäter fördröjningen och hur starkt TV:n hörs.
+TV:n spelar ett svagt klockspel före låten. Servern letar upp det i varje mobils ljud och mäter fördröjningen (upp till 1,6 sekunder) och hur starkt TV:n hörs. Hörs det inte mäts musiken i stället. Bilden på TV:n väntar lika länge som ljudet, så att noterna, sångarens linje och musiken följs åt. Efter varje låt skriver servern en rad i loggen som börjar med `Synk:`.
 
 ## Testa
 

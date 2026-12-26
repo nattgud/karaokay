@@ -17,16 +17,18 @@ export function makeRef(back, voc, guide) {
 }
 
 export class Match {
-  constructor(song, ref, t0) { this.song = song; this.ref = ref; this.t0 = t0; this.p = new Map(); }
+  constructor(song, ref, t0, lag = null) { this.known = lag; this.song = song; this.ref = ref; this.t0 = t0; this.p = new Map(); }
   add(id, level, part) {
     const p = { frames: [], done: 0, shown: 0, gone: [], lv: LEVELS[level] || LEVELS.normal, run: [], sure: false, scorer: new Scorer(this.song, level, part), fx: [], cal: null, online: true, blocked: 0, due: 0, heard: 0, near: [] };
     const known = [...this.p.values()].filter((x) => x.cal?.ok).map((x) => x.cal.delay);
-    p.singer = new Singer({ ref: this.ref, t0: this.t0, fallback: known[0] ?? null, onFrame: (f) => { f.m0 = f.midi; p.frames.push(f); }, onCalibrated: (c) => { p.cal = c; } });
+    p.singer = new Singer({ ref: this.ref, t0: this.t0, fallback: known[0] ?? this.known, onFrame: (f) => { f.m0 = f.midi; p.frames.push(f); }, onCalibrated: (c) => { p.cal = c; } });
     this.p.set(id, p);
   }
+  lag() { const l = [...this.p.values()].filter((p) => p.cal?.ok).map((p) => p.cal.delay).sort((a, b) => a - b); return l.length ? l[l.length >> 1] : null; } // så sent hörs TV:n i rummet
   push(id, first, t, pcm) { this.p.get(id)?.singer.push(first, t, pcm); }
   // now: låttid. Väntar in alla mobiler en kort stund så att sångarna kan jämföras.
   step(now, flush = false) {
+    now -= this.lag() ?? this.known ?? 0; // hela rummet hör låten så mycket senare
     const heads = [...this.p.values()].filter((p) => p.online).map((p) => p.frames.at(-1)?.t ?? -1);
     const until = flush ? Infinity : Math.max(now - 1.5, Math.min(...heads, Infinity));
     for (const [id, p] of this.p) {
@@ -68,11 +70,11 @@ export class Match {
       if (kind === 'hit') { const n = s.melodyAt(t), c = n.m + s.tuning, d = ((((midi - c) % 12) + 18) % 12) - 6; m = c + d * p.lv.snap; } // träffar dras mot tonen, mer ju lättare nivå
       r.push([+t.toFixed(3), kind ? +m.toFixed(2) : null, kind]);
     };
-    for (; p.shown < p.frames.length; p.shown++) { // en ny ton visas först när den har hållits i tre steg, och ritas då från sin början
+    for (; p.shown < p.frames.length; p.shown++) { // en ny ton visas först när den har hållits i tre steg (två om den är rätt), och ritas då från sin början
       const f = p.frames[p.shown], n = p.scorer.melodyAt(f.quick.t); if (n?.g) { for (const x of p.run) put(x, p.sure); p.run = []; p.sure = false; p.lastQ = null; r.push([+f.quick.t.toFixed(3), f.voice ? +(n.m + p.scorer.tuning).toFixed(2) : null, f.voice ? 'hit' : null]); continue; } // taktrad: rösten ritas på slaget
       const { midi } = f.quick, same = midi !== null && p.lastQ != null && Math.abs(midi - p.lastQ) < 1.5; p.lastQ = midi;
       if (!same) { for (const x of p.run) put(x, false); p.run = []; p.sure = false; } if (midi === null) { put(f, false); continue; }
-      if (p.sure) put(f, true); else { p.run.push(f); if (p.run.length >= 3) { for (const x of p.run) put(x, true); p.run = []; p.sure = true; } }
+      if (p.sure) put(f, true); else { p.run.push(f); if (p.run.length >= 3 || (p.run.length === 2 && p.run.every((x) => p.scorer.melody(x.quick.t, x.quick.midi) > 0.4))) { for (const x of p.run) put(x, true); p.run = []; p.sure = true; } }
     }
     return r;
   }

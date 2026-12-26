@@ -34,7 +34,7 @@ export class Library {
     for (let i = 1; i < notes.length; i++) if (notes[i - 1].t + notes[i - 1].d > notes[i].t) notes[i - 1].d = Math.max(0.03, Math.round((notes[i].t - notes[i - 1].t) * 1000) / 1000); // inga överlapp
     if (!notes.length) bad('Låten måste ha minst en ton');
     const chords = arr(b.chords, 3000).map((c) => ({ t: num(c.t, 0, D), d: num(c.d, 0, D), name: str(c.name, 8), pcs: chordTones(str(c.name, 8)) || bad(`Känner inte till ackordet ${str(c.name, 8)}`) })).sort(byT);
-    const lyrics = arr(b.lyrics, 1000).map((l) => { const words = arr(l.words, 60).map((w) => ({ t: num(w.t, 0, D), d: num(w.d, 0, 60), w: str(w.w, 40) })).filter((w) => w.w); return { t: num(l.t, 0, D), d: num(l.d, 0, 120), ...(['a', 'b', 'ab'].includes(l.p) ? { p: l.p } : {}), words }; }).filter((l) => l.words.length).sort(byT);
+    const lyrics = arr(b.lyrics, 1000).map((l) => { const words = arr(l.words, 60).map((w) => ({ t: num(w.t, 0, D), d: num(w.d, 0, 60), w: str(w.w, 40) })).filter((w) => w.w); return { t: num(l.t, 0, D), d: num(l.d, 0, 120), ...(['a', 'b', 'ab'].includes(l.p) ? { p: l.p } : {}), ...(l.b ? { b: 1 } : {}), words }; }).filter((l) => l.words.length).sort(byT);
     const root = Math.round(num(b.key?.root, 0, 11));
     const { was, ...keep } = s; return { ...keep, title: str(b.title, 100) || s.title, artist: str(b.artist, 100), key: keyOf(root, !!b.key.minor), notes, chords, lyrics, v: Date.now() };
   }
