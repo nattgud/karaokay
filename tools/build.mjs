@@ -6,11 +6,11 @@ import { build, transform } from 'esbuild';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), D = path.join(ROOT, 'dist'), P = path.join(D, 'public'), target = ['chrome66', 'safari14.1'], at = (...p) => path.join(ROOT, ...p);
 fs.rmSync(D, { recursive: true, force: true }); fs.cpSync(at('public'), P, { recursive: true }); fs.rmSync(path.join(P, 'js'), { recursive: true });
 const v = new Date().toISOString().replace(/\D/g, '').slice(0, 14);
-await build({ entryPoints: [at('public/js/main.js'), at('public/js/edit.js')], outdir: path.join(P, 'js'), bundle: true, minify: true, format: 'esm', charset: 'utf8', target, supported: { 'import-meta': true },
+await build({ entryPoints: [at('public/js/main.js'), at('public/js/edit.js'), at('public/js/admin.js')], outdir: path.join(P, 'js'), bundle: true, minify: true, format: 'esm', charset: 'utf8', target, supported: { 'import-meta': true },
   plugins: [{ name: 'socket.io', setup(b) { b.onResolve({ filter: /vendor\/socket\.io\.js$/ }, () => ({ path: at('node_modules/socket.io-client/dist/socket.io.esm.min.js') })); } }] });
 fs.writeFileSync(path.join(P, 'js/mic-worklet.js'), (await transform(fs.readFileSync(at('public/js/mic-worklet.js'), 'utf8'), { target, minify: true })).code);
 for (const f of ['style.css', 'edit.css']) fs.writeFileSync(path.join(P, 'css', f), (await transform(fs.readFileSync(at('public/css', f), 'utf8'), { loader: 'css', target, minify: true })).code);
-for (const f of ['index.html', 'edit.html']) fs.writeFileSync(path.join(P, f), fs.readFileSync(path.join(P, f), 'utf8').replace(/((?:src|href)="(?:css|js|vendor)\/[^"?]+)"/g, `$1?v=${v}"`));
+for (const f of ['index.html', 'edit.html', 'admin.html']) fs.writeFileSync(path.join(P, f), fs.readFileSync(path.join(P, f), 'utf8').replace(/((?:src|href)="(?:css|js|vendor)\/[^"?]+)"/g, `$1?v=${v}"`));
 // Servern delar några små filer med klienten
 fs.cpSync(at('server'), path.join(D, 'server'), { recursive: true }); fs.mkdirSync(path.join(D, 'shared')); 
 for (const f of ['chirp.js', 'chords.js', 'parts.js', 'ultrastar.js']) fs.copyFileSync(at('public/js', f), path.join(D, 'shared', f));

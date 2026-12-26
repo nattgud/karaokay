@@ -6,6 +6,8 @@ services:
     environment:
       SITE_PASSWORD: ${SITE_PASSWORD:?Kör ./install.sh först}
       WORKER_KEY: ${WORKER_KEY:?Kör ./install.sh först}
+      SONGS_DIR: ${SONGS_DIR:+/songs}
+      SONGS_PLACE: ${SONGS_DIR:-}
       GROUP: ${GROUP:-0}
       GROUP_NAME: ${DOMAIN:-Server}
       GROUP_HUB: ${GROUP_HUB:-0}
@@ -14,6 +16,7 @@ services:
       - "127.0.0.1:${PORT:-3200}:3200"
     volumes:
       - data:/data
+      - ${SONGS_DIR:-songs}:/songs
   # Skaffar och förnyar https-certifikatet. Används inte om du har en egen webbserver framför.
   caddy:
     image: caddy:2-alpine
@@ -25,4 +28,5 @@ services:
       - caddy:/data
 volumes:
   data:
+  songs:
   caddy:

@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="sv">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><meta name="theme-color" content="#1b1035">
+  <title>Admin – Karaokay</title>
+  <link rel="icon" href="icon.svg"><link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <form id="login" class="page mid" hidden><h1>Karaokay</h1><label>Lösenord<input id="pw" type="password" autocomplete="current-password" required></label><p class="err" role="alert"></p><button class="btn main">Logga in</button><p class="note">Lösenordet valdes när servern sattes upp. Fråga den som äger servern.</p></form>
+  <main id="admin" class="page wide" hidden>
+    <header><h1>Admin</h1><a class="btn" href="./">Till spelet</a></header>
+    <p id="msg" class="err" role="alert"></p>
+    <section id="a-sum" class="tiles"></section>
+    <nav id="a-tabs" class="seg" role="tablist"><button role="tab" data-tab="songs">Låtar</button><button role="tab" data-tab="jobs">Nya låtar</button><button role="tab" data-tab="pcs">Datorer</button><button role="tab" data-tab="rooms">Rum</button><button role="tab" data-tab="set">Inställningar</button></nav>
+
+    <section id="a-songs" class="box" hidden><h2>Låtar</h2>
+      <div class="row"><input id="l-filter" type="search" placeholder="Filtrera låtar" aria-label="Filtrera låtar"><select id="l-sort" aria-label="Sortera"><option value="title">Titel</option><option value="artist">Artist</option><option value="at">Nyast först</option><option value="size">Störst först</option></select></div>
+      <div class="row bar2"><label class="mini"><input id="l-all" type="checkbox"> Markera alla som visas</label><button id="l-del" class="btn sm danger" disabled>Ta bort markerade</button></div>
+      <ul id="l-list" class="rows"></ul></section>
+
+    <section id="a-jobs" class="box" hidden><h2>Låtar som görs i ordning</h2><p id="j-info" class="note"></p>
+      <div class="row acts2"><button id="j-stop" class="btn sm danger">Avbryt alla som väntar</button><button id="j-hide" class="btn sm">Rensa misslyckade</button></div><ul id="j-list" class="rows"></ul>
+      <h3>Spellistor</h3><ul id="p-list" class="rows"></ul></section>
+
+    <section id="a-pcs" class="box" hidden><h2>Analysdatorer</h2><p class="note">De gör om nya låtar till spel. Servern väljer den dator som blir klar först.</p><ul id="c-list" class="rows"></ul>
+      <button id="c-add" class="btn main">Koppla en dator</button>
+      <div id="c-how" hidden><ol class="steps"><li>Sätt dig vid datorn som ska hjälpa till (Windows).</li><li>Öppna PowerShell från startmenyn.</li><li>Klistra in raden och tryck Enter:</li></ol><code id="c-cmd"></code><button id="c-copy" class="btn">Kopiera raden</button><p class="note">Raden gäller i en timme och kan användas på flera datorer.</p></div>
+      <label class="opt"><span>Var med i processorgruppen</span><input id="g-on" type="checkbox"></label><p id="g-info" class="note"></p></section>
+
+    <section id="a-rooms" class="box" hidden><h2>Öppna rum</h2><ul id="r-list" class="rows"></ul></section>
+
+    <div id="a-set" class="stack" hidden>
+      <form id="s-pw" class="box"><h2>Byt lösenord</h2><input type="text" name="username" autocomplete="username" value="Karaokay" hidden><label>Nytt lösenord<input id="s-new" type="password" autocomplete="new-password" minlength="8" maxlength="200" required></label><label class="mini"><input id="s-show" type="checkbox"> Visa lösenordet</label><p class="note">Minst 8 tecken. Alla andra datorer och TV:n loggas ut och behöver det nya lösenordet. Vänner som skannar QR-koden behöver inget lösenord.</p><button class="btn main">Byt lösenord</button><p id="s-ok" class="note" role="status"></p></form>
+      <section class="box"><h2>Gäster</h2><label class="opt"><span>Gäster får lägga till nya låtar</span><input id="s-guests" type="checkbox"></label><p class="note">Gäster är de som har skannat QR-koden. De kan alltid sjunga låtar som redan finns.</p></section>
+      <section class="box"><h2>Städa</h2><div class="opt"><span>Topplistor<small class="note">Alla resultat för alla låtar</small></span><button id="s-scores" class="btn sm danger">Nollställ</button></div><div class="opt"><span>Sparade inspelningar<small id="s-takes-n" class="note"></small></span><button id="s-takes" class="btn sm danger">Ta bort</button></div></section>
+      <section class="box"><h2>Installationen</h2><p id="s-place" class="note"></p><p id="s-how" class="note">Kör installationsraden igen på datorn där servern finns, så får du välja vad som ska göras:</p><code id="s-cmd"></code><p class="note">En analysdator tar du bort i Windows under Installerade appar: Karaokay (analysdator).</p></section>
+      <section class="box"><h2>Inloggning</h2><button id="s-out" class="btn">Logga ut</button></section>
+    </div>
+  </main>
+  <script type="module" src="js/admin.js"></script>
+</body>
+</html>

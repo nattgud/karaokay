@@ -23,7 +23,7 @@ if ($cfg.workerKey -notmatch '^\w{16,}$') { throw 'workerKey must be at least 16
 function Invoke-Native([string]$exe, [string[]]$argv) { & $exe @argv; if ($LASTEXITCODE -ne 0) { throw "$exe failed (code $LASTEXITCODE)" } }
 
 if (-not (Test-Path node_modules)) { Invoke-Native 'npm' @('install', '--no-audit', '--no-fund') }
-$tests = 'tools/test-score.mjs', 'tools/test-ultrastar.mjs', 'tools/test-jobs.mjs', 'tools/test-group.mjs', 'tools/test-folder.mjs', 'tools/test-playlist.mjs', 'tools/test-dsp.mjs', 'tools/test-net.mjs' | ForEach-Object { $p = Start-Process node $_ -NoNewWindow -PassThru; $null = $p.Handle; $p }
+$tests = 'tools/test-score.mjs', 'tools/test-ultrastar.mjs', 'tools/test-jobs.mjs', 'tools/test-group.mjs', 'tools/test-folder.mjs', 'tools/test-playlist.mjs', 'tools/test-admin.mjs', 'tools/test-dsp.mjs', 'tools/test-net.mjs' | ForEach-Object { $p = Start-Process node $_ -NoNewWindow -PassThru; $null = $p.Handle; $p }
 $tests | ForEach-Object { $_.WaitForExit() }
 if ($tests | Where-Object { $_.ExitCode -ne 0 }) { throw 'The tests failed. Nothing was published.' }
 Invoke-Native 'node' @('tools/build.mjs')

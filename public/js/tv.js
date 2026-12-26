@@ -21,7 +21,7 @@ export function startTv(net, code, lan) {
       need(); net.sock.emit('tvReady', { run: m.run });
     } catch (e) { if (load === me) net.sock.emit('tvError', { run: m.run, error: e?.message || 'okänt fel' }); }
   }
-  net.sock.on('load', prepare); net.sock.on('halt', halt);
+  net.sock.on('load', prepare); net.sock.on('halt', halt); net.sock.on('kicked', () => { location.href = `${BASE}?tv`; });
   net.sock.on('go', ({ run }) => {
     if (!load || load.run !== run) return; const me = load, at = ac.currentTime + 5; t0ctx = at;
     const play = (buf, t, g) => { const s = ac.createBufferSource(), v = ac.createGain(); s.buffer = buf; v.gain.value = g; s.connect(v); v.connect(ac.destination); s.start(t); src.push(s); return s; };

@@ -11,7 +11,7 @@
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
-  <form id="login" class="page mid" hidden><h1>Karaokay</h1><label>Lösenord<input id="pw" type="password" autocomplete="current-password" required></label><p class="err" role="alert"></p><button class="btn main">Logga in</button></form>
+  <form id="login" class="page mid" hidden><h1>Karaokay</h1><label>Lösenord<input id="pw" type="password" autocomplete="current-password" required></label><p class="err" role="alert"></p><button class="btn main">Logga in</button><p class="note">Ska du bara sjunga? Då behövs inget lösenord: skanna QR-koden på TV:n. Annars finns lösenordet hos den som äger servern.</p></form>
 
   <form id="join" class="page mid" hidden>
     <h1>Karaokay</h1>
@@ -57,6 +57,7 @@
         <button id="c-add" class="btn">Koppla en dator</button>
         <div id="c-how" hidden><ol class="steps"><li>Sätt dig vid datorn som ska hjälpa till (Windows).</li><li>Öppna PowerShell från startmenyn.</li><li>Klistra in raden och tryck Enter:</li></ol><code id="c-cmd"></code><button id="c-copy" class="btn">Kopiera raden</button><p class="note">Raden gäller i en timme och fungerar på flera datorer. Hämtningen är 3 till 8 GB. Sedan sköter datorn sig själv, även efter omstart.</p></div>
       </details>
+      <a id="p-admin" class="btn" href="admin.html" target="_blank" hidden>Adminpanel</a>
       <section class="box"><h2>I rummet</h2><ul id="p-people" class="rows"></ul><button id="p-reset" class="btn" hidden>Nollställ ställningen</button></section>
     </div>
     <div id="p-play" hidden><p id="p-tip" class="note"></p><div id="p-pts" class="pts">0 %</div><p id="p-sub" class="note"></p><em id="p-fx" class="fx"></em><canvas id="p-lane"></canvas><button id="p-stop" class="btn">Avbryt låten</button></div>

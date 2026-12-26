@@ -4,6 +4,9 @@ Miljövariabler: KARAOKAY_URL (spelets adress) och WORKER_KEY (huvudnyckeln elle
 KARAOKAY_HOME sätts av install.ps1. Då uppdaterar programmet sig självt när servern får en ny version.
 """
 import json, os, re, shutil, socket, subprocess, sys, tempfile, threading, time
+if os.environ.get('KARAOKAY_HOME'):  # modellerna ska ligga i samma mapp som allt annat
+    os.environ['XDG_CACHE_HOME'] = os.path.join(os.environ['KARAOKAY_HOME'], 'modeller')
+    os.environ['TORCH_HOME'] = os.path.join(os.environ['XDG_CACHE_HOME'], 'torch')
 import requests
 import yt_dlp
 from lyrics import find, split_title

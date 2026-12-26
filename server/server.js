@@ -1,4 +1,4 @@
-// Karaokays server. Miljövariabler: PORT, HTTPS_PORT (lokalt), SITE_PASSWORD, WORKER_KEY, DATA_DIR
+// Karaokays server. Miljövariabler: PORT, HTTPS_PORT (lokalt), SITE_PASSWORD, WORKER_KEY, DATA_DIR, SONGS_DIR
 import crypto from 'crypto';
 import fs from 'fs';
 import http from 'http';
@@ -10,6 +10,7 @@ import { fileURLToPath } from 'url';
 import express from 'express';
 import { Server } from 'socket.io';
 import { FILES, ID, Library } from './library.js';
+import { Auth } from './auth.js';
 import { Computers } from './computers.js';
 import { MAX, Member, cap, hub } from './group.js';
 import { Jobs } from './jobs.js';
@@ -22,11 +23,10 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), D
 const PORT = Number(process.env.PORT) || 3200, SPORT = Number(process.env.HTTPS_PORT) || 0, PASS = process.env.SITE_PASSWORD || '', WKEY = process.env.WORKER_KEY || '';
 if (process.env.NODE_ENV === 'production' && (!PASS || WKEY.length < 16)) { console.error('SITE_PASSWORD och WORKER_KEY (minst 16 tecken) måste vara satta i drift.'); process.exit(1); }
 
-const songs = path.join(DATA, 'songs'), uploads = path.join(DATA, 'uploads'); fs.mkdirSync(uploads, { recursive: true }); writeDemo(songs);
+const songs = path.resolve(process.env.SONGS_DIR || path.join(DATA, 'songs')), uploads = path.join(DATA, 'uploads'); fs.mkdirSync(uploads, { recursive: true }); writeDemo(songs);
 const lib = new Library(songs), pcs = new Computers(path.join(DATA, 'computers.json'), path.join(ROOT, 'analyzer')), jobs = new Jobs(pcs.speeds);
 const same = (a, b) => { const h = (x) => crypto.createHash('sha256').update(String(x)).digest(); return crypto.timingSafeEqual(h(a), h(b)); };
-const TOKEN = crypto.createHmac('sha256', PASS).update('karaokay-login').digest('base64url');
-const full = (headers) => !PASS || same((/(?:^|;\s*)karaokay=([^;]+)/.exec(headers.cookie || '') || [])[1] || '', TOKEN);
+const auth = new Auth(path.join(DATA, 'password.json'), PASS), full = (headers) => auth.full(headers), cookie = (q, r) => r.cookie('karaokay', auth.token, { httpOnly: true, sameSite: 'lax', secure: q.secure, maxAge: 180 * 864e5 });
 const lan = () => { const all = Object.entries(os.networkInterfaces()).flatMap(([n, a]) => (a || []).map((x) => ({ ...x, n }))).filter((a) => a.family === 'IPv4' && !a.internal && !a.address.startsWith('169.254.')); return (all.find((a) => !/virtual|vethernet|wsl|docker|vmware|vbox|tailscale|vpn/i.test(a.n)) || all[0])?.address || null; };
 
 const app = express(); app.disable('x-powered-by'); app.set('trust proxy', 'loopback, uniquelocal');
@@ -36,8 +36,15 @@ app.get('/config.json', (q, r) => r.json({ login: full(q.headers), lan: SPORT &&
 let tries = [];
 app.post('/login', express.json({ limit: '2kb' }), (q, r) => {
   const now = Date.now(); tries = tries.filter((t) => now - t < 60000); if (tries.length >= 10) return r.status(429).json({ error: 'För många försök. Vänta en minut.' });
-  if (!same(q.body?.password || '', PASS)) { tries.push(now); return r.status(403).json({ error: 'Fel lösenord' }); }
-  r.cookie('karaokay', TOKEN, { httpOnly: true, sameSite: 'lax', secure: q.secure, maxAge: 180 * 864e5 }); r.json({ ok: true });
+  if (!auth.check(q.body?.password || '')) { tries.push(now); return r.status(403).json({ error: 'Fel lösenord' }); }
+  cookie(q, r); r.json({ ok: true });
+});
+app.post('/logout', (q, r) => { r.clearCookie('karaokay'); r.json({ ok: true }); });
+// Byta lösenord: alla andra loggas ut, den som byter är kvar
+app.post('/password', express.json({ limit: '2kb' }), (q, r) => {
+  if (!full(q.headers) || !q.is('json')) return r.sendStatus(403); if ([...lobby.rooms.values()].some((x) => ['load', 'play'].includes(x.phase))) return r.status(409).json({ error: 'Någon sjunger just nu. Vänta tills låten är slut.' });
+  try { auth.set(q.body?.password); } catch (e) { return r.status(400).json({ error: e.message }); } cookie(q, r); r.json({ ok: true });
+  setTimeout(() => { for (const s of io.sockets.sockets.values()) if (s.data.full) s.conn.close(); }, 700);
 });
 
 app.get('/songs/:id/:file', (q, r) => {
@@ -62,7 +69,7 @@ app.post('/ultrastar', express.text({ type: () => true, limit: '2mb' }), (q, r) 
   if (us.size > 50) us.clear(); const id = crypto.randomBytes(9).toString('base64url'); us.set(id, text); r.json({ ok: true, us: id });
 });
 app.post('/upload', async (q, r) => { // filen skickas rå i anropet
-  if (!full(q.headers) && !lobby.keyOk(q.query.k)) return r.sendStatus(403);
+  if (!full(q.headers) && !lobby.keyOk(q.query.k)) return r.sendStatus(403); if (!full(q.headers) && !lobby.settings.d.guests) return r.status(403).json({ error: 'Gäster får inte lägga till låtar här' });
   const bulk = q.query.bulk === '1' && full(q.headers); if (jobs.count(bulk) >= (bulk ? 1000 : 10)) return r.status(429).json({ error: 'Kön är full' });
   const disk = await fs.promises.statfs(uploads).catch(() => null); if (disk && disk.bavail * disk.bsize < 3e9) return r.status(507).json({ error: 'Servern har för lite ledigt utrymme' });
   const tmp = path.join(uploads, `ny-${crypto.randomBytes(6).toString('hex')}.part`), sum = crypto.createHash('sha256'), title = String(q.query.name || 'Låt').replace(/\.\w{2,4}$/, '').replace(/[\u0000-\u001f<>]/g, '').slice(0, 100); let n = 0;
@@ -100,6 +107,7 @@ w.post('/job/:id/:what', express.json({ limit: '2mb' }), (q, r) => {
   if (what === 'progress') return r.json({ ok: jobs.progress(id, by, b.step, b.pct) });
   if (what === 'fail') jobs.fail(id, by, b.error); else if (what === 'done') jobs.finish(id, by, b.result, b.secs); else return r.sendStatus(404); r.json({ ok: true });
 });
+w.post('/leave', (q, r) => { if (!q.pc) return r.sendStatus(400); try { pcs.remove(q.pc.id); } catch {} jobs.drop(q.pc.id); r.json({ ok: true }); }); // avinstallerad dator
 w.get('/bundle', (q, r) => r.json(pcs.bundle()));
 w.get('/upload/:id', (q, r) => (/^up-[0-9a-f]{12}$/.test(q.params.id) ? r.sendFile(path.join(uploads, q.params.id), { dotfiles: 'allow' }, (e) => { if (e && !r.headersSent) r.sendStatus(404); }) : r.sendStatus(404)));
 w.put('/song/:id/:file', async (q, r) => {
@@ -114,7 +122,7 @@ const server = http.createServer(app), io = new Server({ serveClient: false, pin
   allowRequest: (q, cb) => { const o = q.headers.origin; let ok = !o; try { ok ||= new URL(o).host === q.headers.host; } catch {} cb(null, ok); } });
 io.attach(server);
 io.use((s, next) => { s.data.full = full(s.handshake.headers); s.data.key = s.handshake.auth?.k; next(s.data.full || lobby.keyOk(s.data.key) ? undefined : new Error('login')); });
-const lobby = new Lobby(io, lib, jobs, new Scores(path.join(DATA, 'scores.json')), DATA, pcs, group);
+const lobby = new Lobby(io, lib, jobs, new Scores(path.join(DATA, 'scores.json')), DATA, pcs, group, auth);
 for (const f of fs.readdirSync(uploads)) { const m = /^(up-[0-9a-f]{12})\.json$/.exec(f); if (m && fs.existsSync(path.join(uploads, m[1])) && !lib.has(m[1])) try { queue(m[1], JSON.parse(fs.readFileSync(path.join(uploads, f), 'utf8'))); } catch {} else if (f.endsWith('.part')) fs.rmSync(path.join(uploads, f), { force: true }); }
 server.listen(PORT, () => console.log(`Karaokay: http://localhost:${PORT}   TV: http://localhost:${PORT}/?tv`));
 

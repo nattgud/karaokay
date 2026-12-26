@@ -3,7 +3,19 @@
   $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
   [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
   $url = '@URL@'; $code = '@CODE@'
-  $root = if ($env:KARAOKAY_HOME) { $env:KARAOKAY_HOME } else { Join-Path $env:LOCALAPPDATA 'Karaokay' }
+  $reg = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\KaraokayAnalysdator'; $std = Join-Path $env:LOCALAPPDATA 'Karaokay'
+  $root = if ($env:KARAOKAY_HOME) { $env:KARAOKAY_HOME } elseif ((Test-Path $reg) -and (Test-Path (Join-Path (Get-ItemProperty $reg).InstallLocation 'config.json'))) { (Get-ItemProperty $reg).InstallLocation } else { $null }
+  if (-not $root) {
+    Write-Host 'Var ska analysprogrammet ligga? Det tar 3 till 8 GB.' -ForegroundColor Yellow; Write-Host "  $std"
+    while (-not $root) {
+      $a = "$(Read-Host 'Enter = den mappen, V = välj en annan')".Trim(' ', '"'); if (-not $a) { $root = $std; break }
+      if ($a -eq 'v') { Add-Type -AssemblyName System.Windows.Forms; $w = New-Object Windows.Forms.FolderBrowserDialog; $w.Description = 'Var ska analysprogrammet ligga? Mappen Karaokay skapas där du väljer.'; if ("$($w.ShowDialog((New-Object Windows.Forms.Form -Property @{ TopMost = $true })))" -ne 'OK') { continue }; $a = $w.SelectedPath }
+      if ($a -notmatch '^[A-Za-z]:\\') { Write-Host 'Skriv hela sökvägen, till exempel D:\Program.'; continue }
+      if ((Split-Path $a -Leaf) -ne 'Karaokay') { $a = Join-Path $a 'Karaokay' }
+      if ((Test-Path $a) -and (Get-ChildItem -Force $a) -and -not (Test-Path "$a\avinstallera.ps1")) { Write-Host "$a används redan till annat. Välj en annan mapp."; continue }; $root = $a
+    }
+  }
+  Write-Host "Mapp: $root"
   $app = Join-Path $root 'app'; $venv = Join-Path $root 'venv'; $py = Join-Path $venv 'Scripts\python.exe'; $uv = Join-Path $root 'uv.exe'; $conf = Join-Path $root 'config.json'
   $utf8 = New-Object Text.UTF8Encoding $false
   function Step($t) { Write-Host "`n$t" -ForegroundColor Cyan }
@@ -17,6 +29,25 @@
     $gb = if ($gpu) { 12 } else { 6 }
     $free = [math]::Floor((New-Object IO.DriveInfo ([IO.Path]::GetPathRoot($root))).AvailableFreeSpace / 1GB)
     if ($free -lt $gb) { throw "Det behövs $gb GB ledigt utrymme, men det finns bara $free GB." }
+
+    # Avinstallationen skrivs först, så att även en avbruten installation går att ta bort
+    [IO.File]::WriteAllText((Join-Path $root 'avinstallera.ps1'), @'
+# Avinstallerar analysprogrammet. Startas från Installerade appar i Windows.
+$ErrorActionPreference = 'Stop'; $root = $PSScriptRoot; Set-Location $env:TEMP; Add-Type -AssemblyName System.Windows.Forms
+function Box($t, $b, $i) { if ($env:KARAOKAY_AVSVAR) { Write-Host $t; return $env:KARAOKAY_AVSVAR }; [string][Windows.Forms.MessageBox]::Show((New-Object Windows.Forms.Form -Property @{ TopMost = $true }), $t, 'Karaokay', $b, $i) }
+try {
+  if ((Box 'Vill du avinstallera Karaokays analysprogram? Låtarna i spelet påverkas inte.' 'YesNo' 'Question') -ne 'Yes') { return }
+  $c = $null; if (Test-Path "$root\config.json") { $c = Get-Content -Raw -Encoding UTF8 "$root\config.json" | ConvertFrom-Json }
+  Get-CimInstance Win32_Process -Filter "Name='python.exe' or Name='pythonw.exe' or Name='deno.exe'" | Where-Object { ($_.ExecutablePath -and $_.ExecutablePath.StartsWith("$root\")) -or ($_.CommandLine -and $_.CommandLine.Contains("$root\app\")) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }; Start-Sleep 1
+  if ($c) { try { $null = Invoke-RestMethod -Method Post "$($c.url)/worker/leave" -Headers @{ Authorization = "Bearer $($c.key)" } -TimeoutSec 10 } catch {}; if ($c.start -and (Test-Path $c.start)) { Remove-Item $c.start -Force } }
+  foreach ($n in 'app', 'venv', 'python', 'cache', 'modeller', 'uv.exe', 'uvx.exe', 'uvw.exe', 'lock', 'logg.txt', 'logg.txt.old', 'yt-dlp.txt', 'config.json', 'avinstallera.ps1') { if (Test-Path "$root\$n") { Remove-Item "$root\$n" -Recurse -Force } }
+  if (-not (Get-ChildItem -Force $root)) { Remove-Item $root -Force }
+  $r = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\KaraokayAnalysdator'; if ((Test-Path $r) -and (Get-ItemProperty $r).InstallLocation -eq $root) { Remove-Item $r -Recurse -Force }
+  $null = Box 'Analysprogrammet är avinstallerat och datorn är bortkopplad från spelet.' 'OK' 'Information'
+} catch { $null = Box "Det gick inte: $($_.Exception.Message)`n`nFörsök igen." 'OK' 'Error' }
+'@, (New-Object Text.UTF8Encoding $true))
+    New-Item -Force $reg | Out-Null; $un = "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$root\avinstallera.ps1`""
+    foreach ($p in @{ DisplayName = 'Karaokay (analysdator)'; Publisher = 'Karaokay'; InstallLocation = $root; UninstallString = $un; DisplayIcon = "$venv\Scripts\pythonw.exe" }.GetEnumerator()) { Set-ItemProperty $reg $p.Key $p.Value }; foreach ($p in 'NoModify', 'NoRepair') { New-ItemProperty $reg $p -Value 1 -PropertyType DWord -Force | Out-Null }
 
     # Körs installationen igen stannar vi det som redan är igång från den här mappen
     Get-CimInstance Win32_Process -Filter "Name='python.exe' or Name='pythonw.exe'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($app) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
@@ -42,8 +73,8 @@
     Remove-Item -Recurse -Force $env:UV_CACHE_DIR -ErrorAction SilentlyContinue
 
     Step '3/4  Hämtar modellerna och mäter hur snabb datorn är'
-    $env:PYTHONIOENCODING = 'utf-8'; $old = [Console]::OutputEncoding; [Console]::OutputEncoding = [Text.Encoding]::UTF8
-    Push-Location $app; try { $ErrorActionPreference = 'Continue'; & $py -W ignore -c 'import worker; worker.measure_speed()'; $ok = $LASTEXITCODE } finally { $ErrorActionPreference = 'Stop'; Pop-Location; [Console]::OutputEncoding = $old }
+    $env:PYTHONIOENCODING = 'utf-8'; $had = $env:KARAOKAY_HOME; $env:KARAOKAY_HOME = $root; $old = [Console]::OutputEncoding; [Console]::OutputEncoding = [Text.Encoding]::UTF8
+    Push-Location $app; try { $ErrorActionPreference = 'Continue'; & $py -W ignore -c 'import worker; worker.measure_speed()'; $ok = $LASTEXITCODE } finally { $ErrorActionPreference = 'Stop'; $env:KARAOKAY_HOME = $had; Pop-Location; [Console]::OutputEncoding = $old }
     if ($ok -ne 0) { throw 'Provkörningen misslyckades. Se felet ovan.' }
 
     Step '4/4  Startar'
@@ -55,6 +86,6 @@
     }
     Start-Process $pyw $arg -WorkingDirectory $root
     Write-Host "`nKlart! Datorn är kopplad och startar själv när du loggar in i Windows." -ForegroundColor Green
-    Write-Host "Koppla bort den i spelet, under Analysdatorer. Ta sedan bort mappen $root om du vill ha tillbaka utrymmet."
+    Write-Host "Avinstallera i Windows under Installerade appar: Karaokay (analysdator)."
   } catch { Write-Host "`nDet gick inte: $($_.Exception.Message)" -ForegroundColor Red; Write-Host 'Kör samma rad igen för att fortsätta där det slutade.' }
 }

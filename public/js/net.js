@@ -7,6 +7,7 @@ export class Net {
     this.offset = 0; this.joined = false; this.samples = [];
     this.sock = io({ path: `${BASE}socket.io`, auth: { k }, transports: ['websocket', 'polling'] });
     this.sock.on('connect', () => { this.samples = []; for (let i = 0; i < 8; i++) setTimeout(() => this.ping(), i * 120); }); this.sock.on('disconnect', () => { this.joined = false; });
+    if (!k) this.sock.on('connect_error', (e) => { if (e.message === 'login') location.reload(); }); // lösenordet är bytt: visa inloggningen
     setInterval(() => this.ping(), 5000);
   }
   ping() { // snabbaste svaret ger bäst tid

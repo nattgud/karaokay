@@ -15,12 +15,23 @@ Spelet har två delar: en liten **server** som alla ansluter till, och en eller 
 
 ## Hemma på en dator
 
-1. Installera [Node.js](https://nodejs.org) (LTS).
-2. [Ladda ner Karaokay](https://github.com/nattgud/karaokay/archive/refs/heads/main.zip), packa upp och öppna mappen i en terminal.
-3. Kör `npm install` och sedan `npm start`.
-4. Öppna `http://localhost:3200/?tv` på TV:n eller datorn och skanna QR-koden med mobilen.
+1. Öppna **PowerShell** från startmenyn i Windows.
+2. Klistra in raden och tryck Enter:
 
-Mobilen varnar för certifikatet första gången, eftersom datorn har skapat det själv. Mikrofonen kräver https, så gå vidare ändå. [Koppla sedan en analysdator](#koppla-en-analysdator) för att lägga till låtar. Öppna spelet på `http://localhost:3200` när du gör det.
+   ```powershell
+   irm https://raw.githubusercontent.com/nattgud/karaokay/main/install.ps1 | iex
+   ```
+
+3. Välj var servern och låtbiblioteket ska ligga, eller tryck Enter två gånger.
+
+Spelet öppnas i webbläsaren och får en genväg på skrivbordet. Öppna `http://localhost:3200/?tv` på skärmen alla ser och skanna QR-koden med mobilen. Mobilen varnar för certifikatet första gången, eftersom datorn har skapat det själv. Mikrofonen kräver https, så gå vidare ändå.
+
+[Koppla sedan en analysdator](#koppla-en-analysdator) för att lägga till låtar. Det kan vara samma dator.
+
+<details><summary>Mac och Linux</summary>
+
+Installera [Node.js](https://nodejs.org) (LTS), [ladda ner Karaokay](https://github.com/nattgud/karaokay/archive/refs/heads/main.zip), packa upp och kör `npm install` och `npm start` i mappen. Sätt `SONGS_DIR` om låtarna ska ligga någon annanstans.
+</details>
 
 ## Egen server
 
@@ -31,9 +42,7 @@ Mobilen varnar för certifikatet första gången, eftersom datorn har skapat det
    curl -fsSL https://raw.githubusercontent.com/nattgud/karaokay/main/install.sh | sh
    ```
 
-3. Svara på frågorna. Skriptet installerar det som behövs, skaffar https-certifikat och visar adress och lösenord.
-
-Kör samma rad igen för att uppdatera. Låtar och resultat finns kvar. Lösenordet står i `~/karaokay/.env`.
+3. Svara på frågorna. Du väljer var servern och låtbiblioteket ska ligga. Skriptet installerar det som behövs, skaffar https-certifikat och visar adress och lösenord.
 
 <details><summary>Egen webbserver</summary>
 
@@ -56,11 +65,27 @@ location / {
 Ska spelet ligga i en undermapp, till exempel `/karaokay/`, lägger du till `proxy_set_header X-Karaokay-Path /karaokay;` och ett snedstreck sist i `proxy_pass`.
 </details>
 
+## Uppdatera, flytta och avinstallera
+
+| Del | Uppdatera | Flytta | Avinstallera |
+| --- | --- | --- | --- |
+| **Server i Windows** | Kör raden igen, tryck Enter | Kör raden igen, välj **F** för låtbiblioteket | **Installerade appar** i Windows: Karaokay (server) |
+| **Server i Linux** | Kör raden igen, tryck Enter | Kör raden igen, välj **F** för låtbiblioteket | Kör raden igen, välj **A** |
+| **Analysdator** | Sker av sig självt | Avinstallera och koppla den igen | **Installerade appar** i Windows: Karaokay (analysdator) |
+
+När du avinstallerar servern får du välja om låtarna ska vara kvar. Välj samma låtmapp om du installerar igen, så är de tillbaka.
+
+## Adminpanelen
+
+Öppna den från ett rum eller på `/admin.html`. Där byter du lösenord, tar bort låtar, avbryter kön, kopplar analysdatorer, stänger rum, bestämmer om gäster får lägga till låtar och rensar topplistor och inspelningar.
+
+Glömt lösenordet? Är du fortfarande inloggad på någon dator eller mobil kan du välja ett nytt i panelen, utan det gamla. Annars ändrar du `SITE_PASSWORD` i filen `.env` i serverns mapp och kör installationsraden igen. En server hemma i Windows har inget lösenord förrän du väljer ett.
+
 ## Koppla en analysdator
 
 1. Logga in i spelet, starta ett rum och öppna **Analysdatorer**.
 2. Tryck på **Koppla en dator** och kopiera raden.
-3. Klistra in den i PowerShell på datorn som ska hjälpa till.
+3. Klistra in den i PowerShell på datorn som ska hjälpa till, och välj var programmet ska ligga.
 
 Det är allt. Datorn hämtar det den behöver (3 till 8 GB, ingen administratör krävs), startar själv med Windows och uppdaterar sig när servern uppdateras. Koppla gärna flera. Varje låt går till den dator som blir klar först, med hänsyn till hur snabb och hur upptagen den är. Stängs en dator av tar en annan över.
 
