@@ -1,4 +1,4 @@
-// En egen liten testlåt (Blinka lilla stjärna, fri melodi) så att spelet går att prova utan låtanalys.
+// En egen liten testlåt (Blinka lilla stjärna, fri melodi) som testerna använder. Servern skapar den bara när DEMO=1.
 import fs from 'fs';
 import path from 'path';
 

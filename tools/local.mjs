@@ -16,7 +16,7 @@ if (path.basename(ROOT) === 'app' && fs.existsSync(conf)) {
 const env = { ...process.env, ...place, PORT, HTTPS_PORT: process.env.HTTPS_PORT || '3243', WORKER_KEY: key, KARAOKAY_URL: url, PYTHONIOENCODING: 'utf-8' };
 const kids = [spawn(process.execPath, [path.join(ROOT, 'server/server.js')], { env: { ...env, ...(place.SONGS_DIR ? { KARAOKAY_HOME: HOME } : {}) }, stdio: 'inherit' })];
 const py = [path.join(ROOT, 'analyzer/.venv/Scripts/python.exe'), path.join(ROOT, 'analyzer/.venv/bin/python')].find((p) => fs.existsSync(p));
-if (py) kids.push(spawn(py, ['-u', path.join(ROOT, 'analyzer/worker.py')], { env, stdio: 'inherit' })); else console.log('Testlåten går att spela direkt. För nya låtar: starta ett rum och välj Analysdatorer, Koppla en dator.');
+if (py) kids.push(spawn(py, ['-u', path.join(ROOT, 'analyzer/worker.py')], { env, stdio: 'inherit' })); else console.log('För att lägga till låtar: öppna Adminpanel, Datorer och välj Koppla en dator.');
 const stop = () => { for (const k of kids) k.kill(); process.exit(); };
 process.on('SIGINT', stop); process.on('SIGTERM', stop); kids[0].on('exit', stop);
 if (show) { for (let i = 0; i < 60 && !(await up()); i++) await new Promise((r) => setTimeout(r, 250)); open(); }

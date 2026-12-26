@@ -9,7 +9,7 @@ import { demoSong, demoAudio, down } from '../server/demo.js';
 import { roomIR, convolve, voice, tvStream, mix, delay, toPcm, rng } from './sim.mjs';
 
 const RATE = 16000, PORT = 3299, U = `http://localhost:${PORT}`, KEY = 'k'.repeat(24), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'karaokay-test-'));
-const srv = spawn(process.execPath, ['server/server.js'], { env: { ...process.env, PORT, HTTPS_PORT: '', DATA_DIR: dir, SITE_PASSWORD: 'hemligt', WORKER_KEY: KEY }, stdio: ['ignore', 'pipe', 'inherit'] }); await new Promise((r) => srv.stdout.once('data', r));
+const srv = spawn(process.execPath, ['server/server.js'], { env: { ...process.env, PORT, HTTPS_PORT: '', DEMO: '1', DATA_DIR: dir, SITE_PASSWORD: 'hemligt', WORKER_KEY: KEY }, stdio: ['ignore', 'pipe', 'inherit'] }); await new Promise((r) => srv.stdout.once('data', r));
 let bad = 0; const check = (ok, s) => { console.log(`${ok ? '  ok ' : ' FEL '} ${s}`); if (!ok) bad++; }, wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const socks = [], conn = (opt) => { const s = io(U, { transports: ['websocket'], forceNew: true, reconnection: false, ...opt }); socks.push(s); return s; }, call = (s, e, d) => new Promise((r) => s.emit(e, d, r));
 try {

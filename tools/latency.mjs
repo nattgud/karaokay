@@ -8,7 +8,7 @@ import { io } from 'socket.io-client';
 import { demoSong, demoAudio, down } from '../server/demo.js';
 import { roomIR, convolve, voice, tvStream, mix, delay, toPcm, rng } from './sim.mjs';
 const SIZE = Number(process.argv[2]) || 256, NUM = Math.min(2, Number(process.argv[3]) || 1), PORT = Number(process.argv[4]) || 3298, RATE = 16000, LAG = 0.05, PRE = 5, END = 15, dir = fs.mkdtempSync(path.join(os.tmpdir(), 'karaokay-lat-'));
-const srv = spawn(process.execPath, ['server/server.js'], { env: { ...process.env, PORT, HTTPS_PORT: '', DATA_DIR: dir, SITE_PASSWORD: '', WORKER_KEY: '' }, stdio: ['ignore', 'pipe', 'inherit'] }); await new Promise((r) => srv.stdout.once('data', r));
+const srv = spawn(process.execPath, ['server/server.js'], { env: { ...process.env, PORT, HTTPS_PORT: '', DEMO: '1', DATA_DIR: dir, SITE_PASSWORD: '', WORKER_KEY: '' }, stdio: ['ignore', 'pipe', 'inherit'] }); await new Promise((r) => srv.stdout.once('data', r));
 const conn = () => io(`http://localhost:${PORT}`, { transports: ['websocket'], forceNew: true }), call = (s, e, d) => new Promise((r) => s.emit(e, d, r));
 const song = demoSong(), { back } = demoAudio(song), LEN = (PRE + END + 1) * RATE, r = rng(9), noise = Float32Array.from({ length: LEN }, () => r() * 0.003);
 const pcm = toPcm(mix([delay(convolve(tvStream(down(back), PRE, LEN), roomIR()), LAG), 0.3], [noise, 1], [delay(voice(song.notes, LEN, PRE), LAG), 1]));

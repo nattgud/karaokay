@@ -9,7 +9,7 @@ import { demoSong } from '../server/demo.js';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'kgrupp-')), KEY = 'k'.repeat(24), wait = (ms) => new Promise((r) => setTimeout(r, ms)), kids = [], socks = []; let bad = 0; const check = (ok, m) => { if (!ok) bad++; console.log(ok ? '  ok ' : ' FEL ', m); };
 const until = async (f, ms = 40000) => { const t = Date.now(); while (Date.now() - t < ms) { const x = await f(); if (x) return x; await wait(200); } return null; };
 async function server(port, env) {
-  const U = `http://localhost:${port}`; kids.push(spawn(process.execPath, [path.join(ROOT, 'server/server.js')], { env: { ...process.env, PORT: port, HTTPS_PORT: '', SITE_PASSWORD: 'hemligt', WORKER_KEY: KEY, DATA_DIR: path.join(tmp, String(port)), ...env }, stdio: ['ignore', 'ignore', 'inherit'] }));
+  const U = `http://localhost:${port}`; kids.push(spawn(process.execPath, [path.join(ROOT, 'server/server.js')], { env: { ...process.env, PORT: port, HTTPS_PORT: '', DEMO: '1', SITE_PASSWORD: 'hemligt', WORKER_KEY: KEY, DATA_DIR: path.join(tmp, String(port)), ...env }, stdio: ['ignore', 'ignore', 'inherit'] }));
   await until(() => fetch(`${U}/health`).then(() => 1, () => 0)); const cookie = (await fetch(`${U}/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"password":"hemligt"}' })).headers.get('set-cookie').split(';')[0];
   const s = io(U, { extraHeaders: { cookie } }); socks.push(s); const call = (e, d = {}) => s.emitWithAck(e, d); await call('join', { name: 'A' }); return { U, call, song: (id) => fetch(`${U}/songs/${id}/song.json`, { headers: { cookie } }).then((r) => (r.ok ? r.json() : null)) };
 }

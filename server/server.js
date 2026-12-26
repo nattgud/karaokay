@@ -24,7 +24,8 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), D
 const PORT = Number(process.env.PORT) || 3200, SPORT = Number(process.env.HTTPS_PORT) || 0, PASS = process.env.SITE_PASSWORD || '', WKEY = process.env.WORKER_KEY || '';
 if (process.env.NODE_ENV === 'production' && (!PASS || WKEY.length < 16)) { console.error('SITE_PASSWORD och WORKER_KEY (minst 16 tecken) måste vara satta i drift.'); process.exit(1); }
 
-const songs = path.resolve(process.env.SONGS_DIR || path.join(DATA, 'songs')), uploads = path.join(DATA, 'uploads'); fs.mkdirSync(uploads, { recursive: true }); writeDemo(songs);
+const songs = path.resolve(process.env.SONGS_DIR || path.join(DATA, 'songs')), uploads = path.join(DATA, 'uploads'); fs.mkdirSync(uploads, { recursive: true }); fs.mkdirSync(songs, { recursive: true });
+if (process.env.DEMO) writeDemo(songs); else fs.rmSync(path.join(songs, 'demo'), { recursive: true, force: true }); // testlåten finns bara i testerna
 const lib = new Library(songs), pcs = new Computers(path.join(DATA, 'computers.json'), path.join(ROOT, 'analyzer')), jobs = new Jobs(pcs.speeds);
 const store = new Store({ file: path.join(DATA, 'store.json'), lib, known: (id) => id.startsWith('egen-') || pcs.list().some((c) => c.id === id), using: () => lobby.using(), onChange: () => { clearTimeout(store.t); store.t = setTimeout(() => io.emit('library', lib.list()), 1000); } });
 lib.mark = (r) => (store.can(r.id) ? r : { ...r, off: true });
