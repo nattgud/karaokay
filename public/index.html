@@ -17,16 +17,17 @@
     <h1>Karaokay</h1>
     <label>Ditt namn<input id="name" maxlength="14" autocomplete="nickname" required></label>
     <label>Rumskod<input id="code" maxlength="4" autocapitalize="characters" autocomplete="off" placeholder="Lämna tomt för ett nytt rum"></label>
-    <p class="err" role="alert"></p><button id="join-go" class="btn main">Starta ett rum</button>
+    <p class="err" role="alert"></p><button id="join-go" class="btn main">Starta ett rum</button><button id="join-solo" class="btn" type="button">Spela själv på telefonen</button>
   </form>
 
   <main id="phone" class="page" hidden>
-    <header><b id="p-me"></b><span>Rum <b id="p-code"></b></span></header>
+    <header><b id="p-me"></b><span id="p-codebox">Rum <b id="p-code"></b></span></header>
     <p id="p-err" class="err" role="alert"></p>
     <div id="p-lobby">
-      <section id="p-tv" class="box"><p>Öppna TV-vyn på en dator eller TV:</p><p class="url" id="p-tvurl"></p><button id="p-cast" class="btn" hidden>Visa på TV med Chromecast</button></section>
+      <section id="p-tv" class="box"><p>Öppna TV-vyn på en dator eller TV:</p><p class="url" id="p-tvurl"></p><button id="p-cast" class="btn" hidden>Visa på TV med Chromecast</button><button id="p-alone" class="btn">Spela själv på telefonen</button></section>
+      <section id="p-solo" class="box" hidden><h2>Du spelar själv på telefonen</h2><p class="note">Använd gärna hörlurar. Utan hörlurar går det också, men sänk volymen så att telefonen hör dig bättre än musiken.</p><button id="p-usetv" class="btn">Använd en TV i stället</button></section>
       <div id="k-mode" class="seg wideseg" role="group" aria-label="Spelläge" hidden><button data-m="0">Öva</button><button data-m="1">Tävling</button></div>
-      <section class="row"><button id="p-mic" class="btn main">Slå på mikrofonen</button></section>
+      <section id="p-microw" class="row"><button id="p-mic" class="btn main">Slå på mikrofonen</button></section>
       <section id="p-mics" class="box" hidden><h2>Vem sjunger i vilken mobil?</h2><ul id="p-miclist" class="rows"></ul></section>
       <section id="p-levels" class="opt"><span>Min svårighet</span><div id="p-level" class="seg"><button data-v="easy">Lätt</button><button data-v="normal">Medel</button><button data-v="hard">Svår</button></div></section>
       <section id="k-setup" class="box" hidden><h2>Ny tävling</h2><p id="k-info" class="note"></p>
@@ -46,7 +47,7 @@
         <button id="p-start" class="btn main">Starta låten</button><p id="p-why" class="note"></p><div id="k-acts" class="row" hidden><button id="k-swap" class="btn">Byt låt</button><button id="k-skip" class="btn">Hoppa över</button></div>
       </section>
       <section id="p-qbox" class="box" hidden><h2>Kö</h2><p id="p-qnote" class="note">Välj vem som sjunger, ensam eller i duett.</p><ol id="p-queue" class="rows"></ol></section>
-      <section class="box"><h2>I rummet</h2><ul id="p-people" class="rows"></ul>
+      <section id="p-room" class="box"><h2>I rummet</h2><ul id="p-people" class="rows"></ul>
         <form id="p-addform" class="row"><input id="p-addname" maxlength="14" placeholder="Namn" aria-label="Namn på spelare utan egen mobil" autocomplete="off" required><button class="btn">Lägg till</button></form><p id="p-addnote" class="note">Lägg till den som inte har någon egen mobil framme. Alla kan dela på en mobil.</p><button id="p-reset" class="btn" hidden>Nollställ ställningen</button></section>
       <label id="p-forbox" hidden>Låtar jag lägger till sjungs av<select id="p-for"></select></label>
       <div id="p-tabs" class="seg" role="tablist"><button role="tab" data-tab="lib" aria-selected="true">Låtar</button><button role="tab" data-tab="find" aria-selected="false">Lägg till</button></div>
@@ -82,7 +83,7 @@
 
   <main id="tv" hidden>
     <section id="t-lobby"><div class="left"><h1 id="t-h1">Karaokay</h1><p id="t-lead">Skanna koden med mobilen och sjung.</p><div id="t-song"></div><p id="t-qhead" class="head">Sedan</p><ol id="t-queue"></ol><ul id="t-players"></ul><ol id="t-stand" class="stand" hidden></ol><p id="t-msg" class="err"></p></div><div class="right"><div id="t-qr"></div><p>Rumskod</p><div id="t-code"></div></div></section>
-    <section id="t-play" hidden><div id="t-scores"></div><canvas id="t-lane"></canvas><div id="t-lyr"><div id="t-dots"></div><p id="t-who"></p><p id="t-now"></p><p id="t-next"></p></div><div id="t-title"></div><div id="t-count"></div><div id="t-parts"></div><div class="track"><i id="t-bar"></i></div></section>
+    <section id="t-play" hidden><div id="t-scores"></div><canvas id="t-lane"></canvas><div id="t-lyr"><div id="t-dots"></div><p id="t-who"></p><p id="t-now"></p><p id="t-next"></p></div><div id="t-title"></div><div id="t-count"></div><div id="t-parts"></div><div class="track"><i id="t-bar"></i></div><p id="t-low" class="low" role="status" hidden>Jag hör dig dåligt. Håll telefonen närmare.</p><button id="t-stop" class="btn">Avbryt låten</button></section>
     <section id="t-result" hidden><div><h1>Resultat</h1><p id="t-done"></p><div id="t-duo" class="duo" hidden></div><ol id="t-list" class="list"></ol></div><aside><p id="t-tophead" class="head">Topplistan</p><ol id="t-top"></ol><p id="t-sumhead" class="head">Kvällens ställning</p><ol id="t-sum"></ol></aside></section>
     <section id="t-podium" hidden><h1 id="t-win"></h1><div id="t-steps"></div><ol id="t-rest"></ol><p id="t-best"></p></section>
     <div id="t-unlock" hidden>Klicka en gång för att slå på ljudet</div>

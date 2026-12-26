@@ -127,6 +127,15 @@ Värden väljer läge överst på mobilen. **Öva** är fri sång med en gemensa
 - **Poäng:** procenten gånger 10. Medel ger 15 % extra och Svår 50 %, så att alla kan välja en nivå som passar.
 - **Byt låt** går en gång per slumpad låt. Värden kan hoppa över en låt (0 poäng). En avbruten låt sjungs om.
 
+## Spela själv på telefonen
+
+Ingen TV behövs. Tryck på **Spela själv på telefonen** när du startar, eller i rummet innan någon TV är med. Musiken, texten och tonerna kommer då i telefonen, som också är mikrofon.
+
+- **Hörlurar** ger säkrast poäng. Synken mäts då på din egen sång, även för trådlösa hörlurar, och det du redan sjungit räknas om med rätt tid.
+- **Utan hörlurar** räknar spelet bort musiken som på TV:n. Sänk volymen så att telefonen hör dig bättre än musiken.
+- Samma poäng, nivåer och topplista som på TV:n. Tävling kräver en TV.
+- Öppnas en TV i rummet tar den över. Mitt i en låt får den vänta.
+
 ## Dela på mobiler
 
 Alla behöver inte en egen mobil. En räcker till hela sällskapet.

@@ -7,12 +7,13 @@ import { lineParts, noteParts } from './parts.js';
 import { points, standings } from './points.js';
 import { $, esc, LEVELS, rank, stars, awards, parts } from './ui.js';
 
-export function startTv(net, code, lan) {
+// solo: samma vy i sångarens egen telefon. Då sköter mobilsidan rummet, och bara själva låten visas här.
+export function startTv(net, code, lan, solo = null) {
   const lane = new Lane($('#t-lane')); let room = null, ac = null, src = [], load = null, t0ctx = 0, live = {}, songs = [], frame = 0, line = -2, words = [], phase = '', rows = null;
   let out = 0, lag = 0, want = 0, ages = [], frames = 0, seen = -5; // lag: så mycket senare än bilden som ljudet hörs i rummet
-  document.body.classList.add('tv');
-  const ctx = () => { if (!ac) { const A = window.AudioContext || window.webkitAudioContext; try { ac = /CrKey/.test(navigator.userAgent) ? new A({ sampleRate: 32000 }) : new A(); } catch { ac = new A(); } } /* Chromecast har ont om minne */ if (ac.state === 'suspended') ac.resume().catch(() => {}); return ac; };
-  const need = () => { $('#t-unlock').hidden = !ac || ac.state === 'running'; }; ctx().onstatechange = need; setTimeout(need, 600); addEventListener('pointerdown', () => { ctx(); setTimeout(need, 200); }); addEventListener('keydown', () => { ctx(); setTimeout(need, 200); });
+  if (!solo) document.body.classList.add('tv'); const on = (ev, f) => net.sock.on(ev, (d) => { if (!solo || solo.on()) f(d); });
+  const ctx = () => { if (!ac) { const A = window.AudioContext || window.webkitAudioContext; try { ac = /CrKey/.test(navigator.userAgent) ? new A({ sampleRate: 32000 }) : new A(); } catch { ac = new A(); } } /* Chromecast har ont om minne */ if (ac.state !== 'running') ac.resume().catch(() => {}); return ac; };
+  const need = () => { $('#t-unlock').hidden = !ac || ac.state === 'running'; }; ctx().onstatechange = need; setTimeout(need, 600); for (const e of ['pointerdown', 'click']) addEventListener(e, () => { ctx(); setTimeout(need, 200); }); addEventListener('keydown', () => { ctx(); setTimeout(need, 200); });
   const halt = () => { for (const s of src) { s.onended = null; try { s.stop(); } catch {} } src = []; load = null; };
 
   // Nästa låt laddas så fort den är vald. Medan en annan låt spelas hämtas bara filen: att packa upp den tar för mycket minne på en Chromecast.
@@ -29,25 +30,24 @@ export function startTv(net, code, lan) {
     try {
       const get = async (f) => { const k = nameOf(m.song, f), e = kept.get(k); kept.delete(k); if (e) try { return await (e.buf || e.raw.then(unpack)); } catch {} return unpack(await file(m.song, f)); };
       me.back = await get(m.song.files.backing); if (m.guide) me.voc = await get(m.song.files.vocals);
-      if (load !== me) return; for (let i = 0; ac.state !== 'running'; i++) { need(); if (i > 150) throw new Error('ljudet är blockerat'); await new Promise((r) => setTimeout(r, 200)); if (load !== me) return; }
+      if (load !== me) return; for (let i = 0; ac.state !== 'running'; i++) { ctx(); need(); if (i > 150) throw new Error('ljudet är blockerat'); await new Promise((r) => setTimeout(r, 200)); if (load !== me) return; }
       need(); net.sock.emit('tvReady', { run: m.run });
     } catch (e) { if (load === me) net.sock.emit('tvError', { run: m.run, error: e?.message || 'okänt fel' }); }
   }
-  net.sock.on('load', prepare); net.sock.on('halt', halt); net.sock.on('kicked', () => { location.href = `${BASE}?tv`; });
-  net.sock.on('go', ({ run }) => {
+  on('load', prepare); on('halt', halt); if (!solo) net.sock.on('kicked', () => { location.href = `${BASE}?tv`; });
+  on('go', ({ run }) => {
     if (!load || load.run !== run) return; const me = load, at = ac.currentTime + 4.4; t0ctx = at; out = ac.outputLatency || ac.baseLatency || 0; // samma värde hela låten: servern mäter resten, och bilden får inte hoppa
     const play = (buf, t, g) => { const s = ac.createBufferSource(), v = ac.createGain(); s.buffer = buf; v.gain.value = g; s.connect(v); v.connect(ac.destination); s.start(t); src.push(s); return s; };
     const c = chirp(ac.sampleRate), cb = ac.createBuffer(1, c.length, ac.sampleRate); cb.getChannelData(0).set(c); for (const t of CHIRPS) play(cb, at + t, 1);
     play(me.back, at, 1).onended = () => { if (load === me) net.sock.emit('ended', { run, age: Math.round((ages.sort((x, y) => x - y)[ages.length >> 1] || 0) * 1000), fps: Math.round(frames / me.back.duration) }); }; if (me.voc) play(me.voc, at, me.guide);
     const start = net.now() + (at - ac.currentTime) * 1000 + out * 1000; net.sock.emit('started', { run, t0: start });
   });
-  net.sock.on('live', (d) => { for (const id in d) { lane.drop(+id, d[id].gone); live[id] = { ...d[id].s, sum: d[id].sum }; for (const fx of d[id].fx) pop(+id, fx); } scores(); });
-  net.sock.on('sync', (d) => { if (load?.run === d.run) want = d.lag; });
-  net.sock.on('now', (d) => { for (const id in d) { lane.add(+id, d[id]); const l = d[id][d[id].length - 1]; if (l && seen > 0 && ages.length < 4000) ages.push(seen - l[0]); } });
-  net.sock.on('library', (l) => { songs = l; if (room) show(); });
-  net.onStale = () => {}; const fresh = () => { if (net.stale && !['load', 'play'].includes(room.phase)) location.href = `${BASE}?tv=${room.code}&k=${room.key}`; };
-  net.sock.on('room', (r) => { room = r; show(); fresh(); ahead(); });
-  net.sock.on('connect', join); if (net.sock.connected) join();
+  on('live', (d) => { if (solo) $('#t-low').hidden = !Object.values(d).some((x) => x.low); for (const id in d) { lane.drop(+id, d[id].gone); live[id] = { ...d[id].s, sum: d[id].sum }; for (const fx of d[id].fx) pop(+id, fx); } scores(); });
+  on('sync', (d) => { if (load?.run === d.run) want = d.lag; });
+  on('now', (d) => { for (const id in d) { lane.add(+id, d[id]); const l = d[id][d[id].length - 1]; if (l && seen > 0 && ages.length < 4000) ages.push(seen - l[0]); } });
+  if (!solo) net.sock.on('library', (l) => { songs = l; if (room) show(); });
+  if (!solo) net.onStale = () => {}; const fresh = () => { if (net.stale && !['load', 'play'].includes(room.phase)) location.href = `${BASE}?tv=${room.code}&k=${room.key}`; };
+  if (!solo) { net.sock.on('room', (r) => { room = r; show(); fresh(); ahead(); }); net.sock.on('connect', join); if (net.sock.connected) join(); }
   async function join() { try { const r = await net.call('tv', { code }); code = r.room.code; room = r.room; net.joined = true; show(); fresh(); ahead(); if (r.resume) prepare(r.resume); } catch (e) { if (code && room && /finns inte/.test(e.message)) { code = ''; return join(); } $('#tv').hidden = false; $('#t-lobby').hidden = false; $('#t-play').hidden = $('#t-result').hidden = true; $('#t-msg').textContent = `${e.message}. Starta TV:n från mobilen igen.`; } }
 
   // Markörerna ovanför tidslinjen. Namnet skrivs bara ut där det får plats.
@@ -90,8 +90,14 @@ export function startTv(net, code, lan) {
     $('#t-rest').innerHTML = l.slice(3).map((x) => `<li><i>${x.place}</i> ${esc(x.name)} <b>${x.pts} p</b></li>`).join(''); $('#t-best').textContent = c.best ? `Tävlingens bästa låt: ${c.best.name} med ${c.best.title}, ${c.best.pts} p` : ''; setTimeout(fanfare, 2200); // vinnaren avslöjas sist
   }
   function scores() { if (room.contest) return race(); for (const id in live) { const el = $(`#t-scores [data-id="${id}"]`); if (el) { el.querySelector('.pts').textContent = `${live[id].total} %`; el.querySelector('.sub').textContent = parts(live[id]); } } }
+  function alone() { // i telefonen: bara låten. Resten visar mobilsidan.
+    const p = room.phase, playing = solo.on() && (p === 'load' || p === 'play'); $('#t-lobby').hidden = $('#t-result').hidden = $('#t-podium').hidden = true; $('#tv').hidden = $('#t-play').hidden = !playing; document.body.classList.toggle('solo', playing); if (playing) stage(); else halt(); if (p !== 'play') $('#t-low').hidden = true; if (solo.on() && p === 'result' && phase === 'play') fanfare(); phase = p;
+  }
+  function stage() {
+    const c = room.contest, l = room.players.filter((x) => x.sing), ids = l.map((x) => x.id).join() + room.phase; if ($('#t-scores').dataset.ids !== ids) { $('#t-scores').dataset.ids = ids; $('#t-scores').innerHTML = l.map((x) => `<div data-id="${x.id}" style="--c:${x.color}"><b>${esc(x.name)}</b><span class="pts">0 %</span><small class="sub"></small><em class="fx"></em></div>`).join('') + (c ? '<ol id="t-race" class="stand"></ol>' : ''); passed = null; } scores(); if (!frame) draw();
+  }
   function show() {
-    const p = room.phase, playing = p === 'load' || p === 'play'; $('#tv').hidden = false; const c = room.contest, won = c?.stage === 'done' && p === 'lobby', run = c?.stage === 'run'; $('#t-lobby').hidden = playing || p === 'result' || won; $('#t-podium').hidden = !won; if (won) podium(c); else $('#t-podium').dataset.h = ''; $('#t-play').hidden = !playing; $('#t-result').hidden = p !== 'result'; if (p !== 'play' && p !== 'load') halt();
+    if (solo) return alone(); const p = room.phase, playing = p === 'load' || p === 'play'; $('#tv').hidden = false; const c = room.contest, won = c?.stage === 'done' && p === 'lobby', run = c?.stage === 'run'; $('#t-lobby').hidden = playing || p === 'result' || won; $('#t-podium').hidden = !won; if (won) podium(c); else $('#t-podium').dataset.h = ''; $('#t-play').hidden = !playing; $('#t-result').hidden = p !== 'result'; if (p !== 'play' && p !== 'load') halt();
     const url = `${lan || location.origin + BASE}?room=${room.code}&k=${room.key}`;
     if ($('#t-qr').dataset.u !== url) { $('#t-qr').dataset.u = url; const q = window.qrcode(0, 'M'); q.addData(url); q.make(); $('#t-qr').innerHTML = q.createSvgTag({ cellSize: 4, margin: 2, scalable: true }); }
     $('#t-code').textContent = room.code; const s = songs.find((x) => x.id === room.pick), title = (id) => songs.find((x) => x.id === id)?.title || '', names = (q) => q.singers.map((i) => room.players.find((p) => p.id === i)?.name).filter(Boolean).join(' & ');
@@ -100,7 +106,7 @@ export function startTv(net, code, lan) {
     $('#t-h1').textContent = run ? `Runda ${c.round} av ${c.rounds}` : c ? 'Tävling' : 'Karaokay'; $('#t-lead').textContent = !c ? 'Skanna koden med mobilen och sjung.' : run ? `Låt ${c.total - c.left + 1} av ${c.total}` : `${c.rounds} ${c.rounds === 1 ? 'låt' : 'låtar'} var. ${{ all: 'Låtarna slumpas bland alla.', genres: `Låtarna slumpas från ${c.genres.join(', ') || 'valda genrer'}.`, own: 'Välj dina låtar på mobilen.' }[c.source]} Skanna koden för att vara med.`;
     if (run && s) $('#t-song').innerHTML = `<b style="color:${room.players.find((x) => x.sing)?.color}">${esc(names(room.queue[0]))} sjunger</b><span>${esc(s.title)}, ${esc(s.artist)}</span>`; else if (c) $('#t-song').innerHTML = ''; $('#t-stand').hidden = !run; $('#t-stand').classList.toggle('many', !!run && c.who.length > 4); $('#t-players').hidden = run; if (run) $('#t-stand').innerHTML = rows3(standings(c, room.players), room.queue[0]?.singers[0]);
     if (c && !run) $('#t-players').innerHTML = room.players.map((x) => `<li style="--c:${x.color}" class="${x.on && !c.out.includes(x.id) ? '' : 'off'}">${esc(x.name)}<small>${c.out.includes(x.id) ? 'I publiken' : c.source === 'own' ? `Har valt ${c.picks[x.id]?.length || 0} av ${c.rounds}` : 'Är med'}</small></li>`).join(''); else $('#t-players').innerHTML = room.players.map((x) => `<li style="--c:${x.color}" class="${x.on ? '' : 'off'}">${esc(x.name)}<small>${x.sing ? `Sjunger härnäst · ${x.mic ? 'mikrofonen är på' : 'väntar på mikrofon'}${x.uses !== null && x.uses !== x.id ? ` · mobil: ${esc(room.players.find((y) => y.id === x.uses)?.name || '')}` : ''}` : 'I publiken'}</small></li>`).join('');
-    if (playing) { const ids = room.players.filter((x) => x.sing).map((x) => x.id).join(); if ($('#t-scores').dataset.ids !== ids + room.phase) { $('#t-scores').dataset.ids = ids + room.phase; $('#t-scores').innerHTML = room.players.filter((x) => x.sing).map((x) => `<div data-id="${x.id}" style="--c:${x.color}"><b>${esc(x.name)}</b><span class="pts">0 %</span><small class="sub"></small><em class="fx"></em></div>`).join('') + (c ? '<ol id="t-race" class="stand"></ol>' : ''); passed = null; } scores(); if (!frame) draw(); }
+    if (playing) stage();
     if (p === 'result') {
       const aw = awards(room.result), rest = room.players.filter((x) => x.songs > 1 || (x.songs && room.players.filter((y) => y.songs).length > 1)).sort((x, y) => y.sum - x.sum);
       $('#t-done').textContent = room.done.whole ? room.done.title : `${room.done.title} (avbruten, ${c ? 'sjungs om' : 'räknas inte'})`;
@@ -113,10 +119,11 @@ export function startTv(net, code, lan) {
   }
   function draw() {
     if ($('#t-play').hidden) { frame = 0; return; } frame = requestAnimationFrame(draw); if (!lane.song) return;
-    const playing = room.phase === 'play' && src.length, t = playing ? ac.currentTime - t0ctx - out - lag : -5; seen = t; frames++; if (Math.abs(want - lag) > 0.002) lag = t < 0 ? want : lag + (want - lag) * 0.06; lane.draw(t, room.players, { big: true }); lyric(t);
-    $('#t-count').textContent = !playing ? 'Laddar låten …' : t < -1.4 ? 'Lyssnar in rummet, var tysta …' : t < 0 ? 'Nu kör vi!' : '';
+    const playing = room.phase === 'play' && src.length, t = playing ? ac.currentTime - t0ctx - out - lag : -5; seen = t; frames++; if (Math.abs(want - lag) > 0.002) lag = t < 0 ? want : lag + (want - lag) * 0.06; lane.draw(t, room.players, solo ? { ahead: innerWidth > innerHeight ? 4 : 3, behind: 1.2 } : { big: true }); lyric(t);
+    $('#t-count').textContent = !playing ? 'Laddar låten …' : t < -1.4 ? (solo ? 'Gör dig redo …' : 'Lyssnar in rummet, var tysta …') : t < 0 ? 'Nu kör vi!' : '';
     if (marks.length && !marks.fit) { marks.fit = true; const big = marks.filter((m) => m.el.scrollWidth > m.el.clientWidth + 1); for (const m of big) m.el.textContent = '\u00a0'; }
     for (const m of marks) { const on = t >= m.t && t < m.e; if (on !== m.on) { m.on = on; m.el.classList.toggle('on', on); } }
     $('#t-title').textContent = t < 0 ? lane.song.title : ''; $('#t-bar').style.transform = `scaleX(${Math.max(0, Math.min(1, t / lane.song.duration))})`;
   }
+  return { wake: ctx, update(r) { room = r; show(); if (solo.on()) ahead(); } };
 }
