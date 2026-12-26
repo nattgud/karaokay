@@ -118,6 +118,15 @@ Servrar som är med hjälper varandra att göra i ordning låtar. Du väljer sj�
 
 Navet är som standard `https://anderssondavid.se/karaokay`. Vill du ha en egen grupp startar du en server med `GROUP_HUB=1` och anger dess adress i `GROUP_URL` på de andra.
 
+## Dela på mobiler
+
+Alla behöver inte en egen mobil. En räcker till hela sällskapet.
+
+- **Lägg till spelare** under **I rummet** med bara ett namn. De får egen färg, nivå och poäng.
+- **Välj mikrofon** under **Vem sjunger i vilken mobil?** när flera mobiler är med. Den som har en mobil nära kan också trycka på **Använd den här mobilen** på den.
+- **Duett i en mobil** går bra. Vid gemensamma rader hör spelet bara en röst i taget, så två mobiler ger rättvisare poäng.
+- **Tar någon fram sin egen mobil** och går med under samma namn, tar den över spelarens plats och poäng.
+
 ## Funktioner
 
 - Sök på YouTube från mobilen eller ladda upp en fil. Välj en version med sång.
