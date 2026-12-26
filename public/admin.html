@@ -26,6 +26,11 @@
       <button id="c-add" class="btn main">Koppla en dator</button>
       <div id="c-how" hidden><ol class="steps"><li>Sätt dig vid datorn som ska hjälpa till (Windows).</li><li>Öppna PowerShell från startmenyn.</li><li>Klistra in raden och tryck Enter:</li></ol><code id="c-cmd"></code><button id="c-copy" class="btn">Kopiera raden</button><p class="note">Raden gäller i en timme och kan användas på flera datorer.</p></div>
       <label class="opt"><span>Var med i processorgruppen</span><input id="g-on" type="checkbox"></label><p id="g-info" class="note"></p></section>
+    <section id="a-store" class="box" hidden><h2>Var låtarna ligger</h2><p class="note">Har servern ont om utrymme kan ljudfilerna ligga på en analysdator. De blir kvar där tills du tar bort dem. Datorn behöver vara på när ni sjunger.</p>
+      <form id="b-form"><label>Plats<select id="b-pc"></select></label>
+        <div id="b-more" hidden><label>Mapp på datorn<input id="b-place" maxlength="250" spellcheck="false" autocomplete="off"></label><label>Utrymme på servern för låtar som spelas (GB)<input id="b-limit" type="number" min="0.5" max="1000" step="0.5" value="2"></label></div>
+        <button id="b-save" class="btn main">Spara</button></form>
+      <p id="b-err" class="note err" hidden></p><p id="b-info" class="note" role="status"></p><progress id="b-bar" max="1" value="0" aria-label="Flyttade låtar" hidden></progress></section>
 
     <section id="a-rooms" class="box" hidden><h2>Öppna rum</h2><ul id="r-list" class="rows"></ul></section>
 

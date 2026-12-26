@@ -13,14 +13,15 @@ export function admin(lobby, s, on) {
   add('admin', async () => {
     const v = await fs.promises.statfs(lib.dir).catch(() => null), takes = await fs.promises.readdir(lobby.takes).catch(() => []), n = { active: 0, failed: 1, queued: 2 };
     return { pass: lobby.auth.need, guests: settings.d.guests, up: Math.round(process.uptime()), songs: lib.list().length, disk: v ? { free: v.bavail * v.bsize, total: v.blocks * v.bsize } : null, takes: takes.length, place: process.env.SONGS_PLACE || (process.env.SONGS_DIR === '/songs' ? '' : lib.dir), how: process.env.KARAOKAY_HOME ? 'windows' : 'SONGS_PLACE' in process.env ? 'linux' : '',
-      jobs: jobs.songs().sort((a, b) => n[a.state] - n[b.state]).slice(0, 500), online: jobs.online, lists: lobby.lists.d.lists.map((l) => ({ id: l.id, name: l.name, n: l.tracks.length })),
+      store: lobby.store.view(), jobs: jobs.songs().sort((a, b) => n[a.state] - n[b.state]).slice(0, 500), online: jobs.online, lists: lobby.lists.d.lists.map((l) => ({ id: l.id, name: l.name, n: l.tracks.length })),
       rooms: [...lobby.rooms.values()].map((r) => ({ code: r.code, phase: r.phase, tv: r.tvs.size, queue: r.queue.length, song: ['load', 'play'].includes(r.phase) ? r.song?.title || '' : '', players: r.players.map((p) => ({ name: p.name, on: !!p.sock })) })) };
   });
-  add('admin-songs', () => ({ songs: lib.list().map((x) => { const d = path.join(lib.dir, x.id); let at = 0; try { at = fs.statSync(path.join(d, 'ref_b.pcm')).mtimeMs; } catch {} return { id: x.id, title: x.title, artist: x.artist, duration: x.duration, text: x.text, size: size(d), at, top: scores.top(x.id)[0] || null }; }) }));
+  add('admin-songs', () => ({ songs: lib.list().map((x) => { const d = path.join(lib.dir, x.id); let at = 0; try { at = fs.statSync(path.join(d, 'ref_b.pcm')).mtimeMs; } catch {} return { id: x.id, title: x.title, artist: x.artist, duration: x.duration, text: x.text, off: !!x.off, away: lobby.store.d.songs[x.id] ? lobby.store.nameOf(lobby.store.d.songs[x.id].pc) : '', size: Math.max(size(d), Object.values(lobby.store.d.songs[x.id]?.files || {}).reduce((n, f) => n + f.size, 0)), at, top: scores.top(x.id)[0] || null }; }) }));
   add('admin-delete', (d) => { const ids = (Array.isArray(d.ids) ? d.ids : []).slice(0, 5000).map(String), bad = []; let n = 0; for (const id of ids) try { lobby.removeSong(id); n++; } catch (e) { bad.push(`${lib.get(id)?.title || id}: ${e.message}`); } lobby.io.emit('library', lib.list()); return { n, bad }; });
   add('admin-cancel', (d) => { const own = [...jobs.jobs.values()].filter((j) => j.kind === 'song' && !j.data.group), l = d.what === 'queued' || d.what === 'failed' ? own.filter((j) => j.state === d.what) : own.filter((j) => j.id === d.id); for (const j of l) j.state === 'failed' ? jobs.dismiss(j.id) : jobs.cancel(j.id); jobs.onPcs(); return { n: l.length }; });
   add('admin-close', (d) => { const r = lobby.rooms.get(String(d.code)); if (!r) throw new Error('Rummet finns inte'); lobby.close(r); });
   add('admin-scores', (d) => { if (d.id) scores.remove(String(d.id)); else { scores.d = {}; scores.save(); } });
   add('admin-takes', async () => { for (const f of await fs.promises.readdir(lobby.takes).catch(() => [])) await fs.promises.rm(path.join(lobby.takes, f), { recursive: true, force: true }); });
+  add('admin-store', (d) => { lobby.store.set({ pc: d.pc ? String(d.pc) : null, place: d.place, limit: d.limit }); });
   add('admin-guests', (d) => settings.set('guests', !!d.on) || {});
 }

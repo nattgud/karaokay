@@ -9,6 +9,7 @@ if os.environ.get('KARAOKAY_HOME'):  # modellerna ska ligga i samma mapp som all
     os.environ['TORCH_HOME'] = os.path.join(os.environ['XDG_CACHE_HOME'], 'torch')
 import requests
 import yt_dlp
+from files import serve
 from lyrics import find, split_title
 
 URL = os.environ.get('KARAOKAY_URL', 'http://localhost:3200').rstrip('/')
@@ -244,6 +245,7 @@ if __name__ == '__main__':
     except Exception:
         pass
     me['v'] = version()
+    threading.Thread(target=serve, args=(URL, HEAD, NAME, HOME or HERE, HOME or os.path.expanduser('~')), daemon=True).start()
     measure_speed()
     threading.Thread(target=watch, daemon=True).start()
     print(f'Analysdatorn är igång mot {URL}')

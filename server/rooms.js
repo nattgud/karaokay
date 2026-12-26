@@ -13,10 +13,10 @@ const text = (s, n) => String(s ?? '').replace(/[\u0000-\u001f<>]/g, '').trim().
 const fnOr = (f) => (typeof f === 'function' ? f : () => {});
 
 export class Lobby {
-  constructor(io, lib, jobs, scores, dataDir, pcs, group, auth) {
-    this.io = io; this.auth = auth; this.settings = new Settings(path.join(dataDir, 'settings.json')); this.pcs = pcs; this.group = group; this.scores = scores; this.lib = lib; this.jobs = jobs; this.takes = path.join(dataDir, 'takes'); this.lists = new Playlists(path.join(dataDir, 'playlists.json')); this.rooms = new Map(); let last = 0;
+  constructor(io, lib, jobs, scores, dataDir, pcs, group, auth, store) {
+    this.io = io; this.auth = auth; this.store = store; this.settings = new Settings(path.join(dataDir, 'settings.json')); this.pcs = pcs; this.group = group; this.scores = scores; this.lib = lib; this.jobs = jobs; this.takes = path.join(dataDir, 'takes'); this.lists = new Playlists(path.join(dataDir, 'playlists.json')); this.rooms = new Map(); let last = 0;
     const tell = () => { last = Date.now(); io.emit('jobs', { ...jobs.brief(), online: jobs.online }); };
-    jobs.onPcs = tell; jobs.onChange = (j) => { if (j.kind !== 'song') return; if (j.state !== 'active' || Date.now() - last > 300) tell(); if (j.state === 'done') io.emit('library', lib.list()); };
+    jobs.onPcs = tell; jobs.onChange = (j) => { if (j.kind !== 'song') return; if (j.state !== 'active' || Date.now() - last > 300) tell(); if (j.state === 'done' && !j.data.group) store.changed(j.data.songId); if (j.state === 'done') io.emit('library', lib.list()); };
     setInterval(tell, 10000).unref();
     io.on('connection', (s) => this.connect(s));
     setInterval(() => { for (const r of this.rooms.values()) if (!r.tvs.size && r.players.every((p) => !p.sock) && Date.now() - r.touched > 600000) this.rooms.delete(r.code); }, 60000).unref();
@@ -26,9 +26,12 @@ export class Lobby {
     let code; do code = Array.from({ length: 4 }, () => LETTERS[crypto.randomInt(LETTERS.length)]).join(''); while (this.rooms.has(code));
     const r = new Room(this, code); this.rooms.set(code, r); return r;
   }
+  using() { return new Set([...this.rooms.values()].flatMap((r) => [...r.queue.slice(0, 3).map((q) => q.id), ...(['load', 'play'].includes(r.phase) && r.song ? [r.song.id] : [])])); }
+  // Hämtar hem ljudet till de låtar som snart ska sjungas
+  ahead(r) { for (const q of r.queue.slice(0, 3)) if (!this.store.ready(q.id) && !r.asked.has(q.id)) { r.asked.add(q.id); this.store.need(q.id, 5).catch(() => {}).finally(() => setTimeout(() => r.asked.delete(q.id), 15000)); } }
   removeSong(id) {
     for (const r of this.rooms.values()) if (r.song?.id === id && ['load', 'play'].includes(r.phase)) throw new Error('Låten spelas just nu');
-    this.lib.remove(id); this.scores.remove(id); for (const r of this.rooms.values()) { const n = r.queue.length; r.queue = r.queue.filter((x) => x.id !== id); if (n !== r.queue.length) r.sync(); }
+    this.lib.remove(id); this.store.removed(id); this.scores.remove(id); for (const r of this.rooms.values()) { const n = r.queue.length; r.queue = r.queue.filter((x) => x.id !== id); if (n !== r.queue.length) r.sync(); }
   }
   close(r) { // stänger rummet för alla
     if (r.phase !== 'lobby') { r.phase = r.phase === 'result' ? 'load' : r.phase; r.abort(null); } r.emit('kicked'); this.rooms.delete(r.code);
@@ -78,7 +81,7 @@ export class Lobby {
     on('group', async (d) => { own(); if (this.group) await this.group.set(!!d.on, 'Server'); else { this.pcs.d.group = { on: !!d.on }; this.pcs.save(); } this.jobs.onPcs(); });
     on('share', (d) => { own(); if (d.on) delete this.pcs.d.keep[d.id]; else if (this.pcs.list().some((c) => c.id === d.id) || this.jobs.pcs.has(d.id)) this.pcs.d.keep[d.id] = 1; this.pcs.save(); });
     on('pair', () => { own(); return { code: this.pcs.code() }; });
-    on('unpair', (d) => { own(); this.pcs.remove(String(d.id)); this.jobs.drop(String(d.id)); });
+    on('unpair', (d) => { own(); if (!d.force && Object.values(this.store.d.songs).some((x) => x.pc === d.id)) throw new Error('Låtar ligger på den datorn. Flytta dem först, i Adminpanel, Datorer.'); this.pcs.remove(String(d.id)); this.jobs.drop(String(d.id)); });
     on('dismiss', (d) => { room(); this.jobs.dismiss(d.id); });
     on('top', (d) => ({ top: this.scores.top(String(d.id)) }));
     on('mic', (d) => { s.data.player.mic = !!d.on; const r = room(); r.sync(); r.tryGo(); });
@@ -96,7 +99,7 @@ export class Lobby {
     });
     on('import', (d) => { may(); if (!/^[\w-]{11}$/.test(d.yt || '')) throw new Error('Ogiltig låt'); const songId = `yt-${d.yt}`; if (this.lib.has(songId)) return { songId }; if (this.jobs.count(false) >= 10) throw new Error('Kön är full'); this.jobs.add('song', { songId, yt: d.yt, title: text(d.title, 100) }); return { songId, queued: true }; });
     // Låtkön: alla får lägga till, även medan någon sjunger
-    on('pick', (d) => { const r = room(); if (!this.lib.has(String(d.id))) throw new Error('Låten finns inte'); if (r.queue.some((x) => x.id === d.id)) throw new Error('Låten ligger redan i kön'); if (r.queue.length >= 30) throw new Error('Kön är full'); r.queue.push({ id: d.id, by: s.data.player.id, name: s.data.player.name, singers: [s.data.player.id] }); r.sync(); });
+    on('pick', (d) => { const r = room(); if (!this.lib.has(String(d.id))) throw new Error('Låten finns inte'); if (r.queue.some((x) => x.id === d.id)) throw new Error('Låten ligger redan i kön'); if (!this.store.can(d.id)) throw new Error('Datorn där låten ligger är avstängd'); if (r.queue.length >= 30) throw new Error('Kön är full'); r.queue.push({ id: d.id, by: s.data.player.id, name: s.data.player.name, singers: [s.data.player.id] }); r.sync(); });
     on('unpick', (d) => { const r = room(), x = r.queue.find((q) => q.id === d.id); if (!x) return; if (x.by !== s.data.player.id && r.host !== s.data.player.id) throw new Error('Bara värden kan ta bort andras låtar'); if (r.busy(x)) throw new Error('Låten spelas just nu'); r.queue = r.queue.filter((q) => q !== x); r.sync(); });
     on('first', (d) => { const r = host(), x = r.queue.find((q) => q.id === d.id); if (!x || r.phase === 'load' || r.phase === 'play') return; r.queue = [x, ...r.queue.filter((q) => q !== x)]; r.sync(); });
     on('start', () => host().start());
@@ -115,21 +118,25 @@ export class Lobby {
 }
 
 class Room {
-  constructor(lobby, code) { Object.assign(this, { lobby, code, key: crypto.randomBytes(12).toString('base64url'), players: [], tvs: new Set(), host: null, nextId: 1, phase: 'lobby', queue: [], guide: 0, rec: false, run: 0, touched: Date.now(), error: null, result: null }); }
-  view() { return { code: this.code, key: this.key, phase: this.phase, host: this.host, pick: this.queue[0]?.id || null, queue: this.queue, guide: this.guide, rec: this.rec, tv: this.tvs.size, error: this.error, result: this.result, done: this.done || null, players: this.players.map(({ id, name, color, mic, level, sum, songs, sock }) => ({ id, name, color, sing: this.turn().includes(id), mic, level, sum, songs, on: !!sock })) }; }
+  constructor(lobby, code) { Object.assign(this, { lobby, code, key: crypto.randomBytes(12).toString('base64url'), players: [], tvs: new Set(), host: null, nextId: 1, phase: 'lobby', queue: [], asked: new Set(), guide: 0, rec: false, run: 0, touched: Date.now(), error: null, result: null }); }
+  view() { return { code: this.code, key: this.key, phase: this.phase, host: this.host, pick: this.queue[0]?.id || null, fetch: this.fetching && this.fetching === this.queue[0]?.id ? this.lobby.store.pct(this.fetching) ?? 0 : null, queue: this.queue, guide: this.guide, rec: this.rec, tv: this.tvs.size, error: this.error, result: this.result, done: this.done || null, players: this.players.map(({ id, name, color, mic, level, sum, songs, sock }) => ({ id, name, color, sing: this.turn().includes(id), mic, level, sum, songs, on: !!sock })) }; }
   turn() { return ['load', 'play'].includes(this.phase) ? this.singers || [] : this.queue[0]?.singers || []; } // de som sjunger nu eller härnäst
   busy(q) { return ['load', 'play'].includes(this.phase) && q === this.queue[0]; }
   drop(p) { // spelaren lämnar: låtar utan sångare försvinner ur kön
     this.players = this.players.filter((x) => x !== p); for (const q of this.queue) q.singers = q.singers.filter((i) => i !== p.id); this.queue = this.queue.filter((q) => q.singers.length);
   }
-  sync() { this.touched = Date.now(); this.lobby.io.to(this.code).emit('room', this.view()); }
+  sync() { this.touched = Date.now(); this.lobby.ahead(this); this.lobby.io.to(this.code).emit('room', this.view()); }
   emit(...a) { this.lobby.io.to(this.code).emit(...a); }
   loadMsg() { return { run: this.run, song: { ...this.song, heard: undefined }, guide: this.guide, singers: this.singers }; }
   async start() {
     if (this.phase !== 'lobby') return; const { lib } = this.lobby, pick = this.queue[0]?.id;
     if (!pick || !lib.has(pick)) throw new Error('Välj en låt först'); if (!this.tvs.size) throw new Error('Öppna TV-vyn först');
     const gone = this.queue[0].singers.map((i) => this.players.find((p) => p.id === i)).find((p) => !p?.sock); if (gone !== undefined || !this.queue[0].singers.length) throw new Error(`${gone?.name || 'Sångaren'} är inte ansluten`);
-    this.singers = [...this.queue[0].singers];
+    if (!this.lobby.store.ready(pick)) { // ljudet ligger på en annan dator: hämta det och starta sedan av sig självt
+      if (this.fetching === pick) return; this.fetching = pick; this.error = null; const t = setInterval(() => this.sync(), 1000); this.sync();
+      this.lobby.store.need(pick, 20).then(() => { const go = this.fetching === pick && this.queue[0]?.id === pick && this.phase === 'lobby'; if (this.fetching === pick) this.fetching = null; if (go) return this.start(); }).catch((e) => { if (this.fetching === pick) this.fetching = null; this.error = e.message; }).finally(() => { clearInterval(t); this.sync(); }); return;
+    }
+    this.lobby.store.used.set(pick, Date.now()); this.fetching = null; this.singers = [...this.queue[0].singers];
     this.phase = 'load'; this.error = null; this.result = null; this.tvOk = null; this.ref = null; this.t0 = null; const run = ++this.run;
     try { this.song = lib.get(pick); const [b, v] = await Promise.all([lib.pcm(pick, 'ref_b.pcm'), this.guide ? lib.pcm(pick, 'ref_v.pcm') : null]); if (run !== this.run || this.phase !== 'load') return; this.ref = makeRef(b, v, this.guide); } catch (e) { return this.abort('Låten gick inte att läsa'); }
     this.emit('load', this.loadMsg()); this.sync(); this.late = false;

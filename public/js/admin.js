@@ -7,7 +7,7 @@ fetch(`${BASE}config.json`).then((r) => r.json()).then((c) => { if (c.login) ret
 
 function start() {
   const net = new Net(''), marked = new Set(); let songs = [], a = null, tab = ''; $('#admin').hidden = false;
-  const go = (t) => { tab = t; for (const b of $$('#a-tabs button')) { const on = b.dataset.tab === t; b.setAttribute('aria-selected', on); $(`#a-${b.dataset.tab}`).hidden = !on; } history.replaceState(null, '', `#${t}`); if (net.sock.connected) load().catch(err); };
+  const go = (t) => { tab = t; for (const b of $$('#a-tabs button')) { const on = b.dataset.tab === t; b.setAttribute('aria-selected', on); $(`#a-${b.dataset.tab}`).hidden = !on; } $('#a-store').hidden = t !== 'pcs'; history.replaceState(null, '', `#${t}`); if (net.sock.connected) load().catch(err); };
   $('#a-tabs').onclick = (e) => e.target.dataset.tab && go(e.target.dataset.tab);
   const getSongs = async () => { songs = (await net.call('admin-songs')).songs; for (const id of marked) if (!songs.some((s) => s.id === id)) marked.delete(id); drawSongs(); };
   async function load() {
@@ -20,14 +20,14 @@ function start() {
     }
     if (tab === 'rooms') $('#r-list').innerHTML = a.rooms.map((r) => `<li><span><b>${esc(r.code)}</b><small>${esc([r.song ? `Sjunger ${r.song}` : 'Väntar', r.tv ? 'TV ansluten' : 'ingen TV', `${r.queue} i kö`, r.players.map((p) => p.name + (p.on ? '' : ' (borta)')).join(', ') || 'inga spelare'].join(' · '))}</small></span><button class="btn sm danger" data-room="${esc(r.code)}">Stäng</button></li>`).join('') || '<li><small>Inga rum är öppna.</small></li>';
     if (tab === 'set') { $('#s-place').textContent = a.place ? `Låtarna ligger i ${a.place}` : ''; $('#s-how').hidden = $('#s-cmd').hidden = !a.how; $('#s-cmd').textContent = a.how === 'windows' ? 'irm https://raw.githubusercontent.com/nattgud/karaokay/main/install.ps1 | iex' : 'curl -fsSL https://raw.githubusercontent.com/nattgud/karaokay/main/install.sh | sh'; $('#s-guests').checked = a.guests; $('#s-takes-n').textContent = a.takes ? `${a.takes} låtar med mikrofonljud` : 'Inga'; $('#s-takes').disabled = !a.takes; $('#s-out').parentElement.hidden = !a.pass; }
-    if (tab === 'pcs') await pcs();
+    if (tab === 'pcs') { drawStore(a.store); await pcs(); }
   }
 
   // Låtar
   const shown = () => { const f = $('#l-filter').value.toLowerCase().trim(), k = $('#l-sort').value; return songs.filter((s) => !f || `${s.title} ${s.artist}`.toLowerCase().includes(f)).sort((x, y) => (k === 'at' || k === 'size' ? y[k] - x[k] : String(x[k]).localeCompare(String(y[k]), 'sv')) || x.title.localeCompare(y.title, 'sv')); };
   function drawSongs() {
     const l = shown(), can = l.filter((s) => s.id !== 'demo'); $('#l-all').checked = !!can.length && can.every((s) => marked.has(s.id)); $('#l-all').disabled = !can.length; $('#l-del').disabled = !marked.size; $('#l-del').textContent = marked.size ? `Ta bort ${marked.size} markerade` : 'Ta bort markerade';
-    $('#l-list').innerHTML = l.map((s) => `<li><input type="checkbox" data-id="${esc(s.id)}" aria-label="Markera ${esc(s.title)}" ${marked.has(s.id) ? 'checked' : ''} ${s.id === 'demo' ? 'disabled' : ''}><span><b>${esc(s.title)}</b><small>${esc([s.artist, fmt(s.duration), gb(s.size), s.text ? '' : 'utan sångtext', s.top ? `bäst: ${s.top.name} ${s.top.total}` : ''].filter(Boolean).join(' · '))}</small></span><a class="btn sm" href="edit.html?id=${encodeURIComponent(s.id)}">Redigera</a></li>`).join('') || '<li><small>Inga låtar.</small></li>';
+    $('#l-list').innerHTML = l.map((s) => `<li><input type="checkbox" data-id="${esc(s.id)}" aria-label="Markera ${esc(s.title)}" ${marked.has(s.id) ? 'checked' : ''} ${s.id === 'demo' ? 'disabled' : ''}><span><b>${esc(s.title)}</b><small>${esc([s.artist, fmt(s.duration), gb(s.size), s.text ? '' : 'utan sångtext', s.away ? `på ${s.away}${s.off ? ' (går inte att nå)' : ''}` : '', s.top ? `bäst: ${s.top.name} ${s.top.total}` : ''].filter(Boolean).join(' · '))}</small></span><a class="btn sm" href="edit.html?id=${encodeURIComponent(s.id)}">Redigera</a></li>`).join('') || '<li><small>Inga låtar.</small></li>';
   }
   $('#l-filter').oninput = drawSongs; $('#l-sort').onchange = drawSongs; $('#l-list').onchange = (e) => { const { id } = e.target.dataset; if (id) { e.target.checked ? marked.add(id) : marked.delete(id); drawSongs(); $(`#l-list [data-id="${CSS.escape(id)}"]`)?.focus(); } };
   $('#l-all').onchange = (e) => { for (const s of shown()) if (s.id !== 'demo') e.target.checked ? marked.add(s.id) : marked.delete(s.id); drawSongs(); };
@@ -48,6 +48,21 @@ function start() {
   $('#g-on').onchange = act(async (e) => { const on = e.target.checked; try { await net.call('group', { on }); } catch (x) { e.target.checked = !on; throw x; } await pcs(); });
   $('#c-add').onclick = act(async () => { const { code } = await net.call('pair'); $('#c-cmd').textContent = `irm ${location.origin}${BASE}dator/${code} | iex`; $('#c-how').hidden = false; $('#c-copy').textContent = 'Kopiera raden'; });
   $('#c-copy').onclick = async () => { try { await navigator.clipboard.writeText($('#c-cmd').textContent); $('#c-copy').textContent = 'Kopierad'; } catch { getSelection().selectAllChildren($('#c-cmd')); } };
+
+  // Var låtarna ligger
+  let edited = false; const picked = () => $('#b-pc').value;
+  function drawStore(st) {
+    if (!edited) {
+      const l = st.choices.map((c) => [c.id, `${c.name} (${gb(c.free)} ledigt)`]); if (st.pc && !st.choices.some((c) => c.id === st.pc)) l.push([st.pc, `${st.name} (avstängd)`]);
+      const h = [['', 'På servern'], ...l].map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join(''); if (document.activeElement !== $('#b-pc')) { if ($('#b-pc').dataset.h !== h) { $('#b-pc').innerHTML = h; $('#b-pc').dataset.h = h; } $('#b-pc').value = st.pc || ''; }
+      if (document.activeElement !== $('#b-place')) $('#b-place').value = st.want || st.place; if (document.activeElement !== $('#b-limit')) $('#b-limit').value = st.limit; $('#b-more').hidden = !st.pc;
+    }
+    const left = st.total - st.done, where = st.pc ? st.name : 'servern'; $('#b-bar').hidden = !left; $('#b-bar').value = st.total ? st.done / st.total : 0;
+    $('#b-info').textContent = [!st.pc && !st.size ? '' : left ? `Flyttar till ${where}: ${st.done} av ${st.total} låtar klara. Ni kan spela under tiden.` : st.total ? `${st.total === 1 ? 'Låten ligger' : `Alla ${st.total} låtar ligger`} på ${where}.` : `Nya låtar hamnar på ${where}.`, st.size ? `${gb(st.size)} på datorn, ${st.cached ? gb(st.cached) : 'inget'} av det finns också som kopia på servern.` : ''].filter(Boolean).join(' ');
+    const e = st.pc && !st.on ? `${st.name} är avstängd. ${st.off ? `${st.off} låtar går inte att spela förrän den är på.` : ''}` : st.error || (st.off ? `${st.off} låtar går inte att nå just nu.` : ''); $('#b-err').textContent = e; $('#b-err').hidden = !e;
+  }
+  $('#b-form').oninput = () => { edited = true; }; $('#b-pc').onchange = () => { const c = a.store.choices.find((x) => x.id === picked()); $('#b-more').hidden = !picked(); if (c) $('#b-place').value = c.id === a.store.pc && a.store.want ? a.store.want : c.place; };
+  $('#b-form').onsubmit = act(async (e) => { e.preventDefault(); const c = a.store.choices.find((x) => x.id === picked()), place = $('#b-place').value.trim(); await net.call('admin-store', { pc: picked() || null, place: c && place === c.place && !(c.id === a.store.pc && a.store.want) ? '' : place, limit: $('#b-limit').value }); edited = false; document.activeElement?.blur(); await load(); });
 
   // Inställningar
   $('#s-show').onchange = (e) => { $('#s-new').type = e.target.checked ? 'text' : 'password'; };

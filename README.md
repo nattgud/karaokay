@@ -83,13 +83,28 @@ Glömt lösenordet? Är du fortfarande inloggad på någon dator eller mobil kan
 
 ## Koppla en analysdator
 
-1. Logga in i spelet, starta ett rum och öppna **Analysdatorer**.
+1. Öppna **Adminpanel** och välj **Datorer**.
 2. Tryck på **Koppla en dator** och kopiera raden.
 3. Klistra in den i PowerShell på datorn som ska hjälpa till, och välj var programmet ska ligga.
 
 Det är allt. Datorn hämtar det den behöver (3 till 8 GB, ingen administratör krävs), startar själv med Windows och uppdaterar sig när servern uppdateras. Koppla gärna flera. Varje låt går till den dator som blir klar först, med hänsyn till hur snabb och hur upptagen den är. Stängs en dator av tar en annan över.
 
 Med ett Nvidia-kort tar en låt ett par minuter. Utan kort fungerar det, men tar längre tid. Koppla bort en dator med ✕ i samma lista.
+
+## Låtarna på en annan dator
+
+Har servern ont om utrymme kan ljudfilerna ligga på en analysdator. En låt tar ungefär 35 MB.
+
+1. Öppna **Adminpanel**, **Datorer** och gå till **Var låtarna ligger**.
+2. Välj dator och mapp, till exempel `D:\Karaoke`, och tryck **Spara**.
+
+Låtarna flyttas en i taget, och ni kan spela under tiden. Servern raderar inte en fil förrän datorn har bekräftat att den kom fram hel. Nya låtar flyttas av sig själva. Låtarna blir kvar på datorn tills du tar bort dem i spelet.
+
+- **Datorn måste vara på när ni sjunger.** Är den avstängd går låtarna inte att välja.
+- **Servern lånar en kopia av de låtar som spelas**, upp till gränsen du väljer (2 GB från början). Låten hämtas när den läggs i kön.
+- **Toner, texter och topplistor** ligger alltid på servern.
+- **Vill du flytta igen** väljer du en annan mapp, en annan dator eller **På servern**. Gör det innan du avinstallerar programmet på datorn.
+- **Det finns ingen extra säkerhetskopia.** Går disken sönder är ljudfilerna borta.
 
 ## Processorgruppen
 

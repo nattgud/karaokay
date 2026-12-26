@@ -16,6 +16,7 @@ import { MAX, Member, cap, hub } from './group.js';
 import { Jobs } from './jobs.js';
 import { Lobby } from './rooms.js';
 import { Scores } from './scores.js';
+import { Store } from './store.js';
 import { writeDemo } from './demo.js';
 import { fit, parse } from '../public/js/ultrastar.js';
 
@@ -25,6 +26,8 @@ if (process.env.NODE_ENV === 'production' && (!PASS || WKEY.length < 16)) { cons
 
 const songs = path.resolve(process.env.SONGS_DIR || path.join(DATA, 'songs')), uploads = path.join(DATA, 'uploads'); fs.mkdirSync(uploads, { recursive: true }); writeDemo(songs);
 const lib = new Library(songs), pcs = new Computers(path.join(DATA, 'computers.json'), path.join(ROOT, 'analyzer')), jobs = new Jobs(pcs.speeds);
+const store = new Store({ file: path.join(DATA, 'store.json'), lib, known: (id) => id.startsWith('egen-') || pcs.list().some((c) => c.id === id), using: () => lobby.using(), onChange: () => { clearTimeout(store.t); store.t = setTimeout(() => io.emit('library', lib.list()), 1000); } });
+lib.mark = (r) => (store.can(r.id) ? r : { ...r, off: true });
 const same = (a, b) => { const h = (x) => crypto.createHash('sha256').update(String(x)).digest(); return crypto.timingSafeEqual(h(a), h(b)); };
 const auth = new Auth(path.join(DATA, 'password.json'), PASS), full = (headers) => auth.full(headers), cookie = (q, r) => r.cookie('karaokay', auth.token, { httpOnly: true, sameSite: 'lax', secure: q.secure, maxAge: 180 * 864e5 });
 const lan = () => { const all = Object.entries(os.networkInterfaces()).flatMap(([n, a]) => (a || []).map((x) => ({ ...x, n }))).filter((a) => a.family === 'IPv4' && !a.internal && !a.address.startsWith('169.254.')); return (all.find((a) => !/virtual|vethernet|wsl|docker|vmware|vbox|tailscale|vpn/i.test(a.n)) || all[0])?.address || null; };
@@ -47,9 +50,10 @@ app.post('/password', express.json({ limit: '2kb' }), (q, r) => {
   setTimeout(() => { for (const s of io.sockets.sockets.values()) if (s.data.full) s.conn.close(); }, 700);
 });
 
-app.get('/songs/:id/:file', (q, r) => {
+app.get('/songs/:id/:file', async (q, r) => {
   if (!full(q.headers) && !lobby.keyOk(q.query.k)) return r.sendStatus(403);
   if (!ID.test(q.params.id) || !FILES.has(q.params.file)) return r.sendStatus(404);
+  if (q.params.file !== 'song.json' && lib.has(q.params.id)) try { await store.need(q.params.id); } catch (e) { return r.status(503).json({ error: e.message }); }
   r.sendFile(lib.path(q.params.id, q.params.file), { maxAge: q.query.v ? '30d' : 0, dotfiles: 'allow' }, (e) => { if (e && !r.headersSent) r.sendStatus(404); });
 });
 app.put('/songs/:id', express.json({ limit: '3mb' }), (q, r) => {
@@ -107,6 +111,11 @@ w.post('/job/:id/:what', express.json({ limit: '2mb' }), (q, r) => {
   if (what === 'progress') return r.json({ ok: jobs.progress(id, by, b.step, b.pct) });
   if (what === 'fail') jobs.fail(id, by, b.error); else if (what === 'done') jobs.finish(id, by, b.result, b.secs); else return r.sendStatus(404); r.json({ ok: true });
 });
+// Låtbiblioteket på en analysdator
+w.post('/files/next', express.json({ limit: '8kb' }), async (q, r) => { if (q.pc) q.body.name = q.pc.name; const x = await store.next(who(q), q.body || {}, 10000, (f) => r.on('close', () => { if (!r.writableEnded) f(); })); if (!r.destroyed) r.json(x); });
+w.post('/files/:op/:what', express.json({ limit: '1mb' }), (q, r) => { if (q.params.what === 'alive') return r.json({ ok: !!store.op(q.params.op, who(q)) }); if (q.params.what !== 'done') return r.sendStatus(404); store.finish(q.params.op, who(q), q.body || {}); r.json({ ok: true }); });
+w.get('/files/:op/:file', (q, r) => { const o = store.op(q.params.op, who(q), q.params.file); if (o?.op !== 'put') return r.sendStatus(409); r.sendFile(lib.path(o.song, q.params.file), { dotfiles: 'allow' }, (e) => { if (e && !r.headersSent) r.sendStatus(404); }); });
+w.put('/files/:op/:file', async (q, r) => { const o = store.op(q.params.op, who(q), q.params.file); if (o?.op !== 'get') return r.sendStatus(409); try { await store.receive(o, q.params.file, q); r.json({ ok: true }); } catch (e) { r.status(500).json({ error: e.message }); } });
 w.post('/leave', (q, r) => { if (!q.pc) return r.sendStatus(400); try { pcs.remove(q.pc.id); } catch {} jobs.drop(q.pc.id); r.json({ ok: true }); }); // avinstallerad dator
 w.get('/bundle', (q, r) => r.json(pcs.bundle()));
 w.get('/upload/:id', (q, r) => (/^up-[0-9a-f]{12}$/.test(q.params.id) ? r.sendFile(path.join(uploads, q.params.id), { dotfiles: 'allow' }, (e) => { if (e && !r.headersSent) r.sendStatus(404); }) : r.sendStatus(404)));
@@ -122,7 +131,7 @@ const server = http.createServer(app), io = new Server({ serveClient: false, pin
   allowRequest: (q, cb) => { const o = q.headers.origin; let ok = !o; try { ok ||= new URL(o).host === q.headers.host; } catch {} cb(null, ok); } });
 io.attach(server);
 io.use((s, next) => { s.data.full = full(s.handshake.headers); s.data.key = s.handshake.auth?.k; next(s.data.full || lobby.keyOk(s.data.key) ? undefined : new Error('login')); });
-const lobby = new Lobby(io, lib, jobs, new Scores(path.join(DATA, 'scores.json')), DATA, pcs, group, auth);
+const lobby = new Lobby(io, lib, jobs, new Scores(path.join(DATA, 'scores.json')), DATA, pcs, group, auth, store);
 for (const f of fs.readdirSync(uploads)) { const m = /^(up-[0-9a-f]{12})\.json$/.exec(f); if (m && fs.existsSync(path.join(uploads, m[1])) && !lib.has(m[1])) try { queue(m[1], JSON.parse(fs.readFileSync(path.join(uploads, f), 'utf8'))); } catch {} else if (f.endsWith('.part')) fs.rmSync(path.join(uploads, f), { force: true }); }
 server.listen(PORT, () => console.log(`Karaokay: http://localhost:${PORT}   TV: http://localhost:${PORT}/?tv`));
 
