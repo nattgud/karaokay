@@ -131,6 +131,7 @@ Alla behöver inte en egen mobil. En räcker till hela sällskapet.
 
 - Sök på YouTube från mobilen eller ladda upp en fil. Välj en version med sång.
 - Sångtext från [LRCLIB](https://lrclib.net) (gratis, ingen nyckel). Artist och titel skickas dit. Texten tidsätts ord för ord med det Whisper hör i låten, och finns ingen text som stämmer används Whispers egen.
+- Låtarna ligger under teman, genre och artist, med det mest populära först.
 - Solo eller duett. I en duett turas sångarna om och sjunger refrängen ihop. Vem som sjunger vilken rad går att ändra i redigeraren.
 - Låtkö som alla kan fylla på, tre svårighetsgrader, topplista per låt och kvällens ställning.
 - Spotify-spellista: klistra in länken till en offentlig spellista. Tryck på en låt när någon vill sjunga den, så hittar spelet samma version på YouTube, live eller studio. Spotify visar högst 100 låtar per lista.
@@ -171,11 +172,16 @@ I en duett bestämmer den lättaste nivån melodin. Hur strängt den bedöms är
 
 Ackorden kommer från [ChordMini](https://github.com/ptnghia-j/ChordMini) (MIT, 17 MB, hämtas en gång) och tonarten jämförs med MusicBrainz och AcousticBrainz (gratis, ingen nyckel). Artist och titel skickas dit. Är tjänsterna nere avgör ljudet. Låtar från äldre versioner behöver analyseras om: tryck på ⋯ och välj Analysera om.
 
+## Teman, genrer och popularitet
+
+Servern hämtar genre, årtal och popularitet från Deezer och iTunes (gratis, ingen nyckel). Artist och titel skickas dit. Ett tema är låtar som minst två olika spellistor med det namnet är överens om. Ombytta och felstavade namn rättas, men inte det du själv har ändrat i redigeraren. Uppgifterna förnyas var trettionde dag.
+
 ## Så är det byggt
 
 | Fil | Innehåll |
 | --- | --- |
-| `server/dsp` | Ljudkedjan: kalibrering, borträkning av TV-ljudet, tonhöjd |
+| `server/dsp` | Ljudkedjan: kalibrering, borträkning av TV-ljudet, tonhöjd. Gränserna i `voice.js` och `singer.js` är framtagna med originalsången i riktiga låtar som provsångare |
+| `server/catalog.js` | Genre, teman och popularitet |
 | `server/score.js` | Poängreglerna |
 | `server/match.js` | En låt: jämför sångarna och stoppar överhörning |
 | `server/rooms.js` | Rum och spelets förlopp |

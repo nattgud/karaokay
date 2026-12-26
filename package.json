@@ -7,7 +7,7 @@
   "scripts": {
     "start": "node tools/local.mjs",
     "server": "node server/server.js",
-    "test": "node tools/test-score.mjs && node tools/test-ultrastar.mjs && node tools/test-jobs.mjs && node tools/test-group.mjs && node tools/test-folder.mjs && node tools/test-playlist.mjs && node tools/test-admin.mjs && node tools/test-store.mjs && node tools/test-mics.mjs && node tools/test-dsp.mjs && node tools/test-net.mjs",
+    "test": "node tools/test-score.mjs && node tools/test-ultrastar.mjs && node tools/test-jobs.mjs && node tools/test-catalog.mjs && node tools/test-group.mjs && node tools/test-folder.mjs && node tools/test-playlist.mjs && node tools/test-admin.mjs && node tools/test-store.mjs && node tools/test-mics.mjs && node tools/test-dsp.mjs && node tools/test-net.mjs",
     "build": "node tools/build.mjs",
     "worker": "node tools/worker.mjs"
   },

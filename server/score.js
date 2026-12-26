@@ -84,7 +84,7 @@ export class Scorer {
     const c = median(sm), off = Math.abs(c - Math.round(c)), drift = avg(sm.map((x) => Math.abs(x - c)));
     const q = clamp(1 - (off - 0.12) / (0.33 * this.lv.pure)) * clamp(1 - (drift - 0.1) / (0.45 * this.lv.pure));
     const mel = n.f.filter((x) => x.cr > 0.4).length / n.f.length, fits = n.f.filter((x) => x.cr > 0.4 || x.h).length / n.f.length;
-    const pc = ((Math.round(c) % 12) + 12) % 12, sure = median(n.f.map((x) => x.trust)) > 30; // egna toner måste säkert vara en röst och inte TV-ljud
+    const pc = ((Math.round(c) % 12) + 12) % 12, sure = median(n.f.map((x) => x.trust)) > 2; // egna toner måste säkert vara en röst och inte TV-ljud
     // Samma egna ton om och om igen tappar i värde, om inte melodin också upprepar sig
     const first = n.f.find((x) => x.slot)?.slot, k = first ? this.slots.indexOf(first) : -1, same = k < 0 ? 0 : this.slots.slice(Math.max(0, k - 4), k).filter((x) => x.n.m === first.n.m).length;
     const again = 0.5 ** Math.max(0, this.recent.filter((x) => x === pc).length - same);

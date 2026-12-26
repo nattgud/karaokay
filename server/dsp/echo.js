@@ -65,11 +65,6 @@ export class EchoCanceller {
     }
     return Math.sqrt(echo / BLOCK);
   }
-  // Hur mycket starkare är tonen hz än det TV-ljud som kan finnas kvar på samma frekvenser?
-  // Frekvenser som filtret knappt hört än litar vi inte på.
-  trust(hz) {
-    let e = 0, u = 1e-7;
-    for (let k = 1; k <= 4; k++) { const c = Math.round((hz * k * N) / 16000); for (let i = Math.max(1, c - 1); i <= c + 1 && i < BINS; i++) { e += this.psi[i]; u += this.gain * this.gain * this.held[i] * Math.max(0.03, Math.exp(-this.heard[i] / 60)); } }
-    return e / u;
-  }
+  // TV-ljud på frekvenser som filtret knappt har hört än, och därför inte kan räkna bort. Läggs till det som rösten måste överrösta.
+  unheard(k) { return 0.5 * this.gain * this.gain * this.held[k] * Math.exp(-this.heard[k] / 60); }
 }

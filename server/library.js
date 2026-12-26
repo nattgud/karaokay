@@ -10,12 +10,14 @@ export class Library {
   constructor(dir) { this.dir = dir; this.rows = new Map(); fs.mkdirSync(dir, { recursive: true }); }
   path(id, file) { if (!ID.test(id) || !FILES.has(file)) throw new Error('Ogiltigt filnamn'); return path.join(this.dir, id, file); }
   has(id) { return ID.test(id) && fs.existsSync(this.path(id, 'song.json')); }
-  get(id) { return this.has(id) ? JSON.parse(fs.readFileSync(this.path(id, 'song.json'), 'utf8')) : null; }
+  raw(id) { return this.has(id) ? JSON.parse(fs.readFileSync(this.path(id, 'song.json'), 'utf8')) : null; }
+  get(id) { const s = this.raw(id); return s && { ...s, ...this.names?.(id, s) }; } // names: rätt stavning från katalogen
+  edited(id) { return fs.existsSync(path.join(this.dir, id, 'original.json')); }
   ids() { return fs.readdirSync(this.dir).filter((d) => this.has(d)); }
   list() {
     return this.ids().map((d) => { // läser bara om filer som har ändrats
       const { mtimeMs, size } = fs.statSync(this.path(d, 'song.json')), old = this.rows.get(d), v = `${mtimeMs}:${size}`; if (old?.v === v) return { ...old.row };
-      const { id, title, artist, duration, key, bpm, image, lyrics } = this.get(d), row = { id, title, artist, duration, key: key.name, bpm, image, text: !!lyrics?.length }; this.rows.set(d, { v, row }); return { ...row }; }).map((r) => (this.mark ? this.mark(r) : r))
+      const { id, title, artist, duration, key, bpm, image, lyrics, lang } = this.raw(d), row = { id, lang, title, artist, duration, key: key.name, bpm, image, text: !!lyrics?.length }; this.rows.set(d, { v, row }); return { ...row }; }).map((r) => ({ ...r, ...this.names?.(r.id, r) })).map((r) => (this.mark ? this.mark(r) : r))
       .sort((a, b) => (a.id === 'demo') - (b.id === 'demo') || a.title.localeCompare(b.title, 'sv'));
   }
   remove(id) { if (!this.has(id) || id === 'demo') throw new Error('Låten går inte att ta bort'); fs.rmSync(path.join(this.dir, id), { recursive: true, force: true }); }

@@ -1,11 +1,13 @@
 // En sångares ljudkedja: mikrofonljud in, tonhöjd per 16 ms i låttid ut.
 import { EchoCanceller, BLOCK } from './echo.js';
-import { pitch, WINDOW, QUICK } from './pitch.js';
+import { VoicePitch } from './voice.js';
 import { findChirps } from './calibrate.js';
 
 export const RATE = 16000, HOP = BLOCK / RATE;
 const FROM = -4.6, CAL_END = -0.6; // ljudet i det här spannet används till kalibreringen
-const TRUST = Number(process.env.TRUST) || 14; // så många gånger starkare än kvarvarande TV-ljud måste tonen vara för att börja räknas
+const WINDOW = 1024, QUICK = 640;  // poängen mäts noggrant på 64 ms, bilden snabbt på 40 ms
+// Rösten mot resterna av TV-ljudet: så mycket för att börja räknas, och för att fortsätta. Djupa toner kräver mer, för där ligger basen.
+const START = 1.2, KEEP = 0.4;
 const LEAD = 128;                  // TV-ljudet får ligga 8 ms före, så att filtret hinner
 
 export class Singer {
@@ -15,8 +17,8 @@ export class Singer {
     this.aec = new EchoCanceller(); this.pre = []; this.preLen = 0; this.preAt = null; this.cal = null;
     this.next = null;    // mobilens nästa väntade sampel
     this.q = new Float32Array(0); this.at = 0; // oanvänt ljud och dess låttid i sampel
-    this.win = new Float64Array(WINDOW); this.mic = new Float64Array(BLOCK); this.r = new Float64Array(BLOCK); this.e = new Float64Array(BLOCK);
-    this.slow = {}; this.fast = {}; this.floor = 0.003; this.last = -Infinity; this.level = 0;
+    this.win = new Float64Array(WINDOW); this.tvw = new Float64Array(WINDOW); this.new = new Float64Array(BLOCK / 2 + 1); this.mic = new Float64Array(BLOCK); this.r = new Float64Array(BLOCK); this.e = new Float64Array(BLOCK);
+    this.slow = { v: new VoicePitch(WINDOW) }; this.fast = { v: new VoicePitch(QUICK) }; this.floor = 0.003; this.last = -Infinity; this.level = 0;
   }
   // first: löpnummer för första samplet, t: servertid (ms) då det spelades in
   push(first, t, pcm) {
@@ -62,24 +64,17 @@ export class Singer {
   }
   block(x, at) {
     this.mic.set(x); this.ref(at + LEAD, this.r);
-    const echo = this.aec.process(this.mic, this.r, this.e);
-    let e = 0, rr = 0; for (let i = 0; i < BLOCK; i++) { e += this.e[i] ** 2; rr += this.r[i] ** 2; }
-    const rms = Math.sqrt(e / BLOCK), tv = Math.max(echo, this.cal.gain * Math.sqrt(rr / BLOCK));
-    this.tv = Math.max(tv, (this.tv || 0) * 0.94); this.level = Math.max(rms, this.level * 0.7);
-    this.win.copyWithin(0, BLOCK); this.win.set(this.e, WINDOW - BLOCK);
-    const t = (at + BLOCK - WINDOW / 2) / RATE; // fönstrets mitt
-    if (t < 0) return;
-    // Spärren: rösten måste vara klart starkare än rummet och än det TV-ljud som kan finnas kvar
-    const loud = this.level > this.floor * 3 && this.level > this.tv * 0.5;
-    const p = loud ? this.tone(this.win, this.slow) : null;
-    if (!loud) this.slow.sure = false;
-    const q = loud ? this.tone(this.win.subarray(WINDOW - QUICK), this.fast) : null; if (!loud) this.fast.sure = false;
-    this.onFrame({ t, midi: p, rms: this.level, trust: this.slow.trust, blocked: !loud && this.level > this.floor * 3, quick: { t: (at + BLOCK - QUICK / 2) / RATE, midi: q } });
+    this.aec.process(this.mic, this.r, this.e);
+    for (let i = 0; i <= BLOCK / 2; i++) this.new[i] = this.aec.unheard(i);
+    let e = 0; for (let i = 0; i < BLOCK; i++) e += this.e[i] ** 2; this.level = Math.max(Math.sqrt(e / BLOCK), this.level * 0.7);
+    this.win.copyWithin(0, BLOCK); this.win.set(this.e, WINDOW - BLOCK); this.tvw.copyWithin(0, BLOCK); for (let i = 0; i < BLOCK; i++) this.tvw[WINDOW - BLOCK + i] = this.mic[i] - this.e[i];
+    const t = (at + BLOCK - WINDOW / 2) / RATE, p = this.tone(this.slow, WINDOW), q = this.tone(this.fast, QUICK); // t: fönstrets mitt
+    if (t >= 0) this.onFrame({ t, midi: p, rms: this.slow.amp, trust: this.slow.snr, blocked: false, quick: { t: (at + BLOCK - QUICK / 2) / RATE, midi: q } });
   }
   // Tonhöjden, om det säkert är en röst. s minns om tonen redan räknas: då räcker en lägre gräns.
-  tone(x, s) {
-    const p = pitch(x); if (!p) { s.sure = false; return null; }
-    s.trust = this.aec.trust(440 * 2 ** ((p.midi - 69) / 12)); s.sure = s.trust > (s.sure ? TRUST / 4 : TRUST);
-    return s.sure && p.clear > 0.72 ? p.midi : null;
+  tone(s, n) {
+    const p = s.v.run(this.win.subarray(WINDOW - n), this.tvw.subarray(WINDOW - n), this.new); s.amp = p?.amp ?? 0; s.snr = p?.snr ?? 0; if (!p) { s.sure = false; return null; }
+    const clear = p.clear > (s.sure ? 0.24 : 0.3); s.sure = clear && this.level > this.floor * 3 && p.snr > (s.sure ? KEEP : START) * Math.max(1, 2 ** ((48 - p.midi) / 3));
+    return s.sure ? p.midi : null;
   }
 }

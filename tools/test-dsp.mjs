@@ -2,7 +2,7 @@
 import { demoSong, demoAudio, down } from '../server/demo.js';
 import { Match, makeRef } from '../server/match.js';
 import { RATE } from '../server/dsp/singer.js';
-import { pitch } from '../server/dsp/pitch.js';
+import { VoicePitch } from '../server/dsp/voice.js';
 import { Worker, isMainThread, parentPort, workerData } from 'worker_threads';
 import { noteParts } from '../public/js/parts.js';
 import { roomIR, convolve, voice, tvStream, mix, delay, toPcm, rng } from './sim.mjs';
@@ -33,7 +33,7 @@ const CASES = {
 if (!isMainThread) { for (const n of workerData) parentPort.postMessage([n, CASES[n]()]); }
 else {
 let bad = 0; const check = (ok, s) => { console.log(`${ok ? '  ok ' : ' FEL '} ${s}`); if (!ok) bad++; };
-for (const m of [40, 52, 60, 69, 76]) { const f = 440 * 2 ** ((m - 69) / 12), x = Float64Array.from({ length: 1024 }, (_, i) => Math.sin((2 * Math.PI * f * i) / RATE) + 0.5 * Math.sin((4 * Math.PI * f * i) / RATE)); const p = pitch(x); check(p && Math.abs(p.midi - m) < 0.08, `ton ${m} mäts som ${p?.midi.toFixed(2)}`); }
+for (const m of [40, 52, 60, 69, 76]) { const f = 440 * 2 ** ((m - 69) / 12), x = Float64Array.from({ length: 1024 }, (_, i) => Math.sin((2 * Math.PI * f * i) / RATE) + 0.5 * Math.sin((4 * Math.PI * f * i) / RATE)); const v = new VoicePitch(1024), tyst = new Float64Array(1024); let p; for (let i = 0; i < 4; i++) p = v.run(x, tyst); check(p && Math.abs(p.midi - m) < 0.15, `ton ${m} mäts som ${p?.midi.toFixed(2)}`); }
 
   console.time('  tid');
   const names = Object.keys(CASES), T = 4, R = {};

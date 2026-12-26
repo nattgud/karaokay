@@ -19,7 +19,7 @@ export function makeRef(back, voc, guide) {
 export class Match {
   constructor(song, ref, t0) { this.song = song; this.ref = ref; this.t0 = t0; this.p = new Map(); }
   add(id, level, part) {
-    const p = { frames: [], done: 0, shown: 0, gone: [], lv: LEVELS[level] || LEVELS.normal, run: [], sure: false, scorer: new Scorer(this.song, level, part), fx: [], cal: null, online: true, blocked: 0, voiced: 0 };
+    const p = { frames: [], done: 0, shown: 0, gone: [], lv: LEVELS[level] || LEVELS.normal, run: [], sure: false, scorer: new Scorer(this.song, level, part), fx: [], cal: null, online: true, blocked: 0, due: 0, heard: 0, near: [] };
     const known = [...this.p.values()].filter((x) => x.cal?.ok).map((x) => x.cal.delay);
     p.singer = new Singer({ ref: this.ref, t0: this.t0, fallback: known[0] ?? null, onFrame: (f) => { f.m0 = f.midi; p.frames.push(f); }, onCalibrated: (c) => { p.cal = c; } });
     this.p.set(id, p);
@@ -30,11 +30,11 @@ export class Match {
     const heads = [...this.p.values()].filter((p) => p.online).map((p) => p.frames.at(-1)?.t ?? -1);
     const until = flush ? Infinity : Math.max(now - 1.5, Math.min(...heads, Infinity));
     for (const [id, p] of this.p) {
-      while (p.done < p.frames.length && p.frames[p.done].t <= until && (flush || p.done + 3 < p.frames.length || now - p.frames[p.done].t > 1.5)) {
+      while (p.done < p.frames.length && p.frames[p.done].t <= until && (flush || p.done + (this.p.size > 1 ? 17 : 3) < p.frames.length || now - p.frames[p.done].t > 1.5)) {
         const f = p.frames[p.done++];
         if (f.midi !== null && !this.steady(p.frames, p.done - 1)) f.midi = null; // knäpp och brus
-        if (f.midi !== null) { p.voiced++; if (this.leaks(id, f)) { f.midi = null; f.blocked = true; if (p.done <= p.shown) p.gone.push(+f.quick.t.toFixed(3)); } }
-        if (f.blocked) p.blocked++;
+        if (f.midi !== null) { if (this.leaks(id, f)) { f.midi = null; f.blocked = true; if (p.done <= p.shown) p.gone.push(+f.quick.t.toFixed(3)); } }
+        if (f.blocked) p.blocked++; if (p.scorer.melodyAt(f.t)) { const on = +(f.midi !== null); p.due++; p.heard += on; p.near.push(on); if (p.near.length > 500) p.near.shift(); } // hur mycket av sången mobilen hör, totalt och de senaste åtta sekunderna
         const r = p.scorer.frame(f); if (r.fx) p.fx.push(r.fx);
       }
     }
@@ -42,15 +42,20 @@ export class Match {
   }
   // En röst håller tonen i minst fyra steg (64 ms). Brus hoppar runt.
   steady(F, i) { let n = 1; for (const d of [-1, 1]) for (let k = 1, m = F[i].m0; k < 4; k++) { const x = F[i + d * k]?.m0; if (x == null || Math.abs(x - m) > 1.2) break; m = x; n++; } return n >= 4; }
-  // Samma ton mycket starkare i en annan mobil: det är grannen som hörs
+  // Grannen hörs: samma ton mycket starkare i en annan mobil, eller exakt samma tonkurva och starkare. Två personer på samma ton skiljer sig alltid lite.
   leaks(id, f) {
-    for (const [o, q] of this.p) {
+    const p = this.p.get(id); for (const [o, q] of this.p) {
       if (o === id || !q.frames.length) continue;
       const i = Math.round((f.t - q.frames[0].t) / 0.016), g = q.frames[i];
-      if (!g || g.rms < f.rms * 3) continue;
+      if (!g || g.rms < f.rms * 1.25) continue;
+      if (g.rms < f.rms * 3) { if (this.twin(p.frames, q.frames, i)) return true; continue; }
       if ([g, q.frames[i - 2], q.frames[i + 2]].some((x) => x && x.midi !== null && fold(x.midi - f.midi) < 0.6)) return true;
     }
     return false;
+  }
+  twin(A, B, i) { // i: rutan i B som hör till den senast räknade i A. Jämför senaste sekunden där båda har ton, och en kvarts sekund framåt.
+    const o = Math.round((B[0].t - A[0].t) / 0.016), d = []; for (let k = i + 16; k > i - 120 && d.length < 60; k--) { const x = A[k + o]?.m0, y = B[k]?.m0; if (x != null && y != null) d.push(fold(x - y)); }
+    return d.length >= 8 && d.sort((x, y) => x - y)[d.length >> 1] < 0.11;
   }
   // Nya toner, direkt när ljudet kommit. Bara för bilden: poängen räknas i step(), när sångarna kunnat jämföras.
   fresh(id) {
@@ -68,6 +73,6 @@ export class Match {
     return r;
   }
   live(now) { // poäng och utmärkelser sedan sist. gone: toner som visade sig vara grannen
-    const r = {}; for (const [id, p] of this.p) { r[id] = { gone: p.gone, fx: p.fx, s: p.scorer.score(now), cal: p.cal ? p.cal.ok : null }; p.gone = []; p.fx = []; } return r;
+    const r = {}; for (const [id, p] of this.p) { r[id] = { gone: p.gone, fx: p.fx, s: p.scorer.score(now), cal: p.cal ? p.cal.ok : null, low: p.near.length >= 500 && p.near.reduce((a, b) => a + b, 0) < 125 }; p.gone = []; p.fx = []; } return r;
   }
 }

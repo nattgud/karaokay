@@ -11,6 +11,7 @@ import express from 'express';
 import { Server } from 'socket.io';
 import { FILES, ID, Library } from './library.js';
 import { Auth } from './auth.js';
+import { Catalog } from './catalog.js';
 import { Computers } from './computers.js';
 import { MAX, Member, cap, hub } from './group.js';
 import { Jobs } from './jobs.js';
@@ -28,7 +29,8 @@ const songs = path.resolve(process.env.SONGS_DIR || path.join(DATA, 'songs')), u
 if (process.env.DEMO) writeDemo(songs); else fs.rmSync(path.join(songs, 'demo'), { recursive: true, force: true }); // testlåten finns bara i testerna
 const lib = new Library(songs), pcs = new Computers(path.join(DATA, 'computers.json'), path.join(ROOT, 'analyzer')), jobs = new Jobs(pcs.speeds, path.join(DATA, 'queue.json'));
 const store = new Store({ file: path.join(DATA, 'store.json'), lib, known: (id) => id.startsWith('egen-') || pcs.list().some((c) => c.id === id), using: () => lobby.using(), onChange: () => { clearTimeout(store.t); store.t = setTimeout(() => io.emit('library', lib.list()), 1000); } });
-lib.mark = (r) => (store.can(r.id) ? r : { ...r, off: true });
+const catalog = new Catalog(path.join(DATA, 'catalog.json'), lib, { onChange: () => io.emit('library', lib.list()) }); lib.names = (id, s) => catalog.names(id, s); if (!process.env.DEMO) catalog.start(); // genre, teman och popularitet
+lib.mark = (r) => { const x = catalog.row(r); return store.can(r.id) ? x : { ...x, off: true }; };
 const same = (a, b) => { const h = (x) => crypto.createHash('sha256').update(String(x)).digest(); return crypto.timingSafeEqual(h(a), h(b)); };
 const auth = new Auth(path.join(DATA, 'password.json'), PASS), full = (headers) => auth.full(headers), cookie = (q, r) => r.cookie('karaokay', auth.token, { httpOnly: true, sameSite: 'lax', secure: q.secure, maxAge: 180 * 864e5 });
 const lan = () => { const all = Object.entries(os.networkInterfaces()).flatMap(([n, a]) => (a || []).map((x) => ({ ...x, n }))).filter((a) => a.family === 'IPv4' && !a.internal && !a.address.startsWith('169.254.')); return (all.find((a) => !/virtual|vethernet|wsl|docker|vmware|vbox|tailscale|vpn/i.test(a.n)) || all[0])?.address || null; };
@@ -54,7 +56,8 @@ app.post('/password', express.json({ limit: '2kb' }), (q, r) => {
 app.get('/songs/:id/:file', async (q, r) => {
   if (!full(q.headers) && !lobby.keyOk(q.query.k)) return r.sendStatus(403);
   if (!ID.test(q.params.id) || !FILES.has(q.params.file)) return r.sendStatus(404);
-  if (q.params.file !== 'song.json' && lib.has(q.params.id)) try { await store.need(q.params.id); } catch (e) { return r.status(503).json({ error: e.message }); }
+  if (q.params.file === 'song.json') { const s = lib.get(q.params.id); r.set('Cache-Control', 'no-cache'); return s ? r.json(s) : r.sendStatus(404); }
+  if (lib.has(q.params.id)) try { await store.need(q.params.id); } catch (e) { return r.status(503).json({ error: e.message }); }
   r.sendFile(lib.path(q.params.id, q.params.file), { maxAge: q.query.v ? '30d' : 0, dotfiles: 'allow' }, (e) => { if (e && !r.headersSent) r.sendStatus(404); });
 });
 app.put('/songs/:id', express.json({ limit: '3mb' }), (q, r) => {
