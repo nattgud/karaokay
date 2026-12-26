@@ -168,6 +168,8 @@ analyzer/.venv/Scripts/python -m pip install -r analyzer/requirements.txt
 | Så mycket av tonen måste höras | 45 % | 50 % | 55 % |
 | Luckor i ljudet som fylls i | 0,25 s | 0,2 s | 0,1 s |
 
+**Growl, skrik, rap och tal** har ingen ton att pricka. Spelet känner av sådana rader och visar dem som kantiga block märkta "I takt". Där ger det poäng att rösten slår till samtidigt som originalsångarens (sju tiondelar) och att den hålls (tre tiondelar). Vilken ton du har spelar ingen roll.
+
 I en duett bestämmer den lättaste nivån melodin. Hur strängt den bedöms är var och ens egen nivå.
 
 Ackorden kommer från [ChordMini](https://github.com/ptnghia-j/ChordMini) (MIT, 17 MB, hämtas en gång) och tonarten jämförs med MusicBrainz och AcousticBrainz (gratis, ingen nyckel). Artist och titel skickas dit. Är tjänsterna nere avgör ljudet. Låtar från äldre versioner behöver analyseras om: tryck på ⋯ och välj Analysera om.

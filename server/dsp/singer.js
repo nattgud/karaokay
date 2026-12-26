@@ -7,7 +7,7 @@ export const RATE = 16000, HOP = BLOCK / RATE;
 const FROM = -4.6, CAL_END = -0.6; // ljudet i det här spannet används till kalibreringen
 const WINDOW = 1024, QUICK = 640;  // poängen mäts noggrant på 64 ms, bilden snabbt på 40 ms
 // Rösten mot resterna av TV-ljudet: så mycket för att börja räknas, och för att fortsätta. Djupa toner kräver mer, för där ligger basen.
-const START = 1.2, KEEP = 0.4;
+const START = 1.2, KEEP = 0.4, SAID = 0.9;
 const LEAD = 128;                  // TV-ljudet får ligga 8 ms före, så att filtret hinner
 
 export class Singer {
@@ -69,11 +69,13 @@ export class Singer {
     let e = 0; for (let i = 0; i < BLOCK; i++) e += this.e[i] ** 2; this.level = Math.max(Math.sqrt(e / BLOCK), this.level * 0.7);
     this.win.copyWithin(0, BLOCK); this.win.set(this.e, WINDOW - BLOCK); this.tvw.copyWithin(0, BLOCK); for (let i = 0; i < BLOCK; i++) this.tvw[WINDOW - BLOCK + i] = this.mic[i] - this.e[i];
     const t = (at + BLOCK - WINDOW / 2) / RATE, p = this.tone(this.slow, WINDOW), q = this.tone(this.fast, QUICK); // t: fönstrets mitt
-    if (t >= 0) this.onFrame({ t, midi: p, rms: this.slow.amp, trust: this.slow.snr, blocked: false, quick: { t: (at + BLOCK - QUICK / 2) / RATE, midi: q } });
+    if (t >= 0) this.onFrame({ t, midi: p, voice: this.voice(this.slow.v),  rms: this.slow.amp, trust: this.slow.snr, blocked: false, quick: { t: (at + BLOCK - QUICK / 2) / RATE, midi: q } });
   }
+  // Hörs en röst alls, även utan ton? Så räknas growl, rap och tal.
+  voice(v) { this.on = this.level > this.floor * 3 && v.snr > (this.on ? SAID / 2 : SAID); return this.on; }
   // Tonhöjden, om det säkert är en röst. s minns om tonen redan räknas: då räcker en lägre gräns.
   tone(s, n) {
-    const p = s.v.run(this.win.subarray(WINDOW - n), this.tvw.subarray(WINDOW - n), this.new); s.amp = p?.amp ?? 0; s.snr = p?.snr ?? 0; if (!p) { s.sure = false; return null; }
+    const p = s.v.run(this.win.subarray(WINDOW - n), this.tvw.subarray(WINDOW - n), this.new); s.amp = s.v.amp; s.snr = s.v.snr; if (!p) { s.sure = false; return null; }
     const clear = p.clear > (s.sure ? 0.24 : 0.3); s.sure = clear && this.level > this.floor * 3 && p.snr > (s.sure ? KEEP : START) * Math.max(1, 2 ** ((48 - p.midi) / 3));
     return s.sure ? p.midi : null;
   }

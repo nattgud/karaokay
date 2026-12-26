@@ -34,7 +34,8 @@ export class Match {
         const f = p.frames[p.done++];
         if (f.midi !== null && !this.steady(p.frames, p.done - 1)) f.midi = null; // knäpp och brus
         if (f.midi !== null) { if (this.leaks(id, f)) { f.midi = null; f.blocked = true; if (p.done <= p.shown) p.gone.push(+f.quick.t.toFixed(3)); } }
-        if (f.blocked) p.blocked++; if (p.scorer.melodyAt(f.t)) { const on = +(f.midi !== null); p.due++; p.heard += on; p.near.push(on); if (p.near.length > 500) p.near.shift(); } // hur mycket av sången mobilen hör, totalt och de senaste åtta sekunderna
+        const n = p.scorer.melodyAt(f.t); if (f.voice && (f.blocked || (n?.g && this.louder(id, f)))) { f.voice = false; if (p.done <= p.shown) p.gone.push(+f.quick.t.toFixed(3)); }
+        f.amp = f.rms; if (f.blocked) p.blocked++; if (n) { const on = +(n.g ? f.voice : f.midi !== null); p.due++; p.heard += on; p.near.push(on); if (p.near.length > 500) p.near.shift(); } // hur mycket av sången mobilen hör, totalt och de senaste åtta sekunderna
         const r = p.scorer.frame(f); if (r.fx) p.fx.push(r.fx);
       }
     }
@@ -53,6 +54,8 @@ export class Match {
     }
     return false;
   }
+  // Growl har ingen ton att jämföra: där gäller den mobil som hör rösten klart starkast
+  louder(id, f) { for (const [o, q] of this.p) { if (o === id || !q.frames.length) continue; const g = q.frames[Math.round((f.t - q.frames[0].t) / 0.016)]; if (g?.voice && g.rms > f.rms * 2) return true; } return false; }
   twin(A, B, i) { // i: rutan i B som hör till den senast räknade i A. Jämför senaste sekunden där båda har ton, och en kvarts sekund framåt.
     const o = Math.round((B[0].t - A[0].t) / 0.016), d = []; for (let k = i + 16; k > i - 120 && d.length < 60; k--) { const x = A[k + o]?.m0, y = B[k]?.m0; if (x != null && y != null) d.push(fold(x - y)); }
     return d.length >= 8 && d.sort((x, y) => x - y)[d.length >> 1] < 0.11;
@@ -66,7 +69,8 @@ export class Match {
       r.push([+t.toFixed(3), kind ? +m.toFixed(2) : null, kind]);
     };
     for (; p.shown < p.frames.length; p.shown++) { // en ny ton visas först när den har hållits i tre steg, och ritas då från sin början
-      const f = p.frames[p.shown], { midi } = f.quick, same = midi !== null && p.lastQ != null && Math.abs(midi - p.lastQ) < 1.5; p.lastQ = midi;
+      const f = p.frames[p.shown], n = p.scorer.melodyAt(f.quick.t); if (n?.g) { for (const x of p.run) put(x, p.sure); p.run = []; p.sure = false; p.lastQ = null; r.push([+f.quick.t.toFixed(3), f.voice ? +(n.m + p.scorer.tuning).toFixed(2) : null, f.voice ? 'hit' : null]); continue; } // taktrad: rösten ritas på slaget
+      const { midi } = f.quick, same = midi !== null && p.lastQ != null && Math.abs(midi - p.lastQ) < 1.5; p.lastQ = midi;
       if (!same) { for (const x of p.run) put(x, false); p.run = []; p.sure = false; } if (midi === null) { put(f, false); continue; }
       if (p.sure) put(f, true); else { p.run.push(f); if (p.run.length >= 3) { for (const x of p.run) put(x, true); p.run = []; p.sure = true; } }
     }

@@ -30,6 +30,7 @@ if (process.env.DEMO) writeDemo(songs); else fs.rmSync(path.join(songs, 'demo'),
 const lib = new Library(songs), pcs = new Computers(path.join(DATA, 'computers.json'), path.join(ROOT, 'analyzer')), jobs = new Jobs(pcs.speeds, path.join(DATA, 'queue.json'));
 const store = new Store({ file: path.join(DATA, 'store.json'), lib, known: (id) => id.startsWith('egen-') || pcs.list().some((c) => c.id === id), using: () => lobby.using(), onChange: () => { clearTimeout(store.t); store.t = setTimeout(() => io.emit('library', lib.list()), 1000); } });
 const catalog = new Catalog(path.join(DATA, 'catalog.json'), lib, { onChange: () => io.emit('library', lib.list()) }); lib.names = (id, s) => catalog.names(id, s); if (!process.env.DEMO) catalog.start(); // genre, teman och popularitet
+(async () => { let n = 0; for (const id of lib.ids()) try { if (await lib.rhythm(id)) n++; } catch (e) { console.log(`Taktrader: ${id}: ${e.message}`); } if (n) console.log(`Letade efter taktrader i ${n} låtar`); })(); // låtar från före taktraderna
 lib.mark = (r) => { const x = catalog.row(r); return store.can(r.id) ? x : { ...x, off: true }; };
 const same = (a, b) => { const h = (x) => crypto.createHash('sha256').update(String(x)).digest(); return crypto.timingSafeEqual(h(a), h(b)); };
 const auth = new Auth(path.join(DATA, 'password.json'), PASS), full = (headers) => auth.full(headers), cookie = (q, r) => r.cookie('karaokay', auth.token, { httpOnly: true, sameSite: 'lax', secure: q.secure, maxAge: 180 * 864e5 });

@@ -21,7 +21,7 @@ export class Lobby {
   constructor(io, lib, jobs, scores, dataDir, pcs, group, auth, store) {
     this.io = io; this.auth = auth; this.store = store; this.settings = new Settings(path.join(dataDir, 'settings.json')); this.pcs = pcs; this.group = group; this.scores = scores; this.lib = lib; this.jobs = jobs; this.takes = path.join(dataDir, 'takes'); this.lists = new Playlists(path.join(dataDir, 'playlists.json')); this.rooms = new Map(); let last = 0;
     const tell = () => { last = Date.now(); io.emit('jobs', { ...jobs.brief(), online: jobs.online }); };
-    jobs.onPcs = tell; jobs.onChange = (j) => { if (j.kind !== 'song') return; if (j.state !== 'active' || Date.now() - last > 300) tell(); if (j.state === 'done' && !j.data.group) store.changed(j.data.songId); if (j.state === 'done') io.emit('library', lib.list()); };
+    jobs.onPcs = tell; jobs.onChange = (j) => { if (j.kind !== 'song') return; if (j.state !== 'active' || Date.now() - last > 300) tell(); if (j.state === 'done') lib.rhythm(j.data.songId).catch(() => {}).then(() => { if (!j.data.group) store.changed(j.data.songId); io.emit('library', lib.list()); }); };
     setInterval(tell, 10000).unref();
     io.on('connection', (s) => this.connect(s));
     setInterval(() => { for (const r of this.rooms.values()) if (!r.tvs.size && r.players.every((p) => !p.sock) && Date.now() - r.touched > 600000) this.rooms.delete(r.code); }, 60000).unref();
@@ -154,7 +154,7 @@ class Room {
     }
     this.lobby.store.used.set(pick, Date.now()); this.fetching = null; this.singers = [...this.queue[0].singers];
     this.phase = 'load'; this.error = null; this.result = null; this.tvOk = null; this.ref = null; this.t0 = null; const run = ++this.run;
-    try { const lv = this.players.filter((p) => this.singers.includes(p.id)).map((p) => p.level); this.song = simplify(lib.get(pick), ['easy', 'normal', 'hard'].find((l) => lv.includes(l))); // duett: den lättaste nivån bestämmer melodin
+    try { await lib.rhythm(pick); if (run !== this.run || this.phase !== 'load') return; const lv = this.players.filter((p) => this.singers.includes(p.id)).map((p) => p.level); this.song = simplify(lib.get(pick), ['easy', 'normal', 'hard'].find((l) => lv.includes(l))); // duett: den lättaste nivån bestämmer melodin
       const [b, v] = await Promise.all([lib.pcm(pick, 'ref_b.pcm'), this.guide ? lib.pcm(pick, 'ref_v.pcm') : null]); if (run !== this.run || this.phase !== 'load') return; this.ref = makeRef(b, v, this.guide); } catch (e) { return this.abort('Låten gick inte att läsa'); }
     this.emit('load', this.loadMsg()); this.sync(); this.late = false;
     this.timer = setTimeout(() => { this.late = true; if (!this.tvOk) this.abort('TV:n blev inte klar. Behöver den ett klick för att få spela ljud?'); else this.tryGo(); }, 40000);

@@ -2,6 +2,7 @@
 import fs from 'fs';
 import { demoSong } from '../server/demo.js';
 import { Match } from '../server/match.js';
+import { rhythm } from '../server/rhythm.js';
 import { simplify } from '../server/simplify.js';
 import { Scorer } from '../server/score.js';
 import { HOP } from '../server/dsp/singer.js';
@@ -41,4 +42,10 @@ for (const st of [0.25, 0.5, 1]) ok(`struntar i sången, ackordtoner var ${st} s
 { // Bruset i mikrofonen: korta knäpp ritas och räknas inte, en hållen ton gör det
   const m = new Match(s, null, 0); m.add(1, 'normal'); const p = m.p.get(1), n0 = s.notes[0], put = (t, midi) => p.frames.push({ t, midi, m0: midi, rms: 0.1, trust: 99, quick: { t, midi } }); let t = n0.t; for (let i = 0; i < 40; i++) put(t += HOP, i % 4 < 2 ? 50 + ((i * 7) % 20) : null); const a = m.fresh(1); m.step(99, true); const good = m.p.get(1).scorer.score(Infinity).hit; for (let i = 0; i < 10; i++) put(t += HOP, n0.m + tu); const b = m.fresh(1);
   const c = a.every((f) => f[1] === null) && good === 0 && b.filter((f) => f[1] !== null).length === 10; if (!c) bad++; console.log(`${c ? '  ok ' : ' FEL '} knäpp och brus syns inte och ger inga poäng, en hållen ton syns från början`); }
+{ // Growl och rap: takten räknas i stället för tonen
+  const RT = 16000, D = 40, V = new Int16Array(D * RT), hits = [], words = []; let x = 5; const rnd = () => ((x = (x * 16807) % 2147483647) / 2147483647) * 2 - 1; for (let t = 1; t < D - 2; t += [0.6, 0.45, 0.8, 0.55][hits.length % 4]) { hits.push(t); words.push({ t: t + 0.06, d: 0.35, w: 'x' }); for (let i = 0; i < 0.32 * RT; i++) V[Math.round(t * RT) + i] = rnd() * 9000 * Math.exp(-i / 3000); }
+  const lyrics = []; for (let i = 0; i < words.length; i += 5) lyrics.push({ t: words[i].t, d: 2, words: words.slice(i, i + 5) }); const base = { ...s, duration: D, lyrics, notes: [{ t: 3, d: 0.1, m: 60, u: 1 }], contour: { hop: 0.02, midi: Array(D * 50).fill(null) } }, g = await rhythm(base, V), G = g.notes.filter((n) => n.g), say = (c, m) => { if (!c) bad++; console.log(`${c ? '  ok ' : ' FEL '} ${m}`); };
+  say(hits.every((t) => G.some((n) => Math.abs(n.t - t) < 0.04)) && G.length <= hits.length + 1, `varje growlat ord får ett taktslag där rösten slår till (${G.length} av ${hits.length})`); say((await rhythm({ ...base, contour: { hop: 0.02, midi: Array(D * 50).fill(60) } }, V)).notes.length === 1, 'sjungna låtar rörs inte');
+  const play = (f, midi = null) => { const c = new Scorer(simplify(g, 'normal'), 'normal'); for (let t = 0; t < D; t += HOP) { const a = f(t); c.frame({ t, midi: a ? midi : null, voice: a > 0, amp: a }); } c.close(); return c.score(Infinity).total; }, env = (o) => (t) => { const h = hits.find((q) => t >= q + o && t < q + o + 0.3); return h === undefined ? 0 : Math.exp(-(t - h - o) * 5); };
+  const r = [play(env(0)), play(env(0), 47), play(env(0.22)), play(() => 1), play(() => 0)]; say(r[0] > 90 && r[1] > 90 && r[2] < 65 && r[3] < 45 && r[4] === 0, `i takt ${r[0]} %, i takt på valfri ton ${r[1]} %, 0,22 s för sent ${r[2]} %, vrål utan uppehåll ${r[3]} %, tyst ${r[4]} %`); }
 console.log(bad ? `${bad} fel` : 'Allt stämmer'); process.exitCode = bad ? 1 : 0;

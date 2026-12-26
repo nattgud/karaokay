@@ -1,6 +1,7 @@
 // Låtbiblioteket på disk: data/songs/<id>/song.json med ljudfiler bredvid.
 import fs from 'fs';
 import path from 'path';
+import { VERSION, rhythm } from './rhythm.js';
 import { chordTones, keyOf } from '../public/js/chords.js';
 
 export const ID = /^[a-z0-9_-]{1,40}$/i;
@@ -29,7 +30,7 @@ export class Library {
   check(s, b) {
     const bad = (m) => { throw new Error(m); }, str = (x, n) => String(x ?? '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, n), num = (x, a, z) => (Number.isFinite(x) && x >= a && x <= z ? Math.round(x * 1000) / 1000 : bad('Ogiltigt värde')), D = s.duration + 1;
     const arr = (x, n) => (Array.isArray(x) && x.length <= n ? x : bad('Ogiltig lista')), byT = (a, c) => a.t - c.t;
-    const notes = arr(b.notes, 5000).map((n) => ({ t: num(n.t, 0, D), d: num(n.d, 0.03, 60), m: Math.round(num(n.m, 24, 100)), ...(n.e ? { e: 1 } : n.u ? { u: 1 } : {}) })).sort(byT);
+    const notes = arr(b.notes, 5000).map((n) => ({ t: num(n.t, 0, D), d: num(n.d, 0.03, 60), m: Math.round(num(n.m, 24, 100)), ...(n.g ? { g: 1 } : n.e ? { e: 1 } : n.u ? { u: 1 } : {}) })).sort(byT);
     for (let i = 1; i < notes.length; i++) if (notes[i - 1].t + notes[i - 1].d > notes[i].t) notes[i - 1].d = Math.max(0.03, Math.round((notes[i].t - notes[i - 1].t) * 1000) / 1000); // inga överlapp
     if (!notes.length) bad('Låten måste ha minst en ton');
     const chords = arr(b.chords, 3000).map((c) => ({ t: num(c.t, 0, D), d: num(c.d, 0, D), name: str(c.name, 8), pcs: chordTones(str(c.name, 8)) || bad(`Känner inte till ackordet ${str(c.name, 8)}`) })).sort(byT);
@@ -46,6 +47,11 @@ export class Library {
     const base = { id, title: str(s.title, 100) || 'Låt', artist: str(s.artist, 100), image: `https://i.ytimg.com/vi/${yt}/mqdefault.jpg`, v: Date.now(), textSource: s.textSource === 'lrclib' ? 'lrclib' : 'whisper', heard: list(s.heard, 5000).filter((w) => Array.isArray(w) && n(w[0], 0, 700) && n(w[1], 0, 60)).map((w) => [w[0], w[1], str(w[2], 40)]), lang: /^[a-z]{2}$/.test(s.lang) ? s.lang : null, duration: s.duration, bpm: s.bpm, tuning: s.tuning, key: keyOf(names.indexOf(root), mode === 'moll'), beats: list(s.beats, 5000).filter((b) => n(b, 0, 700)), notes: [], chords: [], lyrics: [], contour: { hop: 0.02, midi }, files: { backing: 'backing.ogg', vocals: 'vocals.ogg' } };
     const out = this.check(base, { title: base.title, artist: base.artist, key: { root: names.indexOf(root), minor: mode === 'moll' }, notes: s.notes, chords: s.chords, lyrics: s.lyrics }), to = path.join(this.dir, id); fs.mkdirSync(to, { recursive: true });
     for (const f of ['backing.ogg', 'vocals.ogg', 'ref_b.pcm', 'ref_v.pcm']) fs.copyFileSync(path.join(dir, f), path.join(to, f)); fs.writeFileSync(path.join(to, 'song.json'), JSON.stringify(out));
+  }
+  // Growl och rap får taktrader i stället för toner. Görs en gång per låt, när ljudet finns här. Det som ändrats i redigeraren rörs inte.
+  async rhythm(id) {
+    const s = this.raw(id); if (!s || s.rhythm === VERSION || this.edited(id) || !fs.existsSync(this.path(id, 'ref_v.pcm'))) return false;
+    const x = await rhythm(s, await this.pcm(id, 'ref_v.pcm')), now = this.raw(id); if (!now || this.edited(id) || now.v !== s.v || now.title !== s.title) return false; const file = this.path(id, 'song.json'); fs.writeFileSync(`${file}.part`, JSON.stringify(x)); fs.renameSync(`${file}.part`, file); return true;
   }
   async pcm(id, file) { const b = await fs.promises.readFile(this.path(id, file)); return new Int16Array(b.buffer.slice(b.byteOffset, b.byteOffset + (b.length & ~1))); }
 }
