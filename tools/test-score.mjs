@@ -3,6 +3,9 @@ import fs from 'fs';
 import { demoSong } from '../server/demo.js';
 import { Match } from '../server/match.js';
 import { rhythm } from '../server/rhythm.js';
+import { Library } from '../server/library.js';
+import os from 'os';
+import path from 'path';
 import { simplify } from '../server/simplify.js';
 import { Scorer } from '../server/score.js';
 import { HOP } from '../server/dsp/singer.js';
@@ -46,6 +49,10 @@ for (const st of [0.25, 0.5, 1]) ok(`struntar i sången, ackordtoner var ${st} s
   const RT = 16000, D = 40, V = new Int16Array(D * RT), hits = [], words = []; let x = 5; const rnd = () => ((x = (x * 16807) % 2147483647) / 2147483647) * 2 - 1; for (let t = 1; t < D - 2; t += [0.6, 0.45, 0.8, 0.55][hits.length % 4]) { hits.push(t); words.push({ t: t + 0.06, d: 0.35, w: 'x' }); for (let i = 0; i < 0.32 * RT; i++) V[Math.round(t * RT) + i] = rnd() * 9000 * Math.exp(-i / 3000); }
   const lyrics = []; for (let i = 0; i < words.length; i += 5) lyrics.push({ t: words[i].t, d: 2, words: words.slice(i, i + 5) }); const base = { ...s, duration: D, lyrics, notes: [{ t: 3, d: 0.1, m: 60, u: 1 }], contour: { hop: 0.02, midi: Array(D * 50).fill(null) } }, g = await rhythm(base, V), G = g.notes.filter((n) => n.g), say = (c, m) => { if (!c) bad++; console.log(`${c ? '  ok ' : ' FEL '} ${m}`); };
   say(hits.every((t) => G.some((n) => Math.abs(n.t - t) < 0.04)) && G.length <= hits.length + 1, `varje growlat ord får ett taktslag där rösten slår till (${G.length} av ${hits.length})`); say((await rhythm({ ...base, contour: { hop: 0.02, midi: Array(D * 50).fill(60) } }, V)).notes.length === 1, 'sjungna låtar rörs inte');
+  { // En ny version av regeln får aldrig kosta originaltoner
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'krhythm-')), lib = new Library(dir), P = (f) => path.join(dir, 'x', f), read = () => JSON.parse(fs.readFileSync(P('song.json'), 'utf8')), put = (o) => fs.writeFileSync(P('song.json'), JSON.stringify(o)); fs.mkdirSync(path.join(dir, 'x')); put({ ...base, id: 'x' }); fs.writeFileSync(P('ref_v.pcm'), Buffer.from(V.buffer));
+    const one = await lib.rhythm('x'), A = read(), again = await lib.rhythm('x'); put({ ...A, rhythm: 0 }); await lib.rhythm('x'); const B = read(); say(one && !again && A.notes.some((n) => n.g) && JSON.stringify(A.was) === JSON.stringify(base.notes), 'biblioteket gör taktrader en gång och sparar originaltonerna'); say(JSON.stringify(B) === JSON.stringify(A), 'en ny genomgång ger samma toner, inget försvinner');
+    put({ ...base, id: 'x', notes: [{ t: 3, d: 1, m: 60, e: 1 }] }); fs.writeFileSync(path.join(dir, 'x', 'original.json'), '{}'); say(!(await lib.rhythm('x')) && read().notes.length === 1, 'låtar som ändrats i redigeraren rörs inte'); fs.rmSync(dir, { recursive: true, force: true }); }
   const play = (f, midi = null) => { const c = new Scorer(simplify(g, 'normal'), 'normal'); for (let t = 0; t < D; t += HOP) { const a = f(t); c.frame({ t, midi: a ? midi : null, voice: a > 0, amp: a }); } c.close(); return c.score(Infinity).total; }, env = (o) => (t) => { const h = hits.find((q) => t >= q + o && t < q + o + 0.3); return h === undefined ? 0 : Math.exp(-(t - h - o) * 5); };
   const r = [play(env(0)), play(env(0), 47), play(env(0.22)), play(() => 1), play(() => 0)]; say(r[0] > 90 && r[1] > 90 && r[2] < 65 && r[3] < 45 && r[4] === 0, `i takt ${r[0]} %, i takt på valfri ton ${r[1]} %, 0,22 s för sent ${r[2]} %, vrål utan uppehåll ${r[3]} %, tyst ${r[4]} %`); }
 console.log(bad ? `${bad} fel` : 'Allt stämmer'); process.exitCode = bad ? 1 : 0;
