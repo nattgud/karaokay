@@ -1,0 +1,46 @@
+// Låtbiblioteket på disk: data/songs/<id>/song.json med ljudfiler bredvid.
+import fs from 'fs';
+import path from 'path';
+import { chordTones, keyOf } from '../public/js/chords.js';
+
+export const ID = /^[a-z0-9_-]{1,40}$/i;
+export const FILES = new Set(['song.json', 'backing.wav', 'vocals.wav', 'backing.ogg', 'vocals.ogg', 'ref_b.pcm', 'ref_v.pcm']);
+
+export class Library {
+  constructor(dir) { this.dir = dir; fs.mkdirSync(dir, { recursive: true }); }
+  path(id, file) { if (!ID.test(id) || !FILES.has(file)) throw new Error('Ogiltigt filnamn'); return path.join(this.dir, id, file); }
+  has(id) { return ID.test(id) && fs.existsSync(this.path(id, 'song.json')); }
+  get(id) { return this.has(id) ? JSON.parse(fs.readFileSync(this.path(id, 'song.json'), 'utf8')) : null; }
+  list() {
+    return fs.readdirSync(this.dir).filter((d) => this.has(d)).map((d) => { const { id, title, artist, duration, key, bpm, image, lyrics } = this.get(d); return { id, title, artist, duration, key: key.name, bpm, image, text: !!lyrics?.length }; })
+      .sort((a, b) => (a.id === 'demo') - (b.id === 'demo') || a.title.localeCompare(b.title, 'sv'));
+  }
+  remove(id) { if (!this.has(id) || id === 'demo') throw new Error('Låten går inte att ta bort'); fs.rmSync(path.join(this.dir, id), { recursive: true, force: true }); }
+  // Sparar ändringar från redigeraren. Allt kontrolleras, och originalet sparas första gången.
+  edit(id, b) {
+    const s = this.get(id); if (!s) throw new Error('Låten finns inte'); const out = this.check(s, b), file = this.path(id, 'song.json'), orig = path.join(this.dir, id, 'original.json'); if (!fs.existsSync(orig)) fs.copyFileSync(file, orig);
+    fs.writeFileSync(`${file}.part`, JSON.stringify(out)); fs.renameSync(`${file}.part`, file); return out;
+  }
+  check(s, b) {
+    const bad = (m) => { throw new Error(m); }, str = (x, n) => String(x ?? '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, n), num = (x, a, z) => (Number.isFinite(x) && x >= a && x <= z ? Math.round(x * 1000) / 1000 : bad('Ogiltigt värde')), D = s.duration + 1;
+    const arr = (x, n) => (Array.isArray(x) && x.length <= n ? x : bad('Ogiltig lista')), byT = (a, c) => a.t - c.t;
+    const notes = arr(b.notes, 5000).map((n) => ({ t: num(n.t, 0, D), d: num(n.d, 0.03, 60), m: Math.round(num(n.m, 24, 100)), ...(n.e ? { e: 1 } : n.u ? { u: 1 } : {}) })).sort(byT);
+    for (let i = 1; i < notes.length; i++) if (notes[i - 1].t + notes[i - 1].d > notes[i].t) notes[i - 1].d = Math.max(0.03, Math.round((notes[i].t - notes[i - 1].t) * 1000) / 1000); // inga överlapp
+    if (!notes.length) bad('Låten måste ha minst en ton');
+    const chords = arr(b.chords, 3000).map((c) => ({ t: num(c.t, 0, D), d: num(c.d, 0, D), name: str(c.name, 8), pcs: chordTones(str(c.name, 8)) || bad(`Känner inte till ackordet ${str(c.name, 8)}`) })).sort(byT);
+    const lyrics = arr(b.lyrics, 1000).map((l) => { const words = arr(l.words, 60).map((w) => ({ t: num(w.t, 0, D), d: num(w.d, 0, 60), w: str(w.w, 40) })).filter((w) => w.w); return { t: num(l.t, 0, D), d: num(l.d, 0, 120), ...(['a', 'b', 'ab'].includes(l.p) ? { p: l.p } : {}), words }; }).filter((l) => l.words.length).sort(byT);
+    const root = Math.round(num(b.key?.root, 0, 11));
+    return { ...s, title: str(b.title, 100) || s.title, artist: str(b.artist, 100), key: keyOf(root, !!b.key.minor), notes, chords, lyrics, v: Date.now() };
+  }
+  // Tar emot en låt från gruppen. Den kommer från någon annans dator, så allt kontrolleras och skrivs om innan det sparas.
+  adopt(id, dir, yt) {
+    const s = JSON.parse(fs.readFileSync(path.join(dir, 'song.json'), 'utf8')), n = (x, a, z) => (Number.isFinite(x) && x >= a && x <= z), list = (x, max) => (Array.isArray(x) && x.length <= max ? x : []), str = (x, k) => String(x ?? '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, k), bad = () => { throw new Error('Låten från gruppen var trasig'); };
+    if (!n(s.duration, 5, 700) || !n(s.tuning, -1, 1) || !n(s.bpm, 20, 400)) bad(); const D = Math.round(s.duration * 16000);
+    for (const f of ['backing.ogg', 'vocals.ogg']) { const h = fs.openSync(path.join(dir, f)), b = Buffer.alloc(4); fs.readSync(h, b, 0, 4, 0); fs.closeSync(h); if (b.toString('latin1') !== 'OggS') bad(); } for (const f of ['ref_b.pcm', 'ref_v.pcm']) if (Math.abs(fs.statSync(path.join(dir, f)).size / 2 - D) > 32000) bad();
+    const names = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'], [root, mode] = String(s.key?.name).split(' '), midi = list(s.contour?.midi, 40000).map((v) => (n(v, 10, 120) ? v : null)); if (!names.includes(root)) bad();
+    const base = { id, title: str(s.title, 100) || 'Låt', artist: str(s.artist, 100), image: `https://i.ytimg.com/vi/${yt}/mqdefault.jpg`, v: Date.now(), textSource: s.textSource === 'lrclib' ? 'lrclib' : 'whisper', heard: list(s.heard, 5000).filter((w) => Array.isArray(w) && n(w[0], 0, 700) && n(w[1], 0, 60)).map((w) => [w[0], w[1], str(w[2], 40)]), lang: /^[a-z]{2}$/.test(s.lang) ? s.lang : null, duration: s.duration, bpm: s.bpm, tuning: s.tuning, key: keyOf(names.indexOf(root), mode === 'moll'), beats: list(s.beats, 5000).filter((b) => n(b, 0, 700)), notes: [], chords: [], lyrics: [], contour: { hop: 0.02, midi }, files: { backing: 'backing.ogg', vocals: 'vocals.ogg' } };
+    const out = this.check(base, { title: base.title, artist: base.artist, key: { root: names.indexOf(root), minor: mode === 'moll' }, notes: s.notes, chords: s.chords, lyrics: s.lyrics }), to = path.join(this.dir, id); fs.mkdirSync(to, { recursive: true });
+    for (const f of ['backing.ogg', 'vocals.ogg', 'ref_b.pcm', 'ref_v.pcm']) fs.copyFileSync(path.join(dir, f), path.join(to, f)); fs.writeFileSync(path.join(to, 'song.json'), JSON.stringify(out));
+  }
+  async pcm(id, file) { const b = await fs.promises.readFile(this.path(id, file)); return new Int16Array(b.buffer.slice(b.byteOffset, b.byteOffset + (b.length & ~1))); }
+}

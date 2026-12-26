@@ -1,0 +1,60 @@
+﻿# Kopplar den här datorn till Karaokay som analysdator. Kräver inte administratör. Allt hamnar i en egen mapp.
+& {
+  $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
+  [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+  $url = '@URL@'; $code = '@CODE@'
+  $root = if ($env:KARAOKAY_HOME) { $env:KARAOKAY_HOME } else { Join-Path $env:LOCALAPPDATA 'Karaokay' }
+  $app = Join-Path $root 'app'; $venv = Join-Path $root 'venv'; $py = Join-Path $venv 'Scripts\python.exe'; $uv = Join-Path $root 'uv.exe'; $conf = Join-Path $root 'config.json'
+  $utf8 = New-Object Text.UTF8Encoding $false
+  function Step($t) { Write-Host "`n$t" -ForegroundColor Cyan }
+  function Run($exe, [string[]]$a) { & $exe @a; if ($LASTEXITCODE -ne 0) { throw "$(Split-Path $exe -Leaf) misslyckades (kod $LASTEXITCODE)" } }
+  try {
+    if (-not [Environment]::Is64BitOperatingSystem) { throw 'Datorn behöver 64-bitars Windows.' }
+    New-Item -ItemType Directory -Force $app | Out-Null
+    $gpu = $null; try { $gpu = (& nvidia-smi --query-gpu=name --format=csv,noheader | Select-Object -First 1) } catch {}
+    Write-Host 'Karaokay: kopplar den här datorn' -ForegroundColor Yellow
+    if ($gpu) { Write-Host "Grafikkort: $gpu" } else { Write-Host 'Inget Nvidia-kort hittades. Datorn fungerar ändå, men är långsammare.' }
+    $gb = if ($gpu) { 12 } else { 6 }
+    $free = [math]::Floor((New-Object IO.DriveInfo ([IO.Path]::GetPathRoot($root))).AvailableFreeSpace / 1GB)
+    if ($free -lt $gb) { throw "Det behövs $gb GB ledigt utrymme, men det finns bara $free GB." }
+
+    # Körs installationen igen stannar vi det som redan är igång från den här mappen
+    Get-CimInstance Win32_Process -Filter "Name='python.exe' or Name='pythonw.exe'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($app) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+
+    Step '1/4  Hämtar Python'
+    if (-not (Test-Path $uv)) { $env:UV_INSTALL_DIR = $root; $env:UV_NO_MODIFY_PATH = '1'; Invoke-RestMethod 'https://astral.sh/uv/install.ps1' | Invoke-Expression | Out-Null }
+    $env:UV_PYTHON_INSTALL_DIR = Join-Path $root 'python'; $env:UV_CACHE_DIR = Join-Path $root 'cache'
+    if (-not (Test-Path $py)) { Run $uv @('venv', '--quiet', '--python', '3.13', '--managed-python', $venv) }
+
+    Step '2/4  Hämtar analysprogrammet (det här tar en stund)'
+    if (-not (Test-Path $conf) -or (Get-Content -Raw $conf | ConvertFrom-Json).url -ne $url) {
+      $pair = Invoke-RestMethod -Method Post "$url/dator/$code" -ContentType 'application/json; charset=utf-8' -Body $utf8.GetBytes((@{ name = $env:COMPUTERNAME } | ConvertTo-Json))
+      [IO.File]::WriteAllText($conf, (@{ url = $url; key = $pair.key; id = $pair.id; start = '' } | ConvertTo-Json), $utf8)
+    }
+    $c = Get-Content -Raw -Encoding UTF8 $conf | ConvertFrom-Json
+    try { $b = Invoke-RestMethod "$url/worker/bundle" -Headers @{ Authorization = "Bearer $($c.key)" } }
+    catch { Remove-Item $conf; throw 'Servern känner inte igen datorn. Kör raden en gång till.' }
+    foreach ($f in $b.files.PSObject.Properties) { if ($f.Name -match '^[\w-]+\.(py|txt)$') { [IO.File]::WriteAllText((Join-Path $app $f.Name), $f.Value, $utf8) } }
+    [IO.File]::WriteAllText((Join-Path $app 'version'), $b.v, $utf8)
+    $index = if ($gpu) { 'cu128' } else { 'cpu' }
+    Run $uv @('pip', 'install', '--python', $py, 'torch==2.7.1', 'torchaudio==2.7.1', '--index-url', "https://download.pytorch.org/whl/$index")
+    Run $uv @('pip', 'install', '--python', $py, '-r', (Join-Path $app 'requirements.txt'))
+    Remove-Item -Recurse -Force $env:UV_CACHE_DIR -ErrorAction SilentlyContinue
+
+    Step '3/4  Hämtar modellerna och mäter hur snabb datorn är'
+    $env:PYTHONIOENCODING = 'utf-8'; $old = [Console]::OutputEncoding; [Console]::OutputEncoding = [Text.Encoding]::UTF8
+    Push-Location $app; try { $ErrorActionPreference = 'Continue'; & $py -W ignore -c 'import worker; worker.measure_speed()'; $ok = $LASTEXITCODE } finally { $ErrorActionPreference = 'Stop'; Pop-Location; [Console]::OutputEncoding = $old }
+    if ($ok -ne 0) { throw 'Provkörningen misslyckades. Se felet ovan.' }
+
+    Step '4/4  Startar'
+    $pyw = Join-Path $venv 'Scripts\pythonw.exe'; $arg = '"' + (Join-Path $app 'runner.py') + '"'
+    if (-not $env:KARAOKAY_NO_AUTOSTART) {
+      $lnk = Join-Path ([Environment]::GetFolderPath('Startup')) 'Karaokay analysdator.lnk'
+      $s = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk); $s.TargetPath = $pyw; $s.Arguments = $arg; $s.WorkingDirectory = $root; $s.Save()
+      $c.start = $lnk; [IO.File]::WriteAllText($conf, ($c | ConvertTo-Json), $utf8)
+    }
+    Start-Process $pyw $arg -WorkingDirectory $root
+    Write-Host "`nKlart! Datorn är kopplad och startar själv när du loggar in i Windows." -ForegroundColor Green
+    Write-Host "Koppla bort den i spelet, under Analysdatorer. Ta sedan bort mappen $root om du vill ha tillbaka utrymmet."
+  } catch { Write-Host "`nDet gick inte: $($_.Exception.Message)" -ForegroundColor Red; Write-Host 'Kör samma rad igen för att fortsätta där det slutade.' }
+}

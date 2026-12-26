@@ -1,0 +1,248 @@
+"""Analysdatorn: hämtar jobb från spelservern, söker på YouTube, analyserar låtar och laddar upp resultatet.
+
+Miljövariabler: KARAOKAY_URL (spelets adress) och WORKER_KEY (huvudnyckeln eller datorns egen nyckel).
+KARAOKAY_HOME sätts av install.ps1. Då uppdaterar programmet sig självt när servern får en ny version.
+"""
+import json, os, re, shutil, socket, subprocess, sys, tempfile, threading, time
+import requests
+import yt_dlp
+from lyrics import find, split_title
+
+URL = os.environ.get('KARAOKAY_URL', 'http://localhost:3200').rstrip('/')
+KEY = os.environ.get('WORKER_KEY', '')
+HOME = os.environ.get('KARAOKAY_HOME', '')
+HERE = os.path.dirname(os.path.abspath(__file__))
+NAME = socket.gethostname()
+HEAD = {'Authorization': f'Bearer {KEY}', 'X-Dator': re.sub(r'[^\w-]', '', NAME, flags=re.A) or 'dator'}
+UPDATED, REMOVED = 75, 76  # slutkoder till runner.py
+os.environ['PATH'] = os.path.dirname(sys.executable) + os.pathsep + os.environ.get('PATH', '')  # deno ligger där
+me = {'name': NAME, 'gpu': '', 'speed': 2.0, 'load': 0.0, 'cramped': False, 'v': ''}
+busy = threading.Event()
+born = time.time()
+OPTS = {'quiet': True, 'no_warnings': True, 'noprogress': True, 'js_runtimes': {'node': {}, 'deno': {}}}
+
+
+def smi():
+    """Grafikkortets namn, belastning och lediga minne i MB"""
+    try:
+        out = subprocess.run(['nvidia-smi', '--query-gpu=name,utilization.gpu,memory.free', '--format=csv,noheader,nounits'], capture_output=True, text=True, timeout=8,
+                             creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0)).stdout.strip().splitlines()[0]
+        name, load, free = [x.strip() for x in out.rsplit(',', 2)]
+        return name, float(load) / 100, float(free)
+    except (OSError, subprocess.SubprocessError, IndexError, ValueError):
+        return None
+
+
+def watch():
+    """Mäter hur upptagen datorn är av annat än oss, till exempel ett spel"""
+    import psutil
+    psutil.cpu_percent()
+    while True:
+        time.sleep(5)
+        if busy.is_set():
+            me['load'] = 0.0
+            continue
+        cpu, g = psutil.cpu_percent() / 100, smi() if me['gpu'] else None
+        now = max(cpu, g[1]) if g else cpu
+        me['load'] = round(me['load'] * 0.5 + now * 0.5, 2)
+        me['cramped'] = bool(g and g[2] < 2500)
+
+
+def measure_speed():
+    """Provkör det tyngsta steget en gång och minns resultatet"""
+    import torch
+    me['gpu'] = torch.cuda.get_device_name(0) if torch.cuda.is_available() else ''
+    path, who = os.path.join(HERE, 'models', 'speed.json'), me['gpu'] or 'cpu'
+    try:
+        with open(path, encoding='utf8') as f:
+            me['speed'] = json.load(f)[who]
+            return
+    except (OSError, ValueError, KeyError):
+        pass
+    print('Mäter hur snabb datorn är ...')
+    import numpy as np
+    from analyze import separate
+    x = np.random.default_rng(1).normal(0, .1, (2, 44100 * 10)).astype(np.float32)
+    separate(x, print)  # första gången laddas modellen
+    a = time.time()
+    separate(x, print)
+    me['speed'] = round((time.time() - a) / 10 * 4.6, 3)  # hela analysen tar ungefär 4,6 gånger så lång tid
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, 'w', encoding='utf8') as f:
+        json.dump({who: me['speed']}, f)
+    print(f"En låt på fyra minuter tar ungefär {max(1, round((20 + 240 * me['speed']) / 60))} min")
+
+
+def version():
+    try:
+        with open(os.path.join(HERE, 'version'), encoding='utf8') as f:
+            return f.read().strip()
+    except OSError:
+        return ''
+
+
+def update():
+    """Hämtar nya programfiler från servern och startar om"""
+    print('Hämtar en ny version ...')
+    r = requests.get(f'{URL}/worker/bundle', headers=HEAD, timeout=60)
+    r.raise_for_status()
+    b = r.json()
+    files = {n: t for n, t in b['files'].items() if re.fullmatch(r'[\w-]+\.(py|txt)', n)}
+    req = os.path.join(HERE, 'requirements.txt')
+    try:
+        with open(req, encoding='utf8') as f:
+            old = f.read()
+    except OSError:
+        old = ''
+    if files.get('requirements.txt', old) != old:
+        with open(req + '.new', 'w', encoding='utf8') as f:
+            f.write(files['requirements.txt'])
+        subprocess.run([os.path.join(HOME, 'uv.exe'), 'pip', 'install', '--python', sys.executable, '-r', req + '.new'], check=True, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        os.remove(req + '.new')
+    for n, t in files.items():
+        with open(os.path.join(HERE, n + '.new'), 'w', encoding='utf8', newline='\n') as f:
+            f.write(t)
+        os.replace(os.path.join(HERE, n + '.new'), os.path.join(HERE, n))
+    with open(os.path.join(HERE, 'version'), 'w', encoding='utf8') as f:
+        f.write(b['v'])
+    os._exit(UPDATED)
+
+
+def post(job, what, **data):
+    r = requests.post(f'{URL}/worker/job/{job}/{what}', json=data, headers=HEAD, timeout=20)
+    r.raise_for_status()
+    return r.json()
+
+
+def search(q):
+    with yt_dlp.YoutubeDL({**OPTS, 'extract_flat': True}) as y:
+        res = y.extract_info(f'ytsearch12:{q}', download=False)
+    return [{'yt': e['id'], 'title': e.get('title') or '', 'channel': e.get('channel') or e.get('uploader') or '', 'duration': e.get('duration') or 0,
+             'image': f"https://i.ytimg.com/vi/{e['id']}/mqdefault.jpg"} for e in res.get('entries', []) if e and re.fullmatch(r'[\w-]{11}', e.get('id', ''))]
+
+
+def song(job, tmp, progress):
+    progress('Startar', 1)
+    from analyze import analyze
+    meta = {'id': job['songId'], 'title': job['title'], 'artist': ''}
+    if job.get('yt'):
+        progress('Hämtar från YouTube', 3)
+        with yt_dlp.YoutubeDL({**OPTS, 'format': 'bestaudio/best', 'noplaylist': True, 'outtmpl': os.path.join(tmp, 'src.%(ext)s'), 'match_filter': yt_dlp.utils.match_filter_func('duration <= 600 & !is_live')}) as y:
+            i = y.extract_info(f"https://www.youtube.com/watch?v={job['yt']}", download=True)
+        files = [f for f in os.listdir(tmp) if f.startswith('src.')]
+        if not files:
+            raise RuntimeError('Låten är längre än 10 minuter eller går inte att hämta')
+        src = os.path.join(tmp, files[0])
+        artist, title = split_title(i.get('title') or job['title'], i.get('channel') or '')
+        if i.get('track') and i.get('artist'):
+            artist, title = i['artist'], i['track']
+        meta.update(title=title, artist=artist, image=f"https://i.ytimg.com/vi/{job['yt']}/mqdefault.jpg")
+    else:
+        meta['artist'], meta['title'] = split_title(job['title'])
+        src = os.path.join(tmp, 'src')
+        with requests.get(f"{URL}/worker/upload/{job['upload']}", headers=HEAD, stream=True, timeout=60) as r:
+            r.raise_for_status()
+            with open(src, 'wb') as f:
+                shutil.copyfileobj(r.raw, f)
+    out = os.path.join(tmp, 'out')
+    secs = analyze(src, out, meta, progress)['duration']
+    names = sorted(os.listdir(out), key=lambda n: n == 'song.json')  # song.json sist: då finns resten redan
+    for k, n in enumerate(names):
+        progress('Laddar upp', 92 + k)
+        with open(os.path.join(out, n), 'rb') as f:
+            requests.put(f"{URL}/worker/song/{job['songId']}/{n}", data=f, headers={**HEAD, 'X-Job': job['id']}, timeout=600).raise_for_status()
+    return secs
+
+
+def handle(job):
+    if job['kind'] == 'search':
+        if job.get('lyrics'):
+            q = job['lyrics']
+            lines, score = find(q['artist'], q['title'], q['duration'], q['heard'])
+            return post(job['id'], 'done', result={'lines': lines, 'score': round(score, 2)})
+        return post(job['id'], 'done', result=search(job['q']))
+    state, stop = ['Startar', 1], threading.Event()
+
+    def progress(step, pct):
+        state[:] = [step, pct]
+        print(f"  {pct:3d} % {step}")
+        try:
+            ok = post(job['id'], 'progress', step=step, pct=pct)['ok']
+        except requests.RequestException:
+            return
+        if not ok:
+            raise RuntimeError('Servern har gett låten till en annan dator')
+
+    def beat():  # visar servern att vi lever under långa steg
+        while not stop.wait(15):
+            try:
+                post(job['id'], 'progress', step=state[0], pct=state[1])
+            except requests.RequestException:
+                pass
+    threading.Thread(target=beat, daemon=True).start()
+    tmp = tempfile.mkdtemp(prefix='karaokay-')
+    print(f"Analyserar {job['title']}")
+    busy.set()
+    try:
+        secs = song(job, tmp, progress)
+    finally:
+        busy.clear()
+        stop.set()
+        shutil.rmtree(tmp, ignore_errors=True)
+    post(job['id'], 'done', result=None, secs=secs)
+
+
+def loop(kind):
+    down = False
+    while True:
+        try:
+            r = requests.post(f'{URL}/worker/next/{kind}', json=me, headers=HEAD, timeout=30)
+            if r.status_code == 410:
+                print('Datorn är bortkopplad från servern')
+                os._exit(REMOVED)
+            if r.status_code == 403:
+                print('Servern godkänner inte WORKER_KEY')
+                time.sleep(30)
+                continue
+            r.raise_for_status()
+            job, down = r.json(), False
+        except (requests.RequestException, ValueError):
+            if not down:
+                print('Väntar på servern ...')
+            down = True
+            time.sleep(2)
+            continue
+        if not job:
+            if HOME and kind == 'song' and time.time() - born > 3 * 86400:  # runner.py förnyar yt-dlp vid omstart
+                os._exit(UPDATED)
+            continue
+        try:
+            if job['kind'] == 'update':
+                if HOME:
+                    update()
+                time.sleep(30)
+                continue
+            handle(job)
+        except Exception as e:
+            msg = re.sub(r'\x1b\[[0-9;]*m', '', str(e))[:280] or type(e).__name__
+            print('Fel:', msg)
+            try:
+                post(job['id'], 'fail', error=msg)
+            except (requests.RequestException, KeyError):
+                time.sleep(5)
+
+
+if __name__ == '__main__':
+    if not KEY:
+        sys.exit('WORKER_KEY saknas')
+    try:  # stör inte den som använder datorn
+        import psutil
+        psutil.Process().nice(getattr(psutil, 'BELOW_NORMAL_PRIORITY_CLASS', 10))
+    except Exception:
+        pass
+    me['v'] = version()
+    measure_speed()
+    threading.Thread(target=watch, daemon=True).start()
+    print(f'Analysdatorn är igång mot {URL}')
+    threading.Thread(target=loop, args=('search',), daemon=True).start()
+    loop('song')

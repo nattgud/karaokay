@@ -1,0 +1,11 @@
+node_modules/
+data/
+dist/
+deploy.json
+analyzer/.venv/
+__pycache__/
+.env
+*.pem
+*.log
+.claude/
+analyzer/models/

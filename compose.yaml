@@ -1,0 +1,28 @@
+# Skapa .env med ./install.sh, eller kopiera .env.example. Starta: docker compose up -d --build
+services:
+  karaokay:
+    build: .
+    restart: unless-stopped
+    environment:
+      SITE_PASSWORD: ${SITE_PASSWORD:?Kör ./install.sh först}
+      WORKER_KEY: ${WORKER_KEY:?Kör ./install.sh först}
+      GROUP: ${GROUP:-0}
+      GROUP_NAME: ${DOMAIN:-Server}
+      GROUP_HUB: ${GROUP_HUB:-0}
+      GROUP_URL: ${GROUP_URL:-https://anderssondavid.se/karaokay}
+    ports:
+      - "127.0.0.1:${PORT:-3200}:3200"
+    volumes:
+      - data:/data
+  # Skaffar och förnyar https-certifikatet. Används inte om du har en egen webbserver framför.
+  caddy:
+    image: caddy:2-alpine
+    profiles: [https]
+    restart: unless-stopped
+    command: caddy reverse-proxy --from ${DOMAIN:-localhost} --to karaokay:3200
+    ports: ["80:80", "443:443"]
+    volumes:
+      - caddy:/data
+volumes:
+  data:
+  caddy:

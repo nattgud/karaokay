@@ -1,0 +1,14 @@
+{
+  "server": "203.0.113.10",
+  "user": "deploy",
+  "key": "~/.ssh/id_ed25519",
+  "domain": "example.com",
+  "path": "karaokay",
+  "nginxConf": "/etc/nginx/snippets/karaokay.conf",
+  "stack": "/opt/stacks/karaokay",
+  "port": 8796,
+  "password": "",
+  "workerKey": "",
+  "listing": "",
+  "hub": false
+}

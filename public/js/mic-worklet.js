@@ -1,0 +1,28 @@
+// Tar mikrofonljudet, räknar om det till 16 kHz och skickar 16 ms-bitar till huvudtråden.
+const OUT = 16000, SIZE = 256, HALF = 16; // HALF: filtrets halva längd i utsampel
+
+class Mic extends AudioWorkletProcessor {
+  constructor() {
+    super(); this.step = sampleRate / OUT; this.half = Math.ceil(HALF * this.step);
+    this.buf = new Float32Array(this.half * 2 + 8192); this.len = this.half; this.pos = this.half; // tystnad före start
+    this.out = new Int16Array(SIZE); this.n = 0;
+    // Lågpassfilter med tabell: 32 steg mellan varje insampel
+    this.tab = new Float32Array(this.half * 32 + 34); const fc = 0.9 / this.step;
+    for (let i = 0; i < this.tab.length; i++) { const x = i / 32, w = x < this.half ? 0.5 + 0.5 * Math.cos((Math.PI * x) / this.half) : 0, a = Math.PI * x * fc; this.tab[i] = w * fc * (x ? Math.sin(a) / a : 1); }
+  }
+  process([input]) {
+    const x = input[0]; if (!x) return true;
+    this.buf.set(x, this.len); this.len += x.length;
+    while (this.pos + this.half + 1 < this.len) {
+      const p = this.pos, a = Math.ceil(p - this.half), b = Math.floor(p + this.half); let s = 0;
+      for (let i = a; i <= b; i++) { const d = Math.abs(i - p) * 32, k = d | 0; s += this.buf[i] * (this.tab[k] + (this.tab[k + 1] - this.tab[k]) * (d - k)); }
+      this.out[this.n++] = Math.max(-1, Math.min(1, s)) * 32767; this.pos += this.step;
+      if (this.n === SIZE) { // at: ljudklockans tid för bitens första sampel
+        const last = currentTime + (x.length - (this.len - this.pos)) / sampleRate, o = this.out; this.port.postMessage({ at: last - SIZE / OUT, pcm: o.buffer }, [o.buffer]); this.out = new Int16Array(SIZE); this.n = 0;
+      }
+    }
+    const drop = Math.floor(this.pos) - this.half - 2; if (drop > 2048) { this.buf.copyWithin(0, drop, this.len); this.len -= drop; this.pos -= drop; }
+    return true;
+  }
+}
+registerProcessor('mic', Mic);

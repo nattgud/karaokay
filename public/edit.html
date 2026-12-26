@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="sv">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">
+  <title>Redigera låt – Karaokay</title>
+  <link rel="stylesheet" href="css/style.css"><link rel="stylesheet" href="css/edit.css">
+</head>
+<body class="edit">
+  <header><a class="btn" id="back" href="./">Tillbaka</a><input id="title" aria-label="Titel" maxlength="100"><input id="artist" aria-label="Artist" maxlength="100" placeholder="Artist"><select id="key" aria-label="Tonart"></select><button id="save" class="btn main" disabled>Spara</button></header>
+  <p id="msg" class="err" role="status"></p>
+  <div class="bar"><button id="play" class="btn main">Spela</button><span id="time" class="time">0:00.0</span><label>Sång <input id="vv" type="range" min="0" max="1" step=".05" value="1"></label><label>Komp <input id="vb" type="range" min="0" max="1" step=".05" value=".6"></label><label>Melodi <input id="vm" type="range" min="0" max="1" step=".05" value=".3"></label><label>Zoom <input id="zoom" type="range" min="40" max="400" value="140"></label><button id="undo" class="btn" disabled>Ångra</button><button id="del" class="btn" disabled>Ta bort ton</button><button id="split" class="btn" disabled>Dela ton</button></div>
+  <canvas id="roll" tabindex="0" aria-label="Melodin. Dra toner för att flytta dem."></canvas>
+  <input id="scrub" type="range" min="0" step=".01" value="0" aria-label="Plats i låten">
+  <p class="note">Dra en ton för att flytta den, eller i kanten för att ändra längden. Dubbelklicka på en tom yta för en ny ton. Klicka på ett ackord högst upp för att byta det. Mellanslag spelar, piltangenterna flyttar vald ton och Delete tar bort.</p>
+  <section><h2>Sångtext</h2><p class="note">Hämtas från LRCLIB med artist och titel ovan. En UltraStar-fil (.txt) ger både melodi och text, och passas in mot sången automatiskt. Välj vid varje rad vem som sjunger den i en duett.</p><button id="fetch" class="btn">Hämta text</button><div id="lines"></div><button id="us" class="btn">Läs in UltraStar-fil</button><input id="usf" type="file" accept=".txt,text/plain" hidden><button id="add" class="btn">Lägg till rad vid spelhuvudet</button></section>
+  <script type="module" src="js/edit.js"></script>
+</body>
+</html>

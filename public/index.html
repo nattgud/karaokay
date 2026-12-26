@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="sv">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1b1035">
+  <meta name="robots" content="noindex">
+  <title>Karaokay</title>
+  <link rel="icon" type="image/svg+xml" href="icon.svg">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <form id="login" class="page mid" hidden><h1>Karaokay</h1><label>Lösenord<input id="pw" type="password" autocomplete="current-password" required></label><p class="err" role="alert"></p><button class="btn main">Logga in</button></form>
+
+  <form id="join" class="page mid" hidden>
+    <h1>Karaokay</h1>
+    <label>Ditt namn<input id="name" maxlength="14" autocomplete="nickname" required></label>
+    <label>Rumskod<input id="code" maxlength="4" autocapitalize="characters" autocomplete="off" placeholder="Lämna tomt för ett nytt rum"></label>
+    <p class="err" role="alert"></p><button id="join-go" class="btn main">Starta ett rum</button>
+  </form>
+
+  <main id="phone" class="page" hidden>
+    <header><b id="p-me"></b><span>Rum <b id="p-code"></b></span></header>
+    <p id="p-err" class="err" role="alert"></p>
+    <div id="p-lobby">
+      <section id="p-tv" class="box"><p>Öppna TV-vyn på en dator eller TV:</p><p class="url" id="p-tvurl"></p><button id="p-cast" class="btn" hidden>Visa på TV med Chromecast</button></section>
+      <section class="row"><button id="p-mic" class="btn main">Slå på mikrofonen</button></section>
+      <section id="p-levels" class="opt"><span>Svårighet</span><div id="p-level" class="seg"><button data-v="easy">Lätt</button><button data-v="normal">Medel</button><button data-v="hard">Svår</button></div></section>
+      <section id="p-host" class="box" hidden>
+        <p>Nästa låt: <b id="p-pick"></b></p>
+        <div class="opt"><span>Originalsången</span><div id="p-guide" class="seg"><button data-g="0">Av</button><button data-g="0.25">Svag</button><button data-g="0.6">Stark</button></div></div>
+        <label class="opt"><span>Spara mikrofonljudet på servern (för test)</span><input id="p-rec" type="checkbox"></label>
+        <button id="p-start" class="btn main">Starta låten</button><p id="p-why" class="note"></p>
+      </section>
+      <section id="p-qbox" class="box" hidden><h2>Kö</h2><p class="note">Den som lägger till låten sjunger den. Välj duett för att sjunga två.</p><ol id="p-queue" class="rows"></ol></section>
+      <div id="p-tabs" class="seg" role="tablist"><button role="tab" data-tab="lib" aria-selected="true">Låtar</button><button role="tab" data-tab="find" aria-selected="false">Lägg till</button></div>
+      <input id="p-filter" type="search" placeholder="Filtrera låtar" aria-label="Filtrera låtar" hidden>
+      <section id="p-lib"></section>
+      <section id="p-find" hidden>
+        <p id="p-off" class="err">Ingen analysdator är igång, så nya låtar kan inte läggas till just nu.</p>
+        <form id="p-search" class="row"><input id="p-q" type="search" placeholder="Artist och låt" aria-label="Sök på YouTube" required><button class="btn main">Sök</button></form>
+        <p class="note">Välj en version med sång. Spelet tar bort sången själv.</p>
+        <div id="p-hits"></div>
+        <label class="btn file"><span id="p-up">Ladda upp en ljudfil</span><input id="p-file" type="file" accept="audio/*,video/mp4"></label>
+      </section>
+      <details id="p-pcs" class="box" hidden><summary>Analysdatorer <span id="c-sum" class="dim"></span></summary>
+        <p class="note">De tar emot nya låtar och gör om dem till spel. Servern väljer den som blir klar först.</p><ul id="c-list" class="rows"></ul>
+        <label class="opt"><span>Var med i processorgruppen</span><input id="g-on" type="checkbox"></label><p id="g-info" class="note"></p>
+        <button id="c-add" class="btn">Koppla en dator</button>
+        <div id="c-how" hidden><ol class="steps"><li>Sätt dig vid datorn som ska hjälpa till (Windows).</li><li>Öppna PowerShell från startmenyn.</li><li>Klistra in raden och tryck Enter:</li></ol><code id="c-cmd"></code><button id="c-copy" class="btn">Kopiera raden</button><p class="note">Raden gäller i en timme och fungerar på flera datorer. Hämtningen är 3 till 8 GB. Sedan sköter datorn sig själv, även efter omstart.</p></div>
+      </details>
+      <section class="box"><h2>I rummet</h2><ul id="p-people" class="rows"></ul><button id="p-reset" class="btn" hidden>Nollställ ställningen</button></section>
+    </div>
+    <div id="p-play" hidden><p id="p-tip" class="note"></p><div id="p-pts" class="pts">0 %</div><p id="p-sub" class="note"></p><em id="p-fx" class="fx"></em><canvas id="p-lane"></canvas><button id="p-stop" class="btn">Avbryt låten</button></div>
+    <div id="p-result" hidden><h2>Resultat</h2><p id="p-done" class="note"></p><div id="p-duo" class="duo" hidden></div><ol id="p-list" class="list"></ol><button id="p-again" class="btn main">Fortsätt</button><p id="p-wait" class="note">Värden går vidare.</p></div>
+    <dialog id="p-song"><h2 id="d-title"></h2><p id="d-info" class="note"></p><h3>Topplista</h3><ol id="d-top" class="rows"></ol><div class="acts"><a id="d-edit" class="btn">Redigera</a><button id="d-redo" class="btn">Analysera om</button><button id="d-del" class="btn danger">Ta bort</button><button id="d-close" class="btn main">Stäng</button></div></dialog>
+  </main>
+
+  <main id="tv" hidden>
+    <section id="t-lobby"><div class="left"><h1>Karaokay</h1><p>Skanna koden med mobilen och sjung.</p><div id="t-song"></div><p id="t-qhead" class="head">Sedan</p><ol id="t-queue"></ol><ul id="t-players"></ul><p id="t-msg" class="err"></p></div><div class="right"><div id="t-qr"></div><p>Rumskod</p><div id="t-code"></div></div></section>
+    <section id="t-play" hidden><div id="t-scores"></div><canvas id="t-lane"></canvas><div id="t-lyr"><div id="t-dots"></div><p id="t-who"></p><p id="t-now"></p><p id="t-next"></p></div><div id="t-title"></div><div id="t-count"></div><div class="track"><i id="t-bar"></i></div></section>
+    <section id="t-result" hidden><div><h1>Resultat</h1><p id="t-done"></p><div id="t-duo" class="duo" hidden></div><ol id="t-list" class="list"></ol></div><aside><p id="t-tophead" class="head">Topplistan</p><ol id="t-top"></ol><p id="t-sumhead" class="head">Kvällens ställning</p><ol id="t-sum"></ol></aside></section>
+    <div id="t-unlock" hidden>Klicka en gång för att slå på ljudet</div>
+  </main>
+  <script src="vendor/qrcode.js"></script>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

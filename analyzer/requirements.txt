@@ -1,0 +1,11 @@
+demucs==4.0.1
+torchcrepe
+librosa
+soundfile
+requests
+imageio-ffmpeg
+yt-dlp[default]
+openai-whisper
+onnxruntime
+psutil
+deno

@@ -1,0 +1,26 @@
+{
+  "name": "karaokay",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Karaokay – sångspel med mobilen som mikrofon och TV:n som scen",
+  "type": "module",
+  "scripts": {
+    "start": "node tools/local.mjs",
+    "server": "node server/server.js",
+    "test": "node tools/test-score.mjs && node tools/test-ultrastar.mjs && node tools/test-jobs.mjs && node tools/test-group.mjs && node tools/test-dsp.mjs && node tools/test-net.mjs",
+    "build": "node tools/build.mjs",
+    "worker": "node tools/worker.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "express": "^4.22.3",
+    "selfsigned": "^2.4.1",
+    "socket.io": "^4.8.4"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "socket.io-client": "^4.8.4"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "name": "Karaokay",
+  "short_name": "Karaokay",
+  "description": "Karaoke på TV:n med mobilen som mikrofon. Pricka tonerna och få extra för egen stil, ensam eller i duett.",
+  "lang": "sv",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#1b1035",
+  "theme_color": "#7b2ff7",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

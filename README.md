@@ -1,0 +1,150 @@
+# Karaokay
+
+Karaoke hemma på TV:n, med mobilerna som mikrofoner. Sök upp en låt på YouTube, så tar spelet bort sången, letar fram melodi, ackord och text och ger poäng i procent för rätt ton och takt. Egna toner som passar ger stilpoäng. Sjung solo eller i duett, med upp till åtta i rummet.
+
+*Karaokay is a self-hosted karaoke scoring game. The interface is in Swedish.*
+
+## Välj hur du vill köra
+
+| | Passar för | Du behöver |
+| --- | --- | --- |
+| [**Hemma**](#hemma-på-en-dator) | Att prova, eller spela på samma wifi | En dator |
+| [**Egen server**](#egen-server) | Att spela var som helst, och med Chromecast | En Linux-server och en adress |
+
+Spelet har två delar: en liten **server** som alla ansluter till, och en eller flera **analysdatorer** som gör i ordning nya låtar. Servern klarar sig på en billig VPS. Analysdatorn är en vanlig Windows-dator, helst med Nvidia-kort. De kan vara samma dator.
+
+## Hemma på en dator
+
+1. Installera [Node.js](https://nodejs.org) (LTS).
+2. [Ladda ner Karaokay](https://github.com/nattgud/karaokay/archive/refs/heads/main.zip), packa upp och öppna mappen i en terminal.
+3. Kör `npm install` och sedan `npm start`.
+4. Öppna `http://localhost:3200/?tv` på TV:n eller datorn och skanna QR-koden med mobilen.
+
+Mobilen varnar för certifikatet första gången, eftersom datorn har skapat det själv. Mikrofonen kräver https, så gå vidare ändå. [Koppla sedan en analysdator](#koppla-en-analysdator) för att lägga till låtar. Öppna spelet på `http://localhost:3200` när du gör det.
+
+## Egen server
+
+1. Låt en adress, till exempel `karaoke.example.com`, peka på servern.
+2. Logga in på servern och kör:
+
+   ```
+   curl -fsSL https://raw.githubusercontent.com/nattgud/karaokay/main/install.sh | sh
+   ```
+
+3. Svara på frågorna. Skriptet installerar det som behövs, skaffar https-certifikat och visar adress och lösenord.
+
+Kör samma rad igen för att uppdatera. Låtar och resultat finns kvar. Lösenordet står i `~/karaokay/.env`.
+
+<details><summary>Egen webbserver</summary>
+
+Används port 80 eller 443 redan startar bara spelet, på `127.0.0.1:3200` eller nästa lediga port. Skicka trafiken dit. I nginx:
+
+```nginx
+location / {
+    proxy_pass http://127.0.0.1:3200;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_read_timeout 3600s;
+    client_max_body_size 160m;
+}
+```
+
+Ska spelet ligga i en undermapp, till exempel `/karaokay/`, lägger du till `proxy_set_header X-Karaokay-Path /karaokay;` och ett snedstreck sist i `proxy_pass`.
+</details>
+
+## Koppla en analysdator
+
+1. Logga in i spelet, starta ett rum och öppna **Analysdatorer**.
+2. Tryck på **Koppla en dator** och kopiera raden.
+3. Klistra in den i PowerShell på datorn som ska hjälpa till.
+
+Det är allt. Datorn hämtar det den behöver (3 till 8 GB, ingen administratör krävs), startar själv med Windows och uppdaterar sig när servern uppdateras. Koppla gärna flera. Varje låt går till den dator som blir klar först, med hänsyn till hur snabb och hur upptagen den är. Stängs en dator av tar en annan över.
+
+Med ett Nvidia-kort tar en låt ett par minuter. Utan kort fungerar det, men tar längre tid. Koppla bort en dator med ✕ i samma lista.
+
+## Processorgruppen
+
+Servrar som är med hjälper varandra att göra i ordning låtar. Du väljer själv vid installationen eller under **Analysdatorer**.
+
+- Du får hjälp när inga egna datorer är igång. Du behöver alltså ingen egen analysdator för att börja.
+- Dina datorer hjälper andra när de är lediga. Dina egna låtar går alltid först, och du kan undanta enskilda datorer.
+- Datorn som hjälper hämtar låten från YouTube via sitt eget nät.
+- Bara YouTube-id, låtens titel och sökord skickas. Filer som ni laddar upp, namn, röster och resultat lämnar aldrig din server.
+- Varje server får göra 40 låtar per dygn. Navet sparar inte låtarna.
+
+Navet är som standard `https://anderssondavid.se/karaokay`. Vill du ha en egen grupp startar du en server med `GROUP_HUB=1` och anger dess adress i `GROUP_URL` på de andra.
+
+## Funktioner
+
+- Sök på YouTube från mobilen eller ladda upp en fil. Välj en version med sång.
+- Sångtext från [LRCLIB](https://lrclib.net) (gratis, ingen nyckel). Artist och titel skickas dit. Texten tidsätts ord för ord med det Whisper hör i låten, och finns ingen text som stämmer används Whispers egen.
+- Solo eller duett. I en duett turas sångarna om och sjunger refrängen ihop. Vem som sjunger vilken rad går att ändra i redigeraren.
+- Låtkö som alla kan fylla på, tre svårighetsgrader, topplista per låt och kvällens ställning.
+- UltraStar-filer (.txt): läs in en färdig melodi med text i redigeraren. Filen passas in mot sången, även om den är gjord för en annan video eller tonart.
+- Redigerare för melodi, ackord, tonart och text: tryck på ⋯ vid låten och välj Redigera. Bäst på dator. Originalet sparas som `original.json` i låtens mapp.
+
+## Utveckla
+
+`npm test` kör alla tester. Vill du köra analysen direkt från projektmappen:
+
+```
+py -3.13 -m venv analyzer/.venv
+analyzer/.venv/Scripts/python -m pip install torch==2.7.1 torchaudio==2.7.1 --index-url https://download.pytorch.org/whl/cu128
+analyzer/.venv/Scripts/python -m pip install -r analyzer/requirements.txt
+```
+
+
+## Poäng i procent
+
+- **100 %** är hela sången prickad: rätt ton (tre fjärdedelar) och rätt takt (en fjärdedel), ton för ton. Orena toner ger mindre. Oktaven spelar ingen roll.
+- **Stil** läggs ovanpå, högst 50 %. Den ges för egna toner som passar ackordet (mest) eller skalan (mindre), medan det sjungs eller strax före och efter. Stilen skalas med procenten: den som prickar halva låten får halva stilen.
+- En egen ton i sångens takt kan ersätta melodins, om melodin sjungs runt omkring.
+- Intro, solon och pauser ger ingenting. Samma egna ton om och om igen tappar i värde.
+- Toner som analysen är osäker på syns svagt och räknas inte.
+
+Ackorden kommer från [ChordMini](https://github.com/ptnghia-j/ChordMini) (MIT, 17 MB, hämtas en gång) och tonarten jämförs med MusicBrainz och AcousticBrainz (gratis, ingen nyckel). Artist och titel skickas dit. Är tjänsterna nere avgör ljudet. Låtar från äldre versioner behöver analyseras om: tryck på ⋯ och välj Analysera om.
+
+## Så är det byggt
+
+| Fil | Innehåll |
+| --- | --- |
+| `server/dsp` | Ljudkedjan: kalibrering, borträkning av TV-ljudet, tonhöjd |
+| `server/score.js` | Poängreglerna |
+| `server/match.js` | En låt: jämför sångarna och stoppar överhörning |
+| `server/rooms.js` | Rum och spelets förlopp |
+| `server/library.js`, `server/scores.js` | Låtbiblioteket och topplistorna |
+| `server/jobs.js`, `server/computers.js` | Jobbkön, valet av dator och kopplingen av nya datorer |
+| `server/group.js` | Processorgruppen |
+| `analyzer/` | Sökning, hämtning och låtanalys. Ansluter ut till servern. `install.ps1` är raden man klistrar in. |
+| `public/` | Mobil- och TV-vyn, och redigeraren |
+
+TV:n spelar fyra korta svep före låten. Servern letar upp dem i varje mobils ljud och mäter fördröjningen och hur starkt TV:n hörs.
+
+## Testa
+
+```
+npm test                                  # ljudkedjan i ett simulerat rum, och hela flödet över nätet
+node tools/song-check.mjs <låt-id>        # låter originalsångaren sjunga en analyserad låt
+node tools/test-score.mjs [låt-id]         # testar poängreglerna och kända sätt att fuska
+node tools/replay.mjs data/takes/<mapp>   # räknar om poängen för en sparad inspelning
+node tools/latency.mjs 256 2               # mäter tiden från röst till TV med två sångare
+```
+
+## Publicera från Windows
+
+`deploy.ps1` skickar projektet från en Windows-dator till en server som redan har Docker och nginx.
+
+1. Kopiera `deploy.example.json` till `deploy.json` och fyll i server, domän och ett lösenord för spelet. `workerKey` skapas automatiskt.
+2. Prova utan att röra servern: `.\deploy.ps1 -DryRun`
+3. Publicera: `.\deploy.ps1`
+   Med `listing` ifyllt (`…/public_html/karaokay`) syns spelet också på en sida som listar mappar med ett manifest.
+4. Första gången: lägg till raden `include /etc/nginx/snippets/karaokay.conf;` i domänens server-block, om skriptet ber om det.
+5. Koppla en analysdator i spelet, se ovan.
+
+Låtar och topplistor ligger i `<stack>/data` och rörs aldrig av skriptet. Den som skannar QR-koden kommer in i rummet utan lösenord, men kan inte redigera eller ta bort låtar.
+
+Chromecast: öppna spelet i Chrome på Android eller dator och tryck på "Visa på TV med Chromecast". iPhone kan inte starta TV:n men kan vara med och sjunga.

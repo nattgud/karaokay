@@ -1,0 +1,77 @@
+// Jobbkön till analysdatorerna. De frågar efter jobb (long poll), så inga portar behöver öppnas hemma.
+// Varje låt går till den dator som väntas bli klar först: snabb och ledig vinner, men en upptagen snabb dator kan slå en ledig långsam.
+import crypto from 'crypto';
+
+export class Jobs {
+  constructor(speeds) { this.jobs = new Map(); this.pcs = new Map(); this.speeds = speeds || { get: () => null, set: () => {} }; this.onChange = () => {}; this.onPcs = () => {}; setInterval(() => this.sweep(), 1000).unref(); }
+  get online() { return [...this.pcs.values()].some((p) => this.up(p)); }
+  up(p) { return p.wait.search || p.wait.song || Date.now() - p.seen < (this.active(p) ? 90000 : 12000); }
+  active(p) { return [...this.jobs.values()].find((j) => j.kind === 'song' && j.state === 'active' && j.by === p.id); }
+  // Datorn berättar om sig själv vid varje fråga
+  hello(id, i = {}) {
+    let p = this.pcs.get(id); const fresh = !p || !this.up(p); if (!p) this.pcs.set(id, (p = { id, wait: {} })); const n = (x, a, z, d) => (Number.isFinite(x) ? Math.max(a, Math.min(z, x)) : d);
+    if ('name' in i) Object.assign(p, { name: String(i.name).slice(0, 40), gpu: String(i.gpu || '').slice(0, 60), away: !!i.away, bench: n(i.speed, 0.02, 100, 2), load: n(i.load, 0, 1, 0), cramped: !!i.cramped }); p.seen = Date.now(); if (fresh) this.onPcs(); return p;
+  }
+  speed(p) { return this.speeds.get(p.id) || p.bench || 2; } // sekunder per sekund musik
+  need(p, j) { return (20 + (j.data.duration || 240) * this.speed(p)) * (p.cramped ? 4 : 1) / (1 - 0.75 * (p.load || 0)); }
+  left(p) { const j = this.active(p); if (!j) return 0; const all = this.need({ ...p, load: 0, cramped: false }, j), gone = (Date.now() - j.start) / 1000; return Math.max(all - gone, all * 0.1); }
+  // Egna låtar görs av egna datorer. Gruppens datorer tar dem bara när ingen egen är igång, och aldrig uppladdade filer.
+  can(p, j) { if (p.away && (j.data.upload || p.id === `grupp-${j.data.group}` || (p.id === 'gruppen' && j.data.group))) return false; if (j.data.group) return p.away || this.speeds.share?.(p.id); return !p.away || ![...this.pcs.values()].some((x) => !x.away && x.name !== undefined && this.up(x)); }
+  helpers(but) { return [...this.pcs.values()].filter((p) => p.id !== but && p.id !== 'gruppen' && this.up(p) && (p.away || this.speeds.share?.(p.id))).length; }
+  spare() { if ([...this.jobs.values()].some((j) => j.kind === 'song' && j.state === 'queued')) return null; return [...this.pcs.values()].filter((p) => !p.away && p.wait.song && this.speeds.share?.(p.id) && !(p.load > 0.5) && !p.cramped).sort((a, b) => this.speed(a) - this.speed(b))[0] || null; }
+  cancel(id) { const j = this.jobs.get(id); if (!j) return; if (['queued', 'active'].includes(j.state)) { j.state = 'failed'; j.no(new Error('Avbruten')); } this.jobs.delete(id); this.onChange(j); }
+  // Planerar kön: varje låt till den som blir klar först. Ger ut dem vars dator väntar just nu.
+  plan() {
+    const on = [...this.pcs.values()].filter((p) => p.name !== undefined && this.up(p)), at = new Map(on.map((p) => [p.id, this.left(p)])), out = new Map();
+    for (const j of [...this.jobs.values()].sort((a, b) => !!a.data.group - !!b.data.group)) { // egna låtar först
+      if (j.kind !== 'song' || j.state !== 'queued') continue; const ok = on.filter((p) => this.can(p, j)); let l = ok.filter((p) => !j.tried.has(p.id)); if (!l.length) l = ok; if (!l.length) continue;
+      const best = l.reduce((a, b) => (at.get(b.id) + this.need(b, j) < at.get(a.id) + this.need(a, j) ? b : a)); if (!at.get(best.id) && !out.has(best.id)) out.set(best.id, j); at.set(best.id, at.get(best.id) + this.need(best, j)); j.plan = best.id;
+    }
+    return out;
+  }
+  deal() {
+    for (const [id, j] of this.plan()) { const p = this.pcs.get(id); if (p.wait.song) p.wait.song(this.take(j, p)); }
+    for (const j of this.jobs.values()) if (j.kind === 'search' && j.state === 'queued') { const l = [...this.pcs.values()].filter((p) => p.wait.search && this.can(p, j)).sort((a, b) => !!this.active(a) - !!this.active(b) || (a.load || 0) - (b.load || 0)); if (l.length) l[0].wait.search(this.take(j, l[0])); }
+  }
+  add(kind, data) {
+    const same = kind === 'song' && [...this.jobs.values()].find((j) => j.data.songId === data.songId && ['queued', 'active'].includes(j.state)); if (same) return same;
+    const j = { id: crypto.randomUUID(), kind, data, state: 'queued', step: 'Väntar på en ledig dator', pct: 0, at: Date.now(), tried: new Set() };
+    j.done = new Promise((ok, no) => { j.ok = ok; j.no = no; }); j.done.catch(() => {});
+    this.jobs.set(j.id, j); this.deal(); this.onChange(j); return j;
+  }
+  take(j, p) { j.state = 'active'; j.at = j.start = Date.now(); j.by = p.id; j.pc = p.name; j.step = 'Startar'; this.onChange(j); this.onPcs(); return { id: j.id, kind: j.kind, ...j.data }; }
+  // Ger nästa jobb till datorn, eller null efter ms millisekunder
+  next(kind, p, ms, gone) {
+    p.wait[kind]?.(null);
+    return new Promise((ok) => {
+      const fn = (x) => { clearTimeout(t); if (p.wait[kind] === fn) p.wait[kind] = null; p.seen = Date.now(); ok(x); }, t = setTimeout(() => fn(null), ms);
+      p.wait[kind] = fn; gone(() => fn(null)); this.deal();
+    });
+  }
+  owns(id, by) { const j = this.jobs.get(id); return !!j && j.state === 'active' && j.by === by; }
+  dismiss(id) { const j = this.jobs.get(id); if (j?.state === 'failed') { this.jobs.delete(id); this.onChange(j); } }
+  progress(id, by, step, pct) { if (!this.owns(id, by)) return false; const j = this.jobs.get(id); j.at = Date.now(); if (step) { j.step = String(step).slice(0, 120); j.pct = Number(pct) || 0; this.onChange(j); } return true; }
+  finish(id, by, result, secs) {
+    if (!this.owns(id, by)) return; const j = this.jobs.get(id); j.state = 'done'; j.pct = 100; j.step = 'Klar'; j.at = Date.now();
+    if (j.kind === 'song' && secs > 30) { const p = this.pcs.get(by), v = Math.max(0.05, ((Date.now() - j.start) / 1000 - 20) / secs), o = this.speeds.get(by); if (p && !(p.load > 0.5)) this.speeds.set(by, o ? o * 0.6 + v * 0.4 : v); } // lär sig hur snabb datorn är på riktigt
+    j.ok(result); this.onChange(j); this.onPcs(); this.deal();
+  }
+  // Misslyckas en dator får en annan försöka, om det finns någon
+  fail(id, by, msg) {
+    const j = this.jobs.get(id); if (!j || !['queued', 'active'].includes(j.state) || (by && !this.owns(id, by))) return; if (j.by) j.tried.add(j.by);
+    if (j.kind === 'song' && j.by && j.tried.size < 3 && [...this.pcs.values()].some((p) => p.name !== undefined && this.up(p) && this.can(p, j) && !j.tried.has(p.id))) { Object.assign(j, { state: 'queued', by: null, pc: null, pct: 0, step: 'Försöker på en annan dator', at: Date.now() }); this.onChange(j); this.onPcs(); return this.deal(); }
+    j.state = 'failed'; j.step = String(msg).slice(0, 300); j.at = Date.now(); j.no(new Error(j.step)); this.onChange(j); this.onPcs();
+  }
+  sweep() {
+    const now = Date.now(), was = this.was, on = [...this.pcs.values()].filter((p) => this.up(p)).map((p) => p.id).join(); this.was = on; if (was !== undefined && was !== on) this.onPcs();
+    for (const j of this.jobs.values()) {
+      if (j.state === 'active' && now - j.at > 90000) this.fail(j.id, null, 'Analysdatorn slutade svara');
+      if (j.kind === 'search' && j.state === 'queued' && now - j.at > 25000) this.fail(j.id, null, 'Ingen analysdator är igång');
+      if (['done', 'failed'].includes(j.state) && now - j.at > 600000) this.jobs.delete(j.id);
+    }
+    this.deal();
+  }
+  drop(id) { const p = this.pcs.get(id); if (!p) return; const j = this.active(p); p.wait.song?.(null); p.wait.search?.(null); this.pcs.delete(id); if (j) this.fail(j.id, null, 'Datorn kopplades bort'); this.onPcs(); }
+  songs() { return [...this.jobs.values()].filter((j) => j.kind === 'song' && !j.data.group && (j.state !== 'done')).map((j) => ({ id: j.id, songId: j.data.songId, title: j.data.title, state: j.state, step: j.step, pct: j.pct, yt: j.data.yt, pc: j.pc })); }
+  state(id) { const p = this.pcs.get(id); if (!p || !this.up(p)) return { on: false }; const j = this.active(p); return { on: true, gpu: p.gpu, load: p.load, min: Math.max(1, Math.round((20 + 240 * this.speed(p)) / 60)), ...(j ? { song: j.data.group ? 'en låt åt gruppen' : j.data.title, pct: j.pct } : {}) }; }
+}
