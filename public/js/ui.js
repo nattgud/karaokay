@@ -2,7 +2,7 @@ export const $ = (s) => document.querySelector(s), $$ = (s) => [...document.quer
 export const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 export const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 export const LEVELS = { easy: 'Lätt', normal: 'Medel', hard: 'Svår' };
-const RANKS = [[100, 5, 'Legend'], [85, 4, 'Stjärna'], [65, 3, 'Solist'], [45, 2, 'Körsångare'], [20, 1, 'Duschsångare'], [0, 0, 'Uppvärmning']];
+const RANKS = [[92, 5, 'Legend'], [75, 4, 'Stjärna'], [55, 3, 'Solist'], [35, 2, 'Körsångare'], [15, 1, 'Duschsångare'], [0, 0, 'Uppvärmning']];
 export const rank = (n) => { const [, stars, name] = RANKS.find((r) => n >= r[0]); return { stars, name }; };
 export const stars = (n) => { const s = rank(n).stars; return `<span class="stars" role="img" aria-label="${s} av 5 stjärnor">${'★'.repeat(s)}<i>${'★'.repeat(5 - s)}</i></span>`; };
 // Poängen i ord: grunden i procent och stilen ovanpå

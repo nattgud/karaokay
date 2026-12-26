@@ -4,10 +4,15 @@
 import { HOP } from './dsp/singer.js';
 import { noteParts } from '../public/js/parts.js';
 
-// Svårighetsgrad: hur långt fel tonen får vara (halvtoner) för full och ingen poäng, och hur strängt renheten bedöms
-export const LEVELS = { easy: { zero: 1.5, ramp: 1, pure: 1.4, beat: 1.5 }, normal: { zero: 1, ramp: 0.75, pure: 1, beat: 1 }, hard: { zero: 0.7, ramp: 0.55, pure: 0.7, beat: 0.7 } };
+// Svårighetsgrad. Mobilens mikrofon tappar bitar av sången, så gränserna är medvetet generösa.
+// zero: så många halvtoner fel ger noll. ramp: från noll till full poäng. pure: hur snällt renheten bedöms. beat: hur snällt takten bedöms.
+// fill: så stor del av tonen måste höras (konsonanter och andning får plats). hole: så långa luckor (s) fylls i. bad: minus för fel ton mitt i melodins. snap: så mycket av felet som syns på TV:n
+export const LEVELS = {
+  easy: { zero: 2.2, ramp: 1.3, pure: 1.6, beat: 2, fill: .45, hole: .25, bad: 1, snap: 0.2 },
+  normal: { zero: 1.6, ramp: 1.0, pure: 1.2, beat: 1.5, fill: .5, hole: .2, bad: 1, snap: 0.45 },
+  hard: { zero: 1.05, ramp: .8, pure: 0.9, beat: 1, fill: .55, hole: .1, bad: 1, snap: 1 },
+};
 export const STYLE = 50; // så många procent kan stilen som mest ge ovanpå
-const FILL = 0.6; // så stor del av tonen måste sjungas: konsonanter och andning får plats
 const PITCH = 0.75, OWN = { chord: 0.85, scale: 0.5 }; // tonens del av varje ton (resten är takten), och vad en egen ton i rätt takt är värd i stället för melodins
 const clamp = (x) => Math.max(0, Math.min(1, x));
 export const fold = (d) => { d = ((d % 12) + 12) % 12; return Math.min(d, 12 - d); }; // oktaven spelar ingen roll
@@ -37,10 +42,11 @@ export class Scorer {
   melodyAt(t, list = this.mine) { const i = at(list, t), n = list[i]; return n && t < n.t + n.d ? n : null; }
   // 1 = mitt i tonen, 0 = en halvton fel eller mer. Upp till 80 ms för tidigt eller sent är okej, mindre för korta toner.
   melody(t, midi) {
-    const x = this.melodyAt(t); if (!x) return 0;
+    const x = this.melodyAt(t); if (!x) return 0; const raw = !x.e && this.s.raw; // förenklad melodi: originalets toner är också rätt
     let d = 12; const c = this.s.contour, own = x.e, z = Math.min(0.08, x.d * 0.25); // e: ändrad i redigeraren, då gäller inte originalsången
     for (const o of [-z, -z / 2, 0, z / 2, z]) {
       const n = this.melodyAt(t + o); if (n) d = Math.min(d, fold(midi - n.m - this.tuning));
+      const w = raw && this.melodyAt(t + o, raw); if (w) d = Math.min(d, fold(midi - w.m - this.tuning));
       const v = c && !own && c.midi[Math.round((t + o) / c.hop)]; if (v && Math.abs(v - this.tuning - x.m) < 0.35) d = Math.min(d, fold(midi - v)); // originalsångarens egen ton, men inte glidningar till andra toner
     }
     return clamp((this.lv.zero - d) / this.lv.ramp);
@@ -65,7 +71,8 @@ export class Scorer {
       if (n && (t - n.last > 0.06 || Math.abs(midi - median(n.f.slice(-7).map((x) => x.midi))) > 0.75)) fx = this.close();
       if (!this.note) this.note = { t, f: [] };
       this.note.f.push({ trust, midi, cr, h: this.sung(t) ? h : null, slot }); this.note.last = t;
-      if (slot) { slot.good += cr * HOP; if (cr > 0) slot.len += HOP; else if (t > slot.n.t + 0.08) slot.bad += HOP / 2; if (cr > 0.4) slot.on ??= slot.gap ? this.note.t : t; } // efter en paus räknas när man verkligen började. bad: fel toner mitt i melodins ton drar ner den
+      if (slot && cr > 0) { const g = t - slot.last - HOP; if (g > HOP / 2 && g <= this.lv.hole) { slot.good += cr * g; slot.len += g; } slot.last = t; } // mikrofonen tappade en bit av tonen
+      if (slot) { slot.good += cr * HOP; if (cr > 0) slot.len += HOP; else if (t > slot.n.t + 0.08) slot.bad += HOP * this.lv.bad; if (cr > 0.4) slot.on ??= slot.gap ? this.note.t : t; } // efter en paus räknas när man verkligen började. bad: fel toner mitt i melodins ton drar ner den
     } else if (this.note && t - this.note.last > 0.06) fx = this.close();
     return { kind, fx };
   }
@@ -99,12 +106,12 @@ export class Scorer {
   }
   // Procent av de toner som passerat vid tiden t (hela låten: Infinity)
   score(t = this.t) {
-    let w = 0, hit = 0, time = 0, sum = 0; const L = this.slots, m = L.map((x) => (x.len ? clamp(x.len / (x.n.d * FILL)) * clamp(x.good / (x.len + x.bad) / 0.88) : 0)), N = 6; let near = 0, nw = 0;
+    let w = 0, hit = 0, time = 0, sum = 0; const L = this.slots, m = L.map((x) => (x.len ? clamp(x.len / (x.n.d * this.lv.fill)) * clamp(x.good / (x.len + x.bad) / 0.88) : 0)), N = 6; let near = 0, nw = 0;
     const add = (k, s) => { if (k >= 0 && k < L.length) { if (m[k] > 0.7) near += s * L[k].w; nw += s * L[k].w; } }; for (let k = 0; k < N; k++) add(k, 1);
     for (let k = 0; k < L.length; k++) {
       const x = L[k]; add(k + N, 1); add(k - N - 1, -1);
       if (x.n.t + x.n.d > t) break;
-      const anchor = clamp((near / Math.max(nw, 0.01) - 0.4) / 0.3), a = clamp(m[k] + (x.own * anchor) / (x.n.d * FILL)); // m: hur stor del av tonen som sjöngs gånger hur ren den var. Konsonanter och andning får plats. anchor: egna toner fyller bara ut en melodi som sjungs runt omkring
+      const anchor = clamp((near / Math.max(nw, 0.01) - 0.4) / 0.3), a = clamp(m[k] + (x.own * anchor) / (x.n.d * this.lv.fill)); // m: hur stor del av tonen som sjöngs gånger hur ren den var. Konsonanter och andning får plats. anchor: egna toner fyller bara ut en melodi som sjungs runt omkring
       const b = x.on === null ? 0 : clamp(1 - (Math.abs(x.on - x.n.t) - 0.12 * this.lv.beat) / (0.25 * this.lv.beat)) * Math.min(1, a * 2);
       w += x.w; hit += a * x.w; time += b * x.w; sum += (PITCH * a + (1 - PITCH) * b) * x.w;
     }

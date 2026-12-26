@@ -1,6 +1,8 @@
 // Testar poängreglerna utan ljud: lönar det sig att sjunga låten, och går det att fuska?   node tools/test-score.mjs [låt-id]
 import fs from 'fs';
 import { demoSong } from '../server/demo.js';
+import { Match } from '../server/match.js';
+import { simplify } from '../server/simplify.js';
 import { Scorer } from '../server/score.js';
 import { HOP } from '../server/dsp/singer.js';
 const intro = (() => { const s = structuredClone(demoSong()), D = 30, mv = (l) => l.map((x) => ({ ...x, t: x.t + D })); return { ...s, duration: s.duration + D, beats: [...Array.from({ length: 60 }, (_, i) => i / 2), ...s.beats.map((b) => b + D)], notes: mv(s.notes), lyrics: [], chords: [...Array.from({ length: 15 }, (_, i) => ({ ...s.chords[i % 3], t: i * 2, d: 2 })), ...mv(s.chords)] }; })(); // testlåten med 30 s intro
@@ -15,8 +17,11 @@ let bad = 0; const R = {}, ok = (n, r, c, why) => { R[n] = r; if (!c(r)) bad++; 
 ok('perfekt sång', run(mel), (r) => r.pct === 100 && r.total === 100);
 ok('perfekt sång, en oktav ner', run((t) => mel(t) && mel(t) - 12), (r) => r.pct === 100);
 ok('halva sången, sedan tyst', run((t) => (t < (first + s.notes.at(-1).t) / 2 ? mel(t) : null)), (r) => r.pct > 35 && r.pct < 65);
-ok('rätt toner, 0,3 s för sent', run((t) => mel(t - 0.3)), (r) => r.total < 95);
-ok('en halvton fel', run((t) => mel(t) && mel(t) + 1), (r) => r.total < 35);
+ok('rätt toner, 0,4 s för sent', run((t) => mel(t - 0.4)), (r) => r.time < 95 && r.total < 100);
+ok('en halvton fel: förlåts till stor del', run((t) => mel(t) && mel(t) + 1), (r) => r.total > 50 && r.total < 90);
+ok('två halvtoner fel', run((t) => mel(t) && mel(t) + 2), (r) => r.total < 35);
+ok('mikrofonen tappar var tredje bit av sången', run((t) => (t % 0.3 < 0.1 ? null : mel(t))), (r) => r.total >= 97);
+ok('hoppar mellan slumptoner, lätt', (() => { let x = 7, k = 0, m = 60; return run(() => { if (k-- < 1) { k = 20; x = (x * 16807) % 2147483647; m = 52 + (x % 18); } return m; }, 'easy'); })(), (r) => r.total < 75);
 ok('var fjärde ton byts mot en egen i ackordet', run(alt(4)), (r) => r.total > 103);
 ok('varannan ton byts mot en egen i ackordet', run(alt(2)), (r) => r.total > 70);
 ok('alla toner byts, melodin sjungs aldrig', run(alt(1)), (r) => r.total < 60);
@@ -28,5 +33,12 @@ ok('perfekt sång + ackordtoner utanför sången', run((t) => mel(t) ?? (sung(t)
 ok('en enda ton hela låten', run(() => 60 + tu + s.key.pcs[0]), (r) => r.total < 40);
 for (const st of [0.25, 0.5, 1]) ok(`struntar i sången, ackordtoner var ${st} s`, run(arp(st)), (r) => r.total < 75 && r.total < R['varannan ton byts mot en egen i ackordet'].total);
 { const h = (t) => (t < (first + s.notes.at(-1).t) / 2 ? alt(4)(t) : null), a = run(h), b = R['var fjärde ton byts mot en egen i ackordet']; ok('halva sången med egna toner: ungefär halva stilen', a, () => a.style < b.style * 0.6); }
-{ const a = run((t) => mel(t) && mel(t) + 0.5, 'easy').pct, b = run((t) => mel(t) && mel(t) + 0.5).pct, c = run((t) => mel(t) && mel(t) + 0.5, 'hard').pct; if (!(a > b && b > c)) bad++; console.log(`${a > b && b > c ? '  ok ' : ' FEL '} 50 cent fel: lätt ${a} %, medel ${b} %, svår ${c} %`); }
+{ const a = run((t) => mel(t) && mel(t) + 1.2, 'easy').pct, b = run((t) => mel(t) && mel(t) + 1.2).pct, c = run((t) => mel(t) && mel(t) + 1.2, 'hard').pct; if (!(a > b && b > c)) bad++; console.log(`${a > b && b > c ? '  ok ' : ' FEL '} 1,2 halvtoner fel: lätt ${a} %, medel ${b} %, svår ${c} %`); }
+{ // Rensning och förenkling
+  const w = (t, d) => ({ t, d, w: 'x' }), N = [], W = []; for (let i = 0; i < 40; i++) { N.push({ t: i, d: 0.3, m: 60 + (i % 3) }, { t: i + 0.3, d: 0.08, m: 63 }, { t: i + 0.4, d: 0.4, m: 62 }); W.push(w(i, 0.8)); } N.push({ t: 45, d: 0.1, m: 71 }, { t: 50, d: 0.12, m: 48 }, { t: 60, d: 0.9, m: 64 }, { t: 61, d: 0.6, m: 65 }); N.splice(4, 0, { t: 1.29, d: 0.09, m: 80 }); N.sort((a, b) => a.t - b.t);
+  const x = { notes: N, lyrics: [{ words: W }] }, [e, n, h] = ['easy', 'normal', 'hard'].map((l) => simplify(x, l)), say = (c, m) => { if (!c) bad++; console.log(`${c ? '  ok ' : ' FEL '} ${m}`); };
+  say(e.notes.length < n.notes.length && n.notes.length <= h.notes.length && h.notes.length < N.length, `lättare nivå ger färre toner: ${e.notes.length}, ${n.notes.length}, ${h.notes.length} av ${N.length}`); say(![45, 50].some((t) => h.notes.some((y) => y.t === t)) && !h.notes.some((y) => y.m === 80), 'ensamma korta toner och hopp försvinner'); say(h.notes.some((y) => y.t === 60), 'en längre ramsa utan text är kvar'); say([e, n, h].every((s) => s.notes.every((y, i) => !i || y.t >= s.notes[i - 1].t + s.notes[i - 1].d - 0.002)), 'tonerna överlappar inte'); say(N[4].m === 80 || N.some((y) => y.m === 80), 'originalet ändras inte'); }
+{ // Bruset i mikrofonen: korta knäpp ritas och räknas inte, en hållen ton gör det
+  const m = new Match(s, null, 0); m.add(1, 'normal'); const p = m.p.get(1), n0 = s.notes[0], put = (t, midi) => p.frames.push({ t, midi, m0: midi, rms: 0.1, trust: 99, quick: { t, midi } }); let t = n0.t; for (let i = 0; i < 40; i++) put(t += HOP, i % 4 < 2 ? 50 + ((i * 7) % 20) : null); const a = m.fresh(1); m.step(99, true); const good = m.p.get(1).scorer.score(Infinity).hit; for (let i = 0; i < 10; i++) put(t += HOP, n0.m + tu); const b = m.fresh(1);
+  const c = a.every((f) => f[1] === null) && good === 0 && b.filter((f) => f[1] !== null).length === 10; if (!c) bad++; console.log(`${c ? '  ok ' : ' FEL '} knäpp och brus syns inte och ger inga poäng, en hållen ton syns från början`); }
 console.log(bad ? `${bad} fel` : 'Allt stämmer'); process.exitCode = bad ? 1 : 0;

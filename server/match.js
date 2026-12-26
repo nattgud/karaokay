@@ -1,6 +1,6 @@
 // En låt som sjungs: tar emot mobilernas ljud, jämför sångarna med varandra och delar ut poäng.
 import { Singer, RATE } from './dsp/singer.js';
-import { Scorer, fold } from './score.js';
+import { Scorer, LEVELS, fold } from './score.js';
 import { chirp, CHIRPS } from '../public/js/chirp.js';
 
 const CH = chirp(RATE);
@@ -19,9 +19,9 @@ export function makeRef(back, voc, guide) {
 export class Match {
   constructor(song, ref, t0) { this.song = song; this.ref = ref; this.t0 = t0; this.p = new Map(); }
   add(id, level, part) {
-    const p = { frames: [], done: 0, shown: 0, gone: [], scorer: new Scorer(this.song, level, part), fx: [], cal: null, online: true, blocked: 0, voiced: 0 };
+    const p = { frames: [], done: 0, shown: 0, gone: [], lv: LEVELS[level] || LEVELS.normal, run: [], sure: false, scorer: new Scorer(this.song, level, part), fx: [], cal: null, online: true, blocked: 0, voiced: 0 };
     const known = [...this.p.values()].filter((x) => x.cal?.ok).map((x) => x.cal.delay);
-    p.singer = new Singer({ ref: this.ref, t0: this.t0, fallback: known[0] ?? null, onFrame: (f) => p.frames.push(f), onCalibrated: (c) => { p.cal = c; } });
+    p.singer = new Singer({ ref: this.ref, t0: this.t0, fallback: known[0] ?? null, onFrame: (f) => { f.m0 = f.midi; p.frames.push(f); }, onCalibrated: (c) => { p.cal = c; } });
     this.p.set(id, p);
   }
   push(id, first, t, pcm) { this.p.get(id)?.singer.push(first, t, pcm); }
@@ -30,8 +30,9 @@ export class Match {
     const heads = [...this.p.values()].filter((p) => p.online).map((p) => p.frames.at(-1)?.t ?? -1);
     const until = flush ? Infinity : Math.max(now - 1.5, Math.min(...heads, Infinity));
     for (const [id, p] of this.p) {
-      while (p.done < p.frames.length && p.frames[p.done].t <= until) {
+      while (p.done < p.frames.length && p.frames[p.done].t <= until && (flush || p.done + 3 < p.frames.length || now - p.frames[p.done].t > 1.5)) {
         const f = p.frames[p.done++];
+        if (f.midi !== null && !this.steady(p.frames, p.done - 1)) f.midi = null; // knäpp och brus
         if (f.midi !== null) { p.voiced++; if (this.leaks(id, f)) { f.midi = null; f.blocked = true; if (p.done <= p.shown) p.gone.push(+f.quick.t.toFixed(3)); } }
         if (f.blocked) p.blocked++;
         const r = p.scorer.frame(f); if (r.fx) p.fx.push(r.fx);
@@ -39,6 +40,8 @@ export class Match {
     }
     if (flush) for (const p of this.p.values()) p.scorer.close();
   }
+  // En röst håller tonen i minst fyra steg (64 ms). Brus hoppar runt.
+  steady(F, i) { let n = 1; for (const d of [-1, 1]) for (let k = 1, m = F[i].m0; k < 4; k++) { const x = F[i + d * k]?.m0; if (x == null || Math.abs(x - m) > 1.2) break; m = x; n++; } return n >= 4; }
   // Samma ton mycket starkare i en annan mobil: det är grannen som hörs
   leaks(id, f) {
     for (const [o, q] of this.p) {
@@ -52,9 +55,15 @@ export class Match {
   // Nya toner, direkt när ljudet kommit. Bara för bilden: poängen räknas i step(), när sångarna kunnat jämföras.
   fresh(id) {
     const p = this.p.get(id), r = []; if (!p) return r;
-    for (; p.shown < p.frames.length; p.shown++) {
-      const { t, midi } = p.frames[p.shown].quick, on = midi !== null;
-      r.push([+t.toFixed(3), on ? +midi.toFixed(2) : null, on ? (p.scorer.melody(t, midi) > 0.4 ? 'hit' : (p.scorer.sung(t) && p.scorer.harmony(t, midi)) || 'miss') : null]);
+    const put = (f, on) => {
+      const { t, midi } = f.quick, s = p.scorer, kind = on && !f.blocked ? (s.melody(t, midi) > 0.4 ? 'hit' : s.sung(t) ? s.harmony(t, midi) || 'miss' : null) : null; let m = midi; // det som hörs när ingen sång pågår ritas inte
+      if (kind === 'hit') { const n = s.melodyAt(t), c = n.m + s.tuning, d = ((((midi - c) % 12) + 18) % 12) - 6; m = c + d * p.lv.snap; } // träffar dras mot tonen, mer ju lättare nivå
+      r.push([+t.toFixed(3), kind ? +m.toFixed(2) : null, kind]);
+    };
+    for (; p.shown < p.frames.length; p.shown++) { // en ny ton visas först när den har hållits i tre steg, och ritas då från sin början
+      const f = p.frames[p.shown], { midi } = f.quick, same = midi !== null && p.lastQ != null && Math.abs(midi - p.lastQ) < 1.5; p.lastQ = midi;
+      if (!same) { for (const x of p.run) put(x, false); p.run = []; p.sure = false; } if (midi === null) { put(f, false); continue; }
+      if (p.sure) put(f, true); else { p.run.push(f); if (p.run.length >= 3) { for (const x of p.run) put(x, true); p.run = []; p.sure = true; } }
     }
     return r;
   }

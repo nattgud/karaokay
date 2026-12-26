@@ -23,7 +23,7 @@ const free = (notes) => () => run([mix([tv, 0.3], [noise, 1], [delay(voice(notes
 const silent = (g) => () => run([mix([tv, g], [noise, 1])]);
 // Varje fall är oberoende och körs i en egen tråd, några i taget
 const CASES = {
-  tyst1: silent(0.1), tyst3: silent(0.3), tyst6: silent(0.6), bra: one({}), hog: one({}, 0.6), oktav: one({ shift: -12 }), cent45: one({ cents: 45 }), glid: one({ drift: 1.4, vib: 0 }), halvton: one({ shift: 1 }),
+  tyst1: silent(0.1), tyst3: silent(0.3), tyst6: silent(0.6), bra: one({}), hog: one({}, 0.6), oktav: one({ shift: -12 }), cent45: one({ cents: 45 }), glid: one({ drift: 1.4, vib: 0 }), halvton: one({ shift: 1 }), tva: one({ shift: 2 }),
   ackord: free(chordNotes), drone: free([{ t: 1, d: song.duration - 2, m: 60 }]),
   egna: free(song.notes.map((n, i) => { const c = song.chords.find((x) => n.t + n.d / 2 < x.t + x.d), o = c.pcs.filter((p) => p !== n.m % 12); return i % 4 ? n : { ...n, m: 60 + o[i % o.length] }; })),
   duett: () => { const P = noteParts(song), of = (c) => delay(voice(song.notes.filter((_, i) => P[i].includes(c)), LEN, PRE, { seed: c === 'a' ? 3 : 5 }), LAG), x = of('a'), y = of('b'); return run([mix([tv, 0.3], [noise, 1], [x, 1], [y, 0.12]), mix([tv, 0.3], [noise, 1], [y, 1], [x, 0.12])], ['a', 'b']); },
@@ -43,9 +43,9 @@ for (const m of [40, 52, 60, 69, 76]) { const f = 440 * 2 ** ((m - 69) / 12), x 
   t('bra', (s) => s.pct > 90, 'bra sångare');
   t('hog', (s) => s.pct > 75, 'bra sångare, hög TV');
   t('oktav', (s) => s.pct > 90, 'en oktav under');
-  t('cent45', (s) => s.pct < good.pct - 5 && s.pct > 50, '45 cent för högt');
+  t('cent45', (s) => s.pct > 90, '45 cent för högt förlåts');
   t('glid', (s) => s.pct <= good.pct, 'glidande toner');
-  t('halvton', (s) => s.total < 25, 'en halvton fel');
+  t('halvton', (s) => s.pct < good.pct - 5 && s.pct > 50, 'en halvton fel'); t('tva', (s) => s.total < 25, 'två halvtoner fel');
   t('ackord', (s) => s.total < 60, 'struntar i sången, improviserar på ackorden');
   t('egna', (s) => s.total > 105, 'sjunger sången, men var fjärde ton är en egen i ackordet');
   t('drone', (s) => s.total < 40, 'en enda lång ton');

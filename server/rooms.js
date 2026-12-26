@@ -5,10 +5,12 @@ import path from 'path';
 import { Settings, admin } from './admin.js';
 import { Match, makeRef } from './match.js';
 import { LEVELS } from './score.js';
+import { simplify } from './simplify.js';
 import { Playlists, query, rank } from './playlist.js';
 
 const LETTERS = 'ABCDEFGHJKLMNPRSTUVXYZ', COLORS = ['#ff4d6d', '#2ec4ff', '#ffd23f', '#5ee08a', '#c77dff', '#ff9f1c', '#f15bb5', '#9bf6ff'];
 export const MAX_PLAYERS = 8;
+const slim = (s) => s && { ...s, heard: undefined, raw: undefined };
 const text = (s, n) => String(s ?? '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, n);
 const fnOr = (f) => (typeof f === 'function' ? f : () => {});
 
@@ -61,7 +63,7 @@ export class Lobby {
       }
       if (p.sock && p.sock !== s) { p.sock.data.player = null; p.sock.data.room = null; p.sock.disconnect(true); }
       p.sock = s; s.data.room = r; s.data.player = p; s.join(r.code); if (!r.players.some((x) => x.id === r.host && x.sock)) r.host = p.id;
-      r.heard(p, true); r.sync(); return { full: s.data.full, me: p.id, token: p.token, room: r.view(), song: r.song, t0: r.t0 };
+      r.heard(p, true); r.sync(); return { full: s.data.full, me: p.id, token: p.token, room: r.view(), song: slim(r.song), t0: r.t0 };
     });
     // Spelare utan egen mobil, och vilken mobil som är mikrofon åt vem
     const mine = (r, id) => id === s.data.player.id || r.players.some((p) => p.id === id && p.local && p.by === s.data.player.id), still = (r) => { if (['load', 'play'].includes(r.phase)) throw new Error('Vänta tills låten är slut'); };
@@ -138,7 +140,7 @@ class Room {
   }
   sync() { this.touched = Date.now(); this.lobby.ahead(this); this.lobby.io.to(this.code).emit('room', this.view()); }
   emit(...a) { this.lobby.io.to(this.code).emit(...a); }
-  loadMsg() { return { run: this.run, song: { ...this.song, heard: undefined }, guide: this.guide, singers: this.singers }; }
+  loadMsg() { return { run: this.run, song: slim(this.song), guide: this.guide, singers: this.singers }; }
   async start() {
     if (this.phase !== 'lobby') return; const { lib } = this.lobby, pick = this.queue[0]?.id;
     if (!pick || !lib.has(pick)) throw new Error('Välj en låt först'); if (!this.tvs.size) throw new Error('Öppna TV-vyn först');
@@ -149,7 +151,8 @@ class Room {
     }
     this.lobby.store.used.set(pick, Date.now()); this.fetching = null; this.singers = [...this.queue[0].singers];
     this.phase = 'load'; this.error = null; this.result = null; this.tvOk = null; this.ref = null; this.t0 = null; const run = ++this.run;
-    try { this.song = lib.get(pick); const [b, v] = await Promise.all([lib.pcm(pick, 'ref_b.pcm'), this.guide ? lib.pcm(pick, 'ref_v.pcm') : null]); if (run !== this.run || this.phase !== 'load') return; this.ref = makeRef(b, v, this.guide); } catch (e) { return this.abort('Låten gick inte att läsa'); }
+    try { const lv = this.players.filter((p) => this.singers.includes(p.id)).map((p) => p.level); this.song = simplify(lib.get(pick), ['easy', 'normal', 'hard'].find((l) => lv.includes(l))); // duett: den lättaste nivån bestämmer melodin
+      const [b, v] = await Promise.all([lib.pcm(pick, 'ref_b.pcm'), this.guide ? lib.pcm(pick, 'ref_v.pcm') : null]); if (run !== this.run || this.phase !== 'load') return; this.ref = makeRef(b, v, this.guide); } catch (e) { return this.abort('Låten gick inte att läsa'); }
     this.emit('load', this.loadMsg()); this.sync(); this.late = false;
     this.timer = setTimeout(() => { this.late = true; if (!this.tvOk) this.abort('TV:n blev inte klar. Behöver den ett klick för att få spela ljud?'); else this.tryGo(); }, 40000);
   }

@@ -151,11 +151,23 @@ analyzer/.venv/Scripts/python -m pip install -r analyzer/requirements.txt
 
 ## Poäng i procent
 
-- **100 %** är hela sången prickad: rätt ton (tre fjärdedelar) och rätt takt (en fjärdedel), ton för ton. Orena toner ger mindre. Oktaven spelar ingen roll.
+- **100 %** är hela sången prickad: rätt ton (tre fjärdedelar) och rätt takt (en fjärdedel), ton för ton. Oktaven spelar ingen roll.
 - **Stil** läggs ovanpå, högst 50 %. Den ges för egna toner som passar ackordet (mest) eller skalan (mindre), medan det sjungs eller strax före och efter. Stilen skalas med procenten: den som prickar halva låten får halva stilen.
 - En egen ton i sångens takt kan ersätta melodins, om melodin sjungs runt omkring.
 - Intro, solon och pauser ger ingenting. Samma egna ton om och om igen tappar i värde.
 - Toner som analysen är osäker på syns svagt och räknas inte.
+- Brus i melodin rensas bort: korta toner för sig själva, toner utan sång och hopp långt från melodin. Den som sjunger som på skivan har alltid rätt.
+
+| | Lätt | Medel | Svår |
+| --- | --- | --- | --- |
+| Melodin på TV:n | Få, långa toner | Lagom många | Nästan alla |
+| Full poäng, högst så här fel | 0,9 halvton | 0,6 halvton | 0,25 halvton |
+| Ingen poäng från | 2,2 halvtoner | 1,6 halvtoner | 1,05 halvton |
+| Full poäng för takten | 0,24 s fel | 0,18 s fel | 0,12 s fel |
+| Så mycket av tonen måste höras | 45 % | 50 % | 55 % |
+| Luckor i ljudet som fylls i | 0,25 s | 0,2 s | 0,1 s |
+
+I en duett bestämmer den lättaste nivån melodin. Hur strängt den bedöms är var och ens egen nivå.
 
 Ackorden kommer från [ChordMini](https://github.com/ptnghia-j/ChordMini) (MIT, 17 MB, hämtas en gång) och tonarten jämförs med MusicBrainz och AcousticBrainz (gratis, ingen nyckel). Artist och titel skickas dit. Är tjänsterna nere avgör ljudet. Låtar från äldre versioner behöver analyseras om: tryck på ⋯ och välj Analysera om.
 
