@@ -3,7 +3,7 @@
 Miljövariabler: KARAOKAY_URL (spelets adress) och WORKER_KEY (huvudnyckeln eller datorns egen nyckel).
 KARAOKAY_HOME sätts av install.ps1. Då uppdaterar programmet sig självt när servern får en ny version.
 """
-import json, os, re, shutil, socket, subprocess, sys, tempfile, threading, time
+import faulthandler, json, os, re, shutil, socket, subprocess, sys, tempfile, threading, time
 if os.environ.get('KARAOKAY_HOME'):  # modellerna ska ligga i samma mapp som allt annat
     os.environ['XDG_CACHE_HOME'] = os.path.join(os.environ['KARAOKAY_HOME'], 'modeller')
     os.environ['TORCH_HOME'] = os.path.join(os.environ['XDG_CACHE_HOME'], 'torch')
@@ -118,6 +118,14 @@ def post(job, what, **data):
     return r.json()
 
 
+def restart(why):
+    """Avslutar allt, även det som har hängt sig. runner.py eller tools/worker.mjs startar programmet igen."""
+    print(why, '- startar om')
+    faulthandler.dump_traceback(all_threads=True)  # visar i loggen var det tog stopp
+    sys.stdout.flush()
+    os._exit(UPDATED)
+
+
 def stubborn(send):
     """Försöker i två minuter, så att en färdig låt inte går förlorad när servern startar om"""
     end = time.time() + 120
@@ -194,10 +202,14 @@ def handle(job):
 
     def beat():  # visar servern att vi lever under långa steg
         while not stop.wait(15):
+            faulthandler.dump_traceback_later(600, exit=True)  # står hela programmet still avslutas det ändå
             try:
-                post(job['id'], 'progress', step=state[0], pct=state[1])
-            except requests.RequestException:
-                pass
+                ok = post(job['id'], 'progress', step=state[0], pct=state[1])['ok']
+            except (requests.RequestException, ValueError):
+                continue
+            if not ok and not stop.wait(60):  # servern har tagit låten, men analysen kommer inte loss själv
+                restart(f'Analysen fastnade på "{state[0]}"')
+        faulthandler.cancel_dump_traceback_later()
     threading.Thread(target=beat, daemon=True).start()
     tmp = tempfile.mkdtemp(prefix='karaokay-')
     print(f"Analyserar {job['title']}")

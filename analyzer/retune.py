@@ -2,7 +2,7 @@
 
 Ljudet finns redan i låtbiblioteket, så inget laddas ner igen. En låt i taget, när datorn är ledig. Bara tonerna skickas till servern.
 """
-import os, time
+import os, threading, time
 import requests
 
 
@@ -44,6 +44,9 @@ class Retune:
             out['error'] = 'Ljudet saknas'
         else:
             print(f"Förfinar tonerna i {s['title']} ...")
+            late = threading.Timer(1800, self.stuck, (url, head, out))
+            late.daemon = True
+            late.start()
             try:
                 out.update(self.make(*files, s['tuning'], s['pcs'], s['heard'], s['lyrics']))
             except requests.RequestException:  # modellen gick inte att hämta: försök igen senare
@@ -51,8 +54,18 @@ class Retune:
             except Exception as e:
                 print('Tonerna gick inte att förfina:', e)
                 out['error'] = str(e)[:200] or type(e).__name__
+            finally:
+                late.cancel()
         requests.post(f'{url}/worker/retuned', json=out, headers=head, timeout=60).raise_for_status()
         return True
+
+    def stuck(self, url, head, out):
+        """Hoppar över låten och startar om programmet"""
+        print('Tonerna tog orimligt lång tid - startar om', flush=True)
+        try:
+            requests.post(f'{url}/worker/retuned', json={'id': out['id'], 'v': out['v'], 'error': 'Tog för lång tid'}, headers=head, timeout=60)
+        finally:
+            os._exit(75)
 
     def loop(self, url, head):
         time.sleep(60)  # nyss startad: låt det viktiga komma först

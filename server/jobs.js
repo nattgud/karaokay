@@ -9,10 +9,10 @@ export class Jobs {
   // Kön sparas på disk, så att den överlever att servern startar om. En dator som är mitt i en låt fortsätter med samma jobb.
   restore(ok) {
     let l = []; try { l = JSON.parse(fs.readFileSync(this.file, 'utf8')); } catch (e) { if (e.code !== 'ENOENT') console.log(`Kön gick inte att läsa: ${e.message}`); }
-    for (const x of l) if (ok(x.data)) { const j = { ...x, at: x.state === 'failed' ? x.at : Date.now(), tried: new Set(x.tried) }; j.done = new Promise((y, n) => { j.ok = y; j.no = n; }); j.done.catch(() => {}); if (j.state === 'failed') j.no(new Error(j.step)); this.jobs.set(j.id, j); }
+    for (const x of l) if (ok(x.data)) { const j = { ...x, at: x.state === 'failed' ? x.at : Date.now(), moved: Date.now(), tried: new Set(x.tried) }; j.done = new Promise((y, n) => { j.ok = y; j.no = n; }); j.done.catch(() => {}); if (j.state === 'failed') j.no(new Error(j.step)); this.jobs.set(j.id, j); }
   }
   changed(j) {
-    if (this.file) { const l = [...this.jobs.values()].filter((x) => x.kind === 'song' && !x.data.group && x.state !== 'done'), v = l.map((x) => `${x.id}${x.state}${x.by}`).join(); if (v !== this.saved) try { fs.writeFileSync(`${this.file}.part`, JSON.stringify(l.map(({ id, kind, data, state, step, pct, at, start, by, pc, tried, lost }) => ({ id, kind, data, state, step, pct, at, start, by, pc, lost, tried: [...tried] })))); fs.renameSync(`${this.file}.part`, this.file); this.saved = v; } catch (e) { console.log(`Kön gick inte att spara: ${e.message}`); } }
+    if (this.file) { const l = [...this.jobs.values()].filter((x) => x.kind === 'song' && !x.data.group && x.state !== 'done'), v = l.map((x) => `${x.id}${x.state}${x.by}`).join(); if (v !== this.saved) try { fs.writeFileSync(`${this.file}.part`, JSON.stringify(l.map(({ id, kind, data, state, step, pct, at, start, by, pc, tried, lost, hung }) => ({ id, kind, data, state, step, pct, at, start, by, pc, lost, hung, tried: [...tried] })))); fs.renameSync(`${this.file}.part`, this.file); this.saved = v; } catch (e) { console.log(`Kön gick inte att spara: ${e.message}`); } }
     this.onChange(j);
   }
   get online() { return [...this.pcs.values()].some((p) => this.up(p)); }
@@ -21,8 +21,13 @@ export class Jobs {
   // Datorn berättar om sig själv vid varje fråga
   hello(id, i = {}) {
     let p = this.pcs.get(id); const fresh = !p || !this.up(p); if (!p) this.pcs.set(id, (p = { id, wait: {} })); const n = (x, a, z, d) => (Number.isFinite(x) ? Math.max(a, Math.min(z, x)) : d);
-    if ('name' in i) Object.assign(p, { name: String(i.name).slice(0, 40), gpu: String(i.gpu || '').slice(0, 60), away: !!i.away, bench: n(i.speed, 0.02, 100, 2), load: n(i.load, 0, 1, 0), cramped: !!i.cramped }); p.seen = Date.now(); if (fresh) this.onPcs(); return p;
+    if ('name' in i) Object.assign(p, { name: String(i.name).slice(0, 40), gpu: String(i.gpu || '').slice(0, 60), away: !!i.away, bench: n(i.speed, 0.02, 100, 2), load: n(i.load, 0, 1, 0), cramped: !!i.cramped }); p.seen = Date.now(); p.asked ??= p.seen; if (fresh) this.onPcs(); return p;
   }
+  // En dator kan höra av sig fast analysen har hängt sig. Då frågar den aldrig efter nästa låt och ska inte få någon.
+  ready(p) { return !!p.wait.song || !!this.active(p) || Date.now() - p.asked < 60000; }
+  hangs(p) { return !p.wait.song && !this.active(p) && Date.now() - p.asked > 600000; }
+  // Så länge får ett steg ta: tre gånger hela låtens väntade tid, minst 20 minuter
+  limit(j) { const p = this.pcs.get(j.by); return Math.max(1200, 3 * this.need({ id: j.by, ...p, load: 0, cramped: false }, j)) * 1000; }
   speed(p) { return this.speeds.get(p.id) || p.bench || 2; } // sekunder per sekund musik
   need(p, j) { return (20 + (j.data.duration || 240) * this.speed(p)) * (p.cramped ? 4 : 1) / (1 - 0.75 * (p.load || 0)); }
   left(p) { const j = this.active(p); if (!j) return 0; const all = this.need({ ...p, load: 0, cramped: false }, j), gone = (Date.now() - j.start) / 1000; return Math.max(all - gone, all * 0.1); }
@@ -33,7 +38,7 @@ export class Jobs {
   cancel(id) { const j = this.jobs.get(id); if (!j) return; if (['queued', 'active'].includes(j.state)) { j.state = 'failed'; j.no(new Error('Avbruten')); } this.jobs.delete(id); this.changed(j); }
   // Planerar kön: varje låt till den som blir klar först. Ger ut dem vars dator väntar just nu.
   plan() {
-    const on = [...this.pcs.values()].filter((p) => p.name !== undefined && this.up(p)), at = new Map(on.map((p) => [p.id, this.left(p)])), out = new Map();
+    const on = [...this.pcs.values()].filter((p) => p.name !== undefined && this.up(p) && this.ready(p)), at = new Map(on.map((p) => [p.id, this.left(p)])), out = new Map();
     for (const j of [...this.jobs.values()].sort((a, b) => rank(a) - rank(b))) { // önskade låtar först, sedan mappimporten och sist gruppens
       if (j.kind !== 'song' || j.state !== 'queued') continue; const ok = on.filter((p) => this.can(p, j)); let l = ok.filter((p) => !j.tried.has(p.id)); if (!l.length) l = ok; if (!l.length) continue;
       const best = l.reduce((a, b) => (at.get(b.id) + this.need(b, j) < at.get(a.id) + this.need(a, j) ? b : a)); if (!at.get(best.id) && !out.has(best.id)) out.set(best.id, j); at.set(best.id, at.get(best.id) + this.need(best, j)); j.plan = best.id;
@@ -50,20 +55,20 @@ export class Jobs {
     j.done = new Promise((ok, no) => { j.ok = ok; j.no = no; }); j.done.catch(() => {});
     this.jobs.set(j.id, j); this.deal(); this.changed(j); return j;
   }
-  take(j, p) { j.state = 'active'; j.at = j.start = Date.now(); j.by = p.id; j.pc = p.name; j.step = 'Startar'; this.changed(j); this.onPcs(); return { id: j.id, kind: j.kind, ...j.data }; }
+  take(j, p) { j.state = 'active'; j.at = j.start = j.moved = Date.now(); j.by = p.id; j.pc = p.name; j.step = 'Startar'; this.changed(j); this.onPcs(); return { id: j.id, kind: j.kind, ...j.data }; }
   // Ger nästa jobb till datorn, eller null efter ms millisekunder
   next(kind, p, ms, gone) {
-    p.wait[kind]?.(null);
+    p.wait[kind]?.(null); if (kind === 'song') p.asked = Date.now();
     return new Promise((ok) => {
-      const fn = (x) => { clearTimeout(t); if (p.wait[kind] === fn) p.wait[kind] = null; p.seen = Date.now(); ok(x); }, t = setTimeout(() => fn(null), ms);
+      const fn = (x) => { clearTimeout(t); if (p.wait[kind] === fn) p.wait[kind] = null; p.seen = Date.now(); if (kind === 'song') p.asked = p.seen; ok(x); }, t = setTimeout(() => fn(null), ms);
       p.wait[kind] = fn; gone(() => fn(null)); this.deal();
     });
   }
   owns(id, by) { const j = this.jobs.get(id); return !!j && j.state === 'active' && j.by === by; }
   dismiss(id) { const j = this.jobs.get(id); if (j?.state === 'failed') { this.jobs.delete(id); this.changed(j); } }
-  progress(id, by, step, pct) { if (!this.owns(id, by)) return false; const j = this.jobs.get(id); j.at = Date.now(); if (step) { j.step = String(step).slice(0, 120); j.pct = Number(pct) || 0; this.changed(j); } return true; }
+  progress(id, by, step, pct) { if (!this.owns(id, by)) return false; const j = this.jobs.get(id); j.at = Date.now(); if (step) { if (j.step !== String(step).slice(0, 120) || j.pct !== (Number(pct) || 0)) j.moved = j.at; j.step = String(step).slice(0, 120); j.pct = Number(pct) || 0; this.changed(j); } return true; }
   finish(id, by, result, secs) {
-    if (!this.owns(id, by)) return; const j = this.jobs.get(id); j.state = 'done'; j.pct = 100; j.step = 'Klar'; j.at = Date.now();
+    if (!this.owns(id, by)) return; const j = this.jobs.get(id); if (this.pcs.has(by)) this.pcs.get(by).asked = Date.now(); j.state = 'done'; j.pct = 100; j.step = 'Klar'; j.at = Date.now();
     if (j.kind === 'song' && secs > 30) { const p = this.pcs.get(by), v = Math.max(0.05, ((Date.now() - j.start) / 1000 - 20) / secs), o = this.speeds.get(by); if (p && !(p.load > 0.5)) this.speeds.set(by, o ? o * 0.6 + v * 0.4 : v); } // lär sig hur snabb datorn är på riktigt
     j.ok(result); this.changed(j); this.onPcs(); this.deal();
   }
@@ -71,12 +76,14 @@ export class Jobs {
   fail(id, by, msg) {
     const j = this.jobs.get(id); if (!j || !['queued', 'active'].includes(j.state) || (by && !this.owns(id, by))) return; if (j.by) j.tried.add(j.by);
     if (j.kind === 'song' && j.by && j.tried.size < 3 && [...this.pcs.values()].some((p) => p.name !== undefined && this.up(p) && this.can(p, j) && !j.tried.has(p.id))) { Object.assign(j, { state: 'queued', by: null, pc: null, pct: 0, step: 'Försöker på en annan dator', at: Date.now() }); this.changed(j); this.onPcs(); return this.deal(); }
-    if (j.kind === 'song' && !j.data.group && j.by && (!by || /tappade kontakten/.test(msg)) && (j.lost = (j.lost || 0) + 1) < 5) { Object.assign(j, { state: 'queued', by: null, pc: null, pct: 0, step: 'Väntar på en ledig dator', at: Date.now() }); this.changed(j); this.onPcs(); return this.deal(); } // datorn stängdes av eller somnade: försök igen när någon dator är tillbaka
+    if (by && this.pcs.has(by)) this.pcs.get(by).asked = Date.now();
+    if (j.kind === 'song' && !j.data.group && j.by && !(j.hung > 1) && (!by || /tappade kontakten/.test(msg)) && (j.lost = (j.lost || 0) + 1) < 5) { Object.assign(j, { state: 'queued', by: null, pc: null, pct: 0, step: 'Väntar på en ledig dator', at: Date.now() }); this.changed(j); this.onPcs(); return this.deal(); } // datorn stängdes av eller somnade: försök igen när någon dator är tillbaka
     j.state = 'failed'; j.step = String(msg).slice(0, 300); j.at = Date.now(); j.no(new Error(j.step)); this.changed(j); this.onPcs();
   }
   sweep() {
     const now = Date.now(), was = this.was, on = [...this.pcs.values()].filter((p) => this.up(p)).map((p) => p.id).join(); this.was = on; if (was !== undefined && was !== on) this.onPcs();
     for (const j of this.jobs.values()) {
+      if (j.kind === 'song' && j.state === 'active' && j.by !== 'gruppen' && (now - j.moved > this.limit(j) || now - j.start > 2 * this.limit(j))) { j.hung = (j.hung || 0) + 1; console.log(`Fastnade: ${j.data.title} på ${j.pc}, ${j.step}`); this.fail(j.id, null, `Analysen fastnade på "${j.step}"`); continue; }
       if (j.state === 'active' && now - j.at > 90000) this.fail(j.id, null, 'Analysdatorn slutade svara');
       if (j.kind === 'search' && j.state === 'queued' && now - j.at > 25000) this.fail(j.id, null, 'Ingen analysdator är igång');
       if (['done', 'failed'].includes(j.state) && now - j.at > (j.state === 'failed' && j.kind === 'song' ? 7 * 86400000 : 600000)) this.jobs.delete(j.id); // fel ligger kvar så att man hinner se dem

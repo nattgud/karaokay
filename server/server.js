@@ -111,6 +111,7 @@ const who = (q) => q.pc?.id || `egen-${String(q.headers['x-dator'] || 'dator').r
 w.post('/next/:kind', express.json({ limit: '4kb' }), async (q, r) => {
   const { kind } = q.params, b = q.body || {}; if (!['search', 'song'].includes(kind)) return r.sendStatus(404); const p = jobs.hello(who(q), b);
   if (q.pc && kind === 'song' && b.v !== pcs.bundle().v) return r.json({ kind: 'update' });
+  if (q.pc && kind === 'search' && jobs.hangs(p)) { p.asked = Date.now(); return r.json({ kind: 'update' }); } // låttråden har hängt sig: söktråden hämtar programmet på nytt och startar om
   const j = await jobs.next(kind, p, 10000, (f) => r.on('close', () => { if (!r.writableEnded) f(); })); if (!r.destroyed) r.json(j); else if (j) jobs.fail(j.id, p.id, 'Analysdatorn tappade kontakten');
 });
 w.post('/job/:id/:what', express.json({ limit: '2mb' }), (q, r) => {
