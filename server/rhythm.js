@@ -14,9 +14,10 @@ export class Strikes {
 }
 const RISE = 1.6, HOP = 256, WIN = 1024;
 
+// ear: tonkurvan för all sång, innan huvudsångaren skildes från kören. Den modellen hittar toner även i growl, så här duger bara den gamla.
 // V: sångspåret, 16 kHz. Ger låten med nya toner.
 export async function rhythm(song, V) {
-  const c = song.contour, done = { ...song, rhythm: VERSION }; if (!c?.midi?.length || !song.lyrics?.length || !V?.length) return done;
+  const c = song.ear || song.contour, done = { ...song, rhythm: VERSION }; if (!c?.midi?.length || !song.lyrics?.length || !V?.length) return done;
   const h = c.hop, M = c.midi, n = Math.round(h * 16000), R = new Float32Array(M.length); for (let i = 0; i < R.length; i++) { let e = 0; for (let k = i * n; k < (i + 1) * n && k < V.length; k++) e += V[k] * V[k]; R[i] = Math.sqrt(e / n); }
   const loud = Float32Array.from(R).sort()[Math.floor(R.length * 0.9)] * 0.2, k = Math.max(1, Math.round(0.05 / h)), still = (i) => M[i] && M[i - k] && M[i + k] && Math.abs(M[i] - M[i - k]) < 0.7 && Math.abs(M[i] - M[i + k]) < 0.7; if (!loud) return done;
   const look = (a, b) => { let all = 0, tone = 0, calm = 0; for (let i = Math.max(0, Math.round(a / h)); i < b / h && i < M.length; i++) if (R[i] > loud) { all++; if (M[i]) tone++; if (still(i)) calm++; } return { all, tone: tone / Math.max(1, all), calm: calm / Math.max(1, all) }; };

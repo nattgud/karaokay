@@ -305,7 +305,7 @@ def analyze(src, out, meta, progress=lambda step, pct: None):
                 print('Kunde inte lyssna en gång till:', e)
     except Exception as e:  # nätet eller tjänsten nere: då gäller det vi hörde
         print('LRCLIB svarade inte:', e)
-    alone = False
+    alone, ear = False, contour(midi)
     try:  # följ huvudsångaren, inte kören. Utan grafikkort tar det för lång tid
         import torch
         if torch.cuda.is_available():
@@ -325,7 +325,7 @@ def analyze(src, out, meta, progress=lambda step, pct: None):
     pcm16k(back, os.path.join(out, 'ref_b.pcm'))
     pcm16k(voc, os.path.join(out, 'ref_v.pcm'))
     song = {**meta, 'v': int(time.time()), 'lyrics': text, 'textSource': source, 'heard': heard, 'lang': lang, 'duration': round(dur, 3), 'bpm': round(bpm, 1), 'tuning': round(tuning, 3), 'key': key, 'beats': beats, 'chords': chords, 'notes': notes,
-            'contour': contour(midi), **({'lead': 1} if alone else {}),
+            'contour': contour(midi), **({'lead': 1, 'ear': ear} if alone else {}),  # ear: för att hitta growl
             'files': {'backing': 'backing.ogg', 'vocals': 'vocals.ogg'}}
     with open(os.path.join(out, 'song.json'), 'w', encoding='utf8') as f:
         json.dump(song, f, ensure_ascii=False)

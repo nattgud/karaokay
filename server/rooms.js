@@ -18,7 +18,7 @@ export const MAX_PLAYERS = 8;
 const MIC = 0.03; // mobilens egen del av den uppmätta fördröjningen
 // Ändras när sidorna ändras. En skärm som var öppen under en uppdatering laddar då om sig själv.
 const VERSION = (() => { const h = crypto.createHash('sha256'), walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) { const f = path.join(d, e.name); if (e.isDirectory()) walk(f); else if (/\.(js|css|html)$/.test(e.name)) h.update(e.name).update(fs.readFileSync(f)); } }; walk(fileURLToPath(new URL('../public', import.meta.url))); return h.digest('hex').slice(0, 12); })();
-const slim = (s) => s && { ...s, heard: undefined, raw: undefined, was: undefined };
+const slim = (s) => s && { ...s, heard: undefined, raw: undefined, was: undefined, ear: undefined };
 const text = (s, n) => String(s ?? '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, n);
 const fnOr = (f) => (typeof f === 'function' ? f : () => {});
 
@@ -217,7 +217,7 @@ class Room {
   }
   // Mikrofonljudet samlas i minnet under låten och skickas sedan till analysdatorn, som sparar det i en vecka och lär av det
   newTake() {
-    const P = this.players.filter((p) => this.match.p.has(p.id)), { heard, was, lyrics, ...song } = this.base, who = (n) => crypto.createHash('sha256').update(n.trim().toLowerCase()).digest('hex').slice(0, 12);
+    const P = this.players.filter((p) => this.match.p.has(p.id)), { heard, was, ear, lyrics, ...song } = this.base, who = (n) => crypto.createHash('sha256').update(n.trim().toLowerCase()).digest('hex').slice(0, 12);
     return { size: 0, mics: new Map(P.map((p) => [p.id, []])), info: { song: { ...song, lyrics }, sig: sigOf(this.base), guide: this.guide, t0: this.t0, lag: this.lag ?? null, own: this.solo !== null, sound: this.sound || null, players: P.map((p) => ({ id: p.id, who: who(p.name), name: p.name, level: p.level, part: this.match.p.get(p.id).part, ext: !!this.phone(p)?.ext })) } };
   }
   keep() { // bara om det blev något att lära av
