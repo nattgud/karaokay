@@ -12,7 +12,7 @@ const store = { get: (k) => { try { return localStorage.getItem(`karaokay.${k}`)
 const q = new URLSearchParams(location.search), key = q.get('k') || '', isTv = q.has('tv'); let cfg = {};
 fetch(`${BASE}config.json`).then((r) => r.json()).then((c) => { cfg = c; boot(); });
 function boot() {
-if (!cfg.login && !key) { $('#login').hidden = false; $('#login').onsubmit = async (e) => { e.preventDefault(); const r = await fetch(`${BASE}login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: $('#pw').value }) }); if (r.ok) location.reload(); else $('#login .err').textContent = (await r.json()).error; }; }
+if (!cfg.login && !key) { $('#login').hidden = false; if (location.hash === '#stängt' || location.hash === `#${encodeURIComponent('stängt')}`) $('#login .err').textContent = 'Rummet är stängt. Skanna TV:ns kod igen, eller logga in för att starta ett eget.'; $('#login').onsubmit = async (e) => { e.preventDefault(); const r = await fetch(`${BASE}login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: $('#pw').value }) }); if (r.ok) location.reload(); else $('#login .err').textContent = (await r.json()).error; }; }
 else if (isTv) startTv(new Net(key), q.get('tv') || '', /^(localhost|127\.)/.test(location.hostname) ? cfg.lan : null); else phone();
 }
 
@@ -23,17 +23,20 @@ function phone() {
   // Spela själv: låten visas och spelas i den här telefonen, i samma vy som på TV:n
   let screen = null; const alone = () => room !== null && me !== null && room.solo === me, setAlone = async (on) => { if (on) { screen ||= startTv(net, code, null, { on: alone }); screen.wake(); } await net.call('alone', { on }); store.set(`solo.${code}`, on ? '1' : ''); };
   const err = (e) => { $('#p-err').textContent = e?.message || e || ''; }, act = (f) => async (e) => { err(''); try { await f(e); } catch (x) { err(x); } };
-  $('#join').hidden = false; $('#name').value = store.get('name') || ''; $('#code').value = code; $('#join-go').textContent = code ? 'Gå med' : 'Starta ett rum'; $('#join-solo').hidden = !!code || !!key; $('#code').oninput = () => { $('#join-go').textContent = $('#code').value ? 'Gå med' : 'Starta ett rum'; $('#join-solo').hidden = !!$('#code').value || !!key; };
-  $('#join-solo').onclick = async () => { if (!$('#join').reportValidity()) return; $('#join .err').textContent = ''; screen ||= startTv(net, code, null, { on: alone }); screen.wake(); try { await join(); await setAlone(true); } catch (x) { $('#join .err').textContent = x.message; err(x); } };
-  net.sock.on('connect_error', (e) => { if (e.message === 'login') $('#join .err').textContent = 'Länken har gått ut. Skanna QR-koden på TV:n igen.'; });
-  async function join() {
-    const name = $('#name').value.trim(); code = ($('#code').value || code).toUpperCase(); const r = await net.call('join', { name, code, token: code ? store.get(`token.${code}`) : null });
-    me = r.me; full = r.full; code = r.room.code; store.set('name', name); store.set(`token.${code}`, r.token); net.joined = true; history.replaceState(null, '', `?room=${code}${key ? `&k=${key}` : ''}`);
+  const guest = !cfg.login, label = () => { $('#join-go').textContent = $('#code').value.trim() ? 'Gå med' : 'Starta ett rum'; $('#join-solo').hidden = guest; };
+  $('#join').hidden = false; $('#name').value = store.get('name') || ''; $('#code').value = code; $('#code').oninput = label; label();
+  // Rummet finns inte längre: glöm koden helt, även i adressen, så att nästa tryck startar ett nytt rum
+  const gone = (e) => /Rummet finns inte/.test(e.message), forget = (m) => { mic.stop(); if (document.body.classList.contains('solo')) { location.href = BASE; return; } me = null; room = null; code = ''; $('#code').value = ''; label(); history.replaceState(null, '', BASE); $('#phone').hidden = true; $('#join').hidden = false; $('#join .err').textContent = m; };
+  $('#join-solo').onclick = async () => { if (!$('#join').reportValidity()) return; $('#join .err').textContent = ''; screen ||= startTv(net, code, null, { on: alone }); screen.wake(); try { await join(''); await setAlone(true); } catch (x) { $('#join .err').textContent = x.message; err(x); } };
+  net.sock.on('connect_error', (e) => { if (e.message === 'login' && key) { location.href = `${BASE}#stängt`; } });
+  async function join(to = $('#code').value.trim().toUpperCase()) { // bara det som står i rutan gäller, aldrig en kod från förut
+    const name = $('#name').value.trim(), r = await net.call('join', { name, code: to, token: to ? store.get(`token.${to}`) : null }); if (!r.room) return;
+    me = r.me; full = r.full; code = r.room.code; store.set('name', name); store.set(`token.${code}`, r.token); net.joined = true; history.replaceState(null, '', `?room=${code}${key ? `&k=${r.room.key}` : ''}`);
     $('#join').hidden = true; $('#phone').hidden = false; if (r.song) { song = r.song; if (lane.song?.id !== song.id) lane.load(song); } t0 = r.t0; lag = r.lag || 0; onRoom(r.room); if (mic.on) tellMic(); if (store.get(`solo.${code}`) && !alone()) setAlone(true).catch(() => store.set(`solo.${code}`, ''));
   }
-  $('#join').onsubmit = async (e) => { e.preventDefault(); $('#join .err').textContent = ''; try { await join(); } catch (x) { $('#join .err').textContent = x.message; } };
+  $('#join').onsubmit = async (e) => { e.preventDefault(); $('#join .err').textContent = ''; const had = $('#code').value.trim().toUpperCase(); try { await join(); } catch (x) { if (gone(x) && !guest) forget(`Rummet ${had} finns inte längre. Kontrollera koden, eller starta ett nytt rum.`); else $('#join .err').textContent = x.message; } };
   const back = code && store.get(`token.${code.toUpperCase()}`) && $('#name').value; // omladdad sida: gå med direkt igen
-  net.sock.on('connect', () => { if (me !== null) join().catch((e) => { if (!/finns inte/.test(e.message)) return err(e); if (net.stale) { history.replaceState(null, '', key ? `?k=${key}` : BASE); return location.reload(); } mic.stop(); me = null; code = ''; $('#code').value = ''; $('#phone').hidden = true; $('#join').hidden = false; $('#join-go').textContent = 'Starta ett rum'; $('#join .err').textContent = 'Rummet är stängt. Skanna TV:ns kod igen eller starta ett nytt.'; }); else if (back) join().catch(() => {}); });
+  net.sock.on('connect', () => { if (me !== null) join(code).catch((e) => { if (!gone(e)) return err(e); if (net.stale) { history.replaceState(null, '', key ? `?k=${key}` : BASE); return location.reload(); } forget('Rummet är stängt. Starta ett nytt, eller skanna TV:ns kod igen.'); }); else if (back && code) join().catch((e) => { if (gone(e)) forget('Det förra rummet är stängt. Starta ett nytt, eller skanna TV:ns kod igen.'); }); });
   net.sock.on('disconnect', () => err('Tappade kontakten. Försöker igen …')); net.sock.on('room', onRoom);
   net.sock.on('library', (l) => { songs = l; list(); if ($('#s-box').open) getLists(net.call('lists')).catch(() => {}); }); net.sock.on('jobs', (j) => { jobs = j; list(); if ($('#s-box').open) drawList(); });
   net.sock.on('load', (d) => { song = d.song; t0 = null; lag = d.lag || 0; lane.load(song); $('#p-fx').textContent = ''; }); net.sock.on('play', (d) => { t0 = d.t0; }); net.sock.on('lyrics', (d) => { if (song?.id === d.id) song.lyrics = d.lyrics; }); net.sock.on('sync', (d) => { lag = d.lag; });

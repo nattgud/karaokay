@@ -49,7 +49,7 @@ export function startTv(net, code, lan, solo = null) {
   if (!solo) net.sock.on('library', (l) => { songs = l; if (room) show(); });
   if (!solo) net.onStale = () => {}; const fresh = () => { if (net.stale && !['load', 'play'].includes(room.phase)) location.href = `${BASE}?tv=${room.code}&k=${room.key}`; };
   if (!solo) { net.sock.on('room', (r) => { room = r; show(); fresh(); ahead(); }); net.sock.on('connect', join); if (net.sock.connected) join(); }
-  async function join() { try { const r = await net.call('tv', { code }); code = r.room.code; room = r.room; net.joined = true; show(); fresh(); ahead(); if (r.resume) prepare(r.resume); } catch (e) { if (code && room && /finns inte/.test(e.message)) { code = ''; return join(); } $('#tv').hidden = false; $('#t-lobby').hidden = false; $('#t-play').hidden = $('#t-result').hidden = true; $('#t-msg').textContent = `${e.message}. Starta TV:n från mobilen igen.`; } }
+  async function join() { try { const r = await net.call('tv', { code }); code = r.room.code; history.replaceState(null, '', `${BASE}?tv=${code}&k=${r.room.key}`); room = r.room; net.joined = true; show(); fresh(); ahead(); if (r.resume) prepare(r.resume); } catch (e) { if (code && /Rummet finns inte/.test(e.message)) { code = ''; return join(); } $('#tv').hidden = false; $('#t-lobby').hidden = false; $('#t-play').hidden = $('#t-result').hidden = true; $('#t-msg').textContent = `${e.message}. Starta TV:n från mobilen igen.`; } }
 
   // Markörerna ovanför tidslinjen. Namnet skrivs bara ut där det får plats.
   let marks = [];
