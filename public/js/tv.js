@@ -43,6 +43,7 @@ export function startTv(net, code, lan, solo = null) {
     const start = net.now() + (at - ac.currentTime) * 1000 + out * 1000; net.sock.emit('started', { run, t0: start });
   });
   on('live', (d) => { if (solo) $('#t-low').hidden = !Object.values(d).some((x) => x.low); for (const id in d) { lane.drop(+id, d[id].gone); live[id] = { ...d[id].s, sum: d[id].sum }; for (const fx of d[id].fx) pop(+id, fx); } scores(); });
+  on('lyrics', (d) => { if (lane.song?.id !== d.id) return; lane.song.lyrics = d.lyrics; line = -2; markers(lane.song); duet(load?.singers); });
   on('sync', (d) => { if (load?.run === d.run) want = d.lag; });
   on('now', (d) => { for (const id in d) { lane.add(+id, d[id]); const l = d[id][d[id].length - 1]; if (l && seen > 0 && ages.length < 4000) ages.push(seen - l[0]); } });
   if (!solo) net.sock.on('library', (l) => { songs = l; if (room) show(); });

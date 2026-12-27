@@ -22,6 +22,11 @@ export class EchoCanceller {
   full(re, im) { // speglar halva spektrumet till ett helt
     for (let i = 1; i < BLOCK; i++) { re[N - i] = re[i]; im[N - i] = -im[i]; }
   }
+  // TV-ljudet flyttas i tiden: även det som redan spelats och ännu ekar i rummet måste flyttas. get(p, out): biten som spelades p steg tidigare.
+  shift(get) {
+    const { P, fft, a, b } = this, x = Array.from({ length: P + 1 }, (_, p) => { const o = new Float64Array(BLOCK); get(p + 1, o); return o; });
+    for (let p = 0; p < P; p++) { a.set(x[p + 1]); a.set(x[p], BLOCK); b.fill(0); fft.fwd(a, b); const j = (this.k + p) % P; for (let i = 0; i < BINS; i++) { this.Xr[j][i] = a[i]; this.Xi[j][i] = b[i]; } } this.prev.set(x[0]);
+  }
   // mic och ref: BLOCK sampel. Skriver resten i out och ger tillbaka TV-ljudets uppskattade styrka (rms).
   process(mic, ref, out) {
     const { P, fft, a, b, psi } = this;

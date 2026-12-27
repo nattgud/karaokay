@@ -63,7 +63,7 @@ app.get('/songs/:id/:file', async (q, r) => {
 });
 app.put('/songs/:id', express.json({ limit: '3mb' }), (q, r) => {
   if (!full(q.headers)) return r.sendStatus(403);
-  try { const s = lib.edit(q.params.id, q.body || {}); io.emit('library', lib.list()); r.json({ ok: true, v: s.v }); } catch (e) { r.status(400).json({ error: e.message }); }
+  try { const s = lib.edit(q.params.id, q.body || {}); lobby.retext(q.params.id); io.emit('library', lib.list()); r.json({ ok: true, v: s.v }); } catch (e) { r.status(400).json({ error: e.message }); }
 });
 // Uppladdade låtar väntar på disk, så att kön överlever en omstart. En UltraStar-fil läggs på när analysen är klar.
 const us = new Map();

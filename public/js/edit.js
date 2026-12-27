@@ -88,7 +88,7 @@ $('#fetch').onclick = async () => {
 $('#paste').onclick = () => { const b = $('#pbox'); b.hidden = !b.hidden; if (!b.hidden) { $('#ptext').value ||= s.lyrics.map((l, i) => (l.b && i ? '\n' : '') + text(l)).join('\n'); $('#ptext').focus(); } };
 $('#psync').onclick = () => {
   try { const r = place(s, $('#ptext').value); if (!r.lines.length) throw new Error('Klistra in låttexten först'); const p = Math.round(r.heard * 100); if (r.heard < 0.2 && !confirm(`Bara ${p} % av orden hördes i låten. Är det rätt text? Tryck på OK för att lägga in den ändå.`)) return;
-    snap(); s.lyrics = r.lines; loose = new Set(r.loose.map((i) => r.lines[i])); $('#pbox').hidden = true; lines(); msg(`${p} % av orden hördes i sången. ${r.loose.length ? `${r.loose.length === 1 ? 'En rad' : `${r.loose.length} rader`} med gul kant hördes inte: lyssna och flytta vid behov.` : ''} Tryck på Spara för att behålla texten.`); $('#msg').scrollIntoView({ block: 'center' });
+    snap(); s.lyrics = r.lines; loose = new Set(r.loose.map((i) => r.lines[i])); $('#pbox').hidden = true; lines(); msg(`${p} % av orden hördes i sången. ${r.loose.length ? `${r.loose.length === 1 ? 'En rad' : `${r.loose.length} rader`} med gul kant hördes inte: lyssna och flytta vid behov.` : ''} ${r.lost ? `${r.lost === 1 ? 'En rad' : `${r.lost} rader`} togs bort, för de hinner inte sjungas i den här inspelningen. ` : ''}Tryck på Spara för att behålla texten.`); $('#msg').scrollIntoView({ block: 'center' });
   } catch (e) { msg(e.message); }
 };
 // UltraStar-fil: någon har redan skrivit ner melodi och text för hand

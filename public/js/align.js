@@ -16,18 +16,30 @@ export function rows(text) {
 function alike(a, b) { // stavas orden nästan lika?
   if (Math.min(a.length, b.length) < 3 || Math.abs(a.length - b.length) > 3) return false; let p = Array.from({ length: b.length + 1 }, (_, i) => i); for (let i = 1; i <= a.length; i++) { const c = [i]; for (let j = 1; j <= b.length; j++) c[j] = Math.min(p[j] + 1, c[j - 1] + 1, p[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); p = c; } return p[b.length] <= Math.max(a.length, b.length) * 0.34;
 }
-function match(a, b) { // vilket hört ord (b) hör till vilket textord (a), i ordning
-  const n = a.length, m = b.length, G = -0.3, memo = new Map(), sim = (x, y) => { if (x === y) return x ? 2 : -9; const k = `${x} ${y}`; let v = memo.get(k); if (v === undefined) { v = alike(x, y) ? 1 : -9; memo.set(k, v); } return v; };
-  let p = Float64Array.from({ length: m + 1 }, (_, j) => G * j); const back = []; for (let i = 1; i <= n; i++) { const c = new Float64Array(m + 1), r = new Uint8Array(m + 1); c[0] = G * i; for (let j = 1; j <= m; j++) { const d = p[j - 1] + sim(a[i - 1], b[j - 1]), u = p[j] + G, l = c[j - 1] + G; c[j] = Math.max(d, u, l); r[j] = c[j] === d ? 0 : c[j] === u ? 1 : 2; } back.push(r); p = c; }
-  const hit = new Array(n).fill(-1); let i = n, j = m; while (i && j) { const k = back[i - 1][j]; if (k === 0) hit[--i] = --j; else if (k === 1) i--; else j--; } return hit;
+// Vilket hört ord (b) hör till vilket textord (a), i ordning. ta och tb: när det hörda ordet börjar och slutar. need: så kort tid ordet minst tar.
+// Ord som hoppas över måste också hinna sjungas. Annars kan ett helt stycke klämmas ihop mellan två ord som råkar likna texten.
+function match(a, b, ta, tb, need) {
+  const n = a.length, m = b.length, hit = new Array(n).fill(-1); if (!n || !m) return hit; const G = 0.3, FAR = 7, BACK = 60, memo = new Map(), at = new Map(); b.forEach((w, j) => { if (w) at.get(w)?.push(j) ?? at.set(w, [j]); });
+  const near = (w) => { let r = memo.get(w); if (!r) { r = []; if (w) for (const [x, l] of at) { const v = x === w ? 2 : alike(w, x) ? 1 : 0; if (v) for (const j of l) r.push([j, v]); } memo.set(w, r); } return r; };
+  const acc = [0]; for (const x of need) acc.push(acc.at(-1) + x); const C = []; // C[i]: { j, v: bästa summan hit, p: föregående }
+  let end = null, top = new Array(m + 1).fill(null); // top[j]: bästa kedjan som slutar före det hörda ordet j, oavsett avstånd
+  for (let i = 0; i < n; i++) {
+    const row = near(a[i]).map(([j, v]) => {
+      let best = -Math.min(FAR, G * (i + j)), p = null; const far = top[j]; if (far && far.v - FAR > best) { best = far.v - FAR; p = far; }
+      for (let q = Math.max(0, i - BACK); q < i; q++) for (const c of C[q]) { if (c.j >= j || c.v <= best) continue; const lack = i - q > 1 ? Math.max(0, acc[i] - acc[q + 1] - (ta[j] - tb[c.j])) : 0, x = c.v - G * (i - q - 1 + j - c.j - 1) - 3 * lack; if (x > best) { best = x; p = c; } }
+      return { i, j, v: best + v, p };
+    });
+    C.push(row); for (const c of row) { if (!end || c.v > end.v) end = c; for (let j = c.j + 1; j <= m && (!top[j] || top[j].v < c.v); j++) top[j] = c; }
+  }
+  for (let c = end; c; c = c.p) hit[c.i] = c.j; return hit;
 }
 const weight = (w) => Math.max(1, (norm(w).match(/[aeiouyåäöæøéèêáàâíìîóòôúùûü]+/g) || []).length); // ungefär antal stavelser
 
-// Ger { lines, heard: andelen ord som hördes i sången, loose: numren på rader där inget ord hördes, så att tiden är en gissning }
+// Ger { lines, heard: andelen ord som hördes i sången, loose: numren på rader där inget ord hördes, så att tiden är en gissning, lost: så många rader som inte sjungs i inspelningen och togs bort }
 export function place(song, text) {
   const R = rows(text), D = song.duration, H = (song.heard?.length ? song.heard : (song.lyrics || []).flatMap((l) => l.words.map((w) => [w.t, w.d, w.w]))).slice().sort((a, b) => a[0] - b[0]), W = []; R.forEach((r, k) => { for (const w of r.s.split(' ')) W.push({ k, w: w.slice(0, 40) }); });
   if (!W.length) return { lines: [], heard: 0, loose: [] }; if (W.length > 3000) throw new Error('Texten är för lång');
-  const hit = match(W.map((w) => norm(w.w)), H.map((h) => norm(h[2]))); W.forEach((w, i) => { if (hit[i] >= 0) { w.t = H[hit[i]][0]; w.d = H[hit[i]][1]; } });
+  const hit = match(W.map((w) => norm(w.w)), H.map((h) => norm(h[2])), H.map((h) => h[0]), H.map((h) => h[0] + Math.min(h[1], 1)), W.map((w) => weight(w.w) * 0.12)); W.forEach((w, i) => { if (hit[i] >= 0) { w.t = H[hit[i]][0]; w.d = H[hit[i]][1]; } });
   // Enstaka ord som råkade likna något långt därifrån är inga fasta punkter: raden ska hänga ihop
   const by = R.map(() => []); W.forEach((w) => by[w.k].push(w));
   for (const l of by) { const G = []; let g = null, q = 0; l.forEach((w, i) => { if (w.t === undefined) return; if (!g || w.t - g.t > 1.6 + 0.9 * (i - q)) G.push((g = { l: [] })); g.l.push(w); g.t = w.t; q = i; }); if (G.length < 2) { if (G.length && l.length > 3 && G[0].l.length === 1 && norm(G[0].l[0].w).length < 4) delete G[0].l[0].t; continue; } G.sort((a, b) => b.l.length - a.l.length); for (const x of G.slice(1)) for (const w of x.l) delete w.t; }
@@ -45,6 +57,13 @@ export function place(song, text) {
     const sum = V.reduce((x, w) => x + weight(w.w), 0), A = sung(a), B = sung(b), use = B - A > (b - a) * 0.4; let u = 0; for (const w of V) { const f = u / sum, step = (weight(w.w) / sum) * (use ? B - A : b - a); let t = a + f * (b - a); if (use && u) { const goal = A + f * (B - A); let x = a, y = b; for (let q = 0; q < 24; q++) { const m = (x + y) / 2; sung(m) < goal ? (x = m) : (y = m); } t = y; } w.t = t; w.d = Math.max(0.05, step * 0.95); u += weight(w.w); }
   };
   const need = (V) => V.reduce((x, w) => x + weight(w.w), 0) * rate;
+  // Finns det fler rader än vad som hinner sjungas saknas ett stycke i den här inspelningen, ofta en extra refräng. Ett sammanhängande stycke tas bort, hellre rader som finns på annat håll.
+  const lost = new Set(), same = new Map(); R.forEach((r) => { const k = norm(r.s); same.set(k, (same.get(k) || 0) + 1); });
+  function trim(Ls, lo, hi) {
+    const E = Ls.map(need), all = E.reduce((a, b) => a + b, 0), room = hi - lo; if (all <= room * 2.1 || Ls.length < 2) return Ls; let best = null;
+    for (let a = 0; a < Ls.length; a++) { let cut = 0, b = a; while (b < Ls.length && all - cut > room) cut += E[b++]; if (all - cut > room) break; let twin = 0; for (let k = a; k < b; k++) twin += same.get(norm(R[Ls[k][0].k].s)) > 1 ? 1 : 0; const v = Math.abs((a + b) / 2 - Ls.length / 2) / Ls.length - 0.5 * (twin / (b - a)) - (R[Ls[a][0].k].b ? 0.3 : 0); if (!best || v < best.v) best = { v, a, b }; }
+    if (!best) return Ls; for (const l of Ls.splice(best.a, best.b - best.a)) lost.add(l[0].k); return Ls;
+  }
   function whole(Ls, lo, hi) { // hela rader som inte hördes: varje rad börjar på en ton, helst efter en paus, och får lagom mycket sång
     const c = []; for (let i = idx(lo); i < N.length && N[i].t < hi - 0.05; i++) c.push(i); const K = Ls.length, E = Ls.map(need);
     if (c.length < K) { let t = lo; const all = E.reduce((a, b) => a + b, 0), k = Math.min(1, (hi - lo) / all); Ls.forEach((l, i) => { spread(l, t, t + E[i] * k); t += E[i] * k; }); return; }
@@ -59,13 +78,13 @@ export function place(song, text) {
     if (a && z && a.k === z.k) { spread(V, lo, hi); continue; } // mitt i en rad
     const near = a ? V.filter((w) => w.k === a.k) : [], glue = z ? V.filter((w) => w.k === z.k) : []; V = V.slice(near.length, V.length - glue.length); const room = hi - lo;
     if (glue.length) { const x = Math.max(near.length || V.length ? hi - room * 0.6 : lo, hi - need(glue)); spread(glue, x, hi); hi = x; } if (near.length) { const x = Math.min(V.length ? lo + room * 0.5 : hi, lo + need(near)); spread(near, lo, x); lo = x; }
-    if (V.length) { const Ls = []; for (const w of V) { const q = Ls[Ls.length - 1]; if (q && q[0].k === w.k) q.push(w); else Ls.push([w]); } whole(Ls, lo, hi); }
+    if (V.length) { const Ls = []; for (const w of V) { const q = Ls[Ls.length - 1]; if (q && q[0].k === w.k) q.push(w); else Ls.push([w]); } trim(Ls, lo, hi); if (Ls.length) whole(Ls, lo, hi); }
   }
   const lines = []; R.forEach((r, k) => {
-    const l = by[k]; let q = lines.length ? lines[lines.length - 1] : null, min = q ? q.words[q.words.length - 1].t + 0.05 : 0; const ws = l.map((w) => { const t = Math.min(D - 0.05, Math.max(min, w.t)); min = t + 0.05; return { t: r2(t), d: r2(Math.max(0.08, w.d)), w: w.w }; }); for (let i = 1; i < ws.length; i++) ws[i - 1].d = r2(Math.max(0.05, Math.min(ws[i - 1].d, ws[i].t - ws[i - 1].t)));
+    if (lost.has(k)) return; const l = by[k]; let q = lines.length ? lines[lines.length - 1] : null, min = q ? q.words[q.words.length - 1].t + 0.05 : 0; const ws = l.map((w) => { const t = Math.min(D - 0.05, Math.max(min, w.t)); min = t + 0.05; return { t: r2(t), d: r2(Math.max(0.08, w.d)), w: w.w }; }); for (let i = 1; i < ws.length; i++) ws[i - 1].d = r2(Math.max(0.05, Math.min(ws[i - 1].d, ws[i].t - ws[i - 1].t)));
     const half = r.s.length > 46 && ws.length > 3 ? ws.length >> 1 : 0; (half ? [ws.slice(0, half), ws.slice(half)] : [ws]).forEach((x, i) => { if (!sure[k]) loose.push(lines.length); lines.push({ t: x[0].t, d: r2(x[x.length - 1].t + x[x.length - 1].d - x[0].t), ...(r.b && !i ? { b: 1 } : {}), words: x }); });
   });
   // Vem som sjunger raden i en duett följer med, om samma rad fanns förut: den närmaste i tid
   const key = (l) => l.words.map((w) => norm(w.w)).join(' '), old = (song.lyrics || []).filter((l) => l.p); for (const l of lines) { const k = key(l), c = old.filter((o) => key(o) === k).sort((a, b) => Math.abs(a.t - l.t) - Math.abs(b.t - l.t))[0]; if (c) l.p = c.p; }
-  return { lines, heard: share, loose };
+  return { lines, heard: share, loose, lost: lost.size };
 }

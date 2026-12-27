@@ -36,7 +36,7 @@ function phone() {
   net.sock.on('connect', () => { if (me !== null) join().catch((e) => { if (!/finns inte/.test(e.message)) return err(e); if (net.stale) { history.replaceState(null, '', key ? `?k=${key}` : BASE); return location.reload(); } mic.stop(); me = null; code = ''; $('#code').value = ''; $('#phone').hidden = true; $('#join').hidden = false; $('#join-go').textContent = 'Starta ett rum'; $('#join .err').textContent = 'Rummet är stängt. Skanna TV:ns kod igen eller starta ett nytt.'; }); else if (back) join().catch(() => {}); });
   net.sock.on('disconnect', () => err('Tappade kontakten. Försöker igen …')); net.sock.on('room', onRoom);
   net.sock.on('library', (l) => { songs = l; list(); if ($('#s-box').open) getLists(net.call('lists')).catch(() => {}); }); net.sock.on('jobs', (j) => { jobs = j; list(); if ($('#s-box').open) drawList(); });
-  net.sock.on('load', (d) => { song = d.song; t0 = null; lag = d.lag || 0; lane.load(song); $('#p-fx').textContent = ''; }); net.sock.on('play', (d) => { t0 = d.t0; }); net.sock.on('sync', (d) => { lag = d.lag; });
+  net.sock.on('load', (d) => { song = d.song; t0 = null; lag = d.lag || 0; lane.load(song); $('#p-fx').textContent = ''; }); net.sock.on('play', (d) => { t0 = d.t0; }); net.sock.on('lyrics', (d) => { if (song?.id === d.id) song.lyrics = d.lyrics; }); net.sock.on('sync', (d) => { lag = d.lag; });
   net.sock.on('live', (d) => { const l = shown().filter((p) => d[p.id]); if (l.length && room.contest) { const x = l[0], s = d[x.id].s; $('#p-pts').textContent = `${points(d[x.id].sum, x.level)} p`; $('#p-sub').textContent = `${s.total} % · ${parts(s)}`; } else if (l.length) { $('#p-pts').textContent = `${Math.round(l.reduce((n, p) => n + d[p.id].s.total, 0) / l.length)} %`; $('#p-sub').textContent = l.length > 1 ? l.map((p) => `${p.name} ${d[p.id].s.total} %`).join(' · ') : parts(d[l[0].id].s); } $('#p-low').hidden = !l.some((p) => d[p.id].low); for (const { id } of l) { lane.drop(id, d[id].gone); const fx = d[id].fx.slice(-1)[0]; if (fx) { const el = $('#p-fx'); el.textContent = fx; el.classList.remove('go'); void el.offsetWidth; el.classList.add('go'); } } });
 
   net.sock.on('now', (d) => { for (const id in d) lane.add(+id, d[id]); });
@@ -92,7 +92,7 @@ function phone() {
   $('#w-ok').onclick = async () => {
     const b = $('#w-ok'), d = { id: openId, text: $('#w-text').value }; b.disabled = true; wmsg('Synkar …');
     try { let r = await net.call('words', d); if (r.ask !== undefined) { if (!confirm(`Bara ${r.ask} % av orden hördes i låten. Är det rätt text? Tryck på OK för att lägga in den ändå.`)) { wmsg('Inget är ändrat.'); return; } r = await net.call('words', { ...d, force: true }); }
-      b.hidden = true; wmsg(`Klart. ${r.heard} % av orden hördes i sången. ${r.loose ? `${r.loose === 1 ? 'En rad' : `${r.loose} rader`} av ${r.lines} hördes inte, så platsen är en gissning. Den går att ändra under Redigera.` : 'Alla rader har fått sin plats.'}`);
+      b.hidden = true; wmsg(`Klart. ${r.heard} % av orden hördes i sången. ${r.loose ? `${r.loose === 1 ? 'En rad' : `${r.loose} rader`} av ${r.lines} hördes inte, så platsen är en gissning. Den går att ändra under Redigera.` : 'Alla rader har fått sin plats.'}${r.lost ? ` ${r.lost === 1 ? 'En rad' : `${r.lost} rader`} togs bort, för de hinner inte sjungas i den här inspelningen.` : ''}`);
     } catch (e) { wmsg(e.message); } finally { b.disabled = false; }
   };
 

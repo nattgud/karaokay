@@ -37,6 +37,8 @@ export class Lobby {
   using() { return new Set([...this.rooms.values()].flatMap((r) => [...r.queue.slice(0, 3).map((q) => q.id), ...(['load', 'play'].includes(r.phase) && r.song ? [r.song.id] : [])])); }
   // Hämtar hem ljudet till de låtar som snart ska sjungas
   ahead(r) { for (const q of r.queue.slice(0, 3)) if (!this.store.ready(q.id) && !r.asked.has(q.id)) { r.asked.add(q.id); this.store.need(q.id, 5).catch(() => {}).finally(() => setTimeout(() => r.asked.delete(q.id), 15000)); } }
+  // En ändrad text syns direkt, även om låten redan är laddad eller spelas
+  retext(id) { const l = this.lib.get(id)?.lyrics || []; for (const r of this.rooms.values()) if (r.song?.id === id) { r.song.lyrics = l; r.emit('lyrics', { id, lyrics: l }); } }
   removeSong(id) {
     for (const r of this.rooms.values()) if (r.song?.id === id && ['load', 'play'].includes(r.phase)) throw new Error('Låten spelas just nu');
     this.lib.remove(id); this.store.removed(id); this.scores.remove(id); for (const r of this.rooms.values()) { const c = r.contest; if (!c && !r.queue.some((x) => x.id === id)) continue; c?.lost(id); r.queue = r.queue.filter((x) => x.id !== id); c?.check(); r.sync(); }
@@ -104,7 +106,7 @@ export class Lobby {
     on('words', async (d) => { // en inklistrad låttext synkas med sången och sparas
       if (!s.data.full) throw new Error('Det kräver att du är inloggad'); const id = String(d.id), t = String(d.text ?? ''); if (!this.lib.has(id)) throw new Error('Låten finns inte'); if (t.length > 30000) throw new Error('Texten är för lång'); await this.lib.rhythm(id).catch(() => {});
       const x = this.lib.get(id), r = place(x, t); if (!r.lines.length) throw new Error('Klistra in låttexten först'); if (r.heard < 0.2 && !d.force) return { ask: Math.round(r.heard * 100) };
-      this.lib.edit(id, { title: x.title, artist: x.artist, key: { root: x.key.pcs[0], minor: / moll$/.test(x.key.name) }, notes: x.notes, chords: x.chords, lyrics: r.lines }); this.io.emit('library', this.lib.list()); return { lines: r.lines.length, heard: Math.round(r.heard * 100), loose: r.loose.length };
+      this.lib.edit(id, { title: x.title, artist: x.artist, key: { root: x.key.pcs[0], minor: / moll$/.test(x.key.name) }, notes: x.notes, chords: x.chords, lyrics: r.lines }); this.retext(id); this.io.emit('library', this.lib.list()); return { lost: r.lost, lines: r.lines.length, heard: Math.round(r.heard * 100), loose: r.loose.length };
     });
     on('lyrics', async (d) => { if (!s.data.full) throw new Error('Det kräver att du är inloggad'); const x = this.lib.get(String(d.id)), title = text(d.title, 100); if (!x || !title) throw new Error('Skriv låtens titel först'); if (!this.jobs.online) throw new Error('Analysdatorn är inte igång'); const heard = x.heard || (x.lyrics || []).flatMap((l) => l.words.map((w) => [w.t, w.d, w.w])); return this.jobs.add('search', { lyrics: { artist: text(d.artist, 100), title, duration: x.duration, heard } }).done; });
     admin(this, s, on); const may = () => { room(); if (!s.data.full && !this.settings.d.guests) throw new Error('Gäster får inte lägga till låtar här'); };
