@@ -1,5 +1,5 @@
 // En låt som sjungs: tar emot mobilernas ljud, jämför sångarna med varandra och delar ut poäng.
-import { Singer, RATE } from './dsp/singer.js';
+import { Singer, RATE, FROM } from './dsp/singer.js';
 import { centre } from '../public/js/vibrato.js';
 import { sections } from '../public/js/sections.js';
 import { Scorer, LEVELS, fold } from './score.js';
@@ -27,8 +27,8 @@ export class Match {
       onRedo: (F) => { const k = p.frames.length - F.length; F.forEach((f, i) => { if (k + i < p.done || !p.frames[k + i]) return; f.t -= p.shift; f.quick.t -= p.shift; f.m0 = f.midi; const o = p.frames[k + i]; if (k + i < p.shown && o.quick.midi !== null && f.quick.midi === null) p.gone.push(+o.quick.t.toFixed(3)); p.frames[k + i] = f; }); }, onCalibrated: (c) => { p.cal = c; } });
     this.p.set(id, p);
   }
-  lag() { const l = [...this.p.values()].filter((p) => p.cal?.ok).map((p) => p.cal.delay).sort((a, b) => a - b); return l.length ? l[l.length >> 1] : null; } // så sent hörs TV:n i rummet
-  push(id, first, t, pcm) { this.p.get(id)?.singer.push(first, t, pcm); }
+  lag() { const l = [...this.p.values()].filter((p) => p.cal?.ok).map((p) => p.cal.delay + Math.round(((p.clock ?? 0) - (p.clock0 ?? 0)) / 10) / 100).sort((a, b) => a - b); return l.length ? l[l.length >> 1] : null; } // så sent hörs TV:n i rummet. clock: telefonens första klockslag är ofta några hundradelar för sent, och rättas när de snabbaste ljudbitarna kommit
+  push(id, first, t, pcm) { const p = this.p.get(id); if (!p) return; if (t >= this.t0 + FROM * 1000) { const c = t - first / 16; p.clock0 ??= c; p.clock = Math.min(p.clock ?? c, c); } p.singer.push(first, t, pcm); }
   // now: låttid. Väntar in alla mobiler en kort stund så att sångarna kan jämföras.
   step(now, flush = false) {
     now -= this.lag() ?? this.known ?? 0; // hela rummet hör låten så mycket senare
@@ -102,6 +102,6 @@ export class Match {
   // Verser och refränger som just sjungits klart: [start, procent]
   done(p, now) { const l = []; while (p.told < this.parts.length && now > this.parts[p.told].e + 0.3) { const x = this.parts[p.told++], v = p.scorer.part(x.t, x.e); if (v !== null) l.push([x.t, v]); } return l.length ? { parts: l } : {}; }
   live(now) { // s: snittet hittills. sum: andelen av hela låten som redan är hemma, växer från noll. poäng och utmärkelser sedan sist. gone: toner som visade sig vara grannen
-    const r = {}; for (const [id, p] of this.p) { r[id] = { gone: p.gone, fx: p.fx, s: p.scorer.score(now), sum: p.scorer.score(Infinity).total, cal: p.cal ? p.cal.ok : null, low: p.near.length >= 500 && p.near.reduce((a, b) => a + b, 0) < 125, ...this.done(p, now) }; p.gone = []; p.fx = []; } return r;
+    const r = {}; for (const [id, p] of this.p) { r[id] = { gone: p.gone, fx: p.fx, s: p.scorer.score(now), sum: p.scorer.score(Infinity).total, cal: p.cal ? p.cal.ok : null, beat: p.scorer.beatOff(), low: p.near.length >= 500 && p.near.reduce((a, b) => a + b, 0) < 125, ...this.done(p, now) }; p.gone = []; p.fx = []; } return r;
   }
 }

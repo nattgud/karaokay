@@ -23,7 +23,7 @@ if ($cfg.workerKey -notmatch '^\w{16,}$') { throw 'workerKey must be at least 16
 function Invoke-Native([string]$exe, [string[]]$argv) { & $exe @argv; if ($LASTEXITCODE -ne 0) { throw "$exe failed (code $LASTEXITCODE)" } }
 
 if (-not (Test-Path node_modules)) { Invoke-Native 'npm' @('install', '--no-audit', '--no-fund') }
-$tests = 'tools/test-score.mjs', 'tools/test-ultrastar.mjs', 'tools/test-jobs.mjs', 'tools/test-catalog.mjs', 'tools/test-group.mjs', 'tools/test-folder.mjs', 'tools/test-playlist.mjs', 'tools/test-admin.mjs', 'tools/test-store.mjs', 'tools/test-mics.mjs', 'tools/test-contest.mjs', 'tools/test-sections.mjs', 'tools/test-purify.mjs', 'tools/test-align.mjs', 'tools/test-solo.mjs', 'tools/test-net.mjs', 'tools/test-learn.mjs', 'tools/test-edit.mjs', 'tools/test-vibrato.mjs' | ForEach-Object { $p = Start-Process node $_ -NoNewWindow -PassThru; $null = $p.Handle; $p }
+$tests = 'tools/test-score.mjs', 'tools/test-ultrastar.mjs', 'tools/test-jobs.mjs', 'tools/test-catalog.mjs', 'tools/test-group.mjs', 'tools/test-folder.mjs', 'tools/test-playlist.mjs', 'tools/test-admin.mjs', 'tools/test-store.mjs', 'tools/test-mics.mjs', 'tools/test-contest.mjs', 'tools/test-sections.mjs', 'tools/test-purify.mjs', 'tools/test-align.mjs', 'tools/test-solo.mjs', 'tools/test-net.mjs', 'tools/test-learn.mjs', 'tools/test-edit.mjs', 'tools/test-vibrato.mjs', 'tools/test-sync.mjs' | ForEach-Object { $p = Start-Process node $_ -NoNewWindow -PassThru; $null = $p.Handle; $p }
 $tests | ForEach-Object { $_.WaitForExit() }
 # The sound test uses all the processor it can get, and would starve the tests above that play in real time
 $p = Start-Process node 'tools/test-dsp.mjs' -NoNewWindow -PassThru; $null = $p.Handle; $p.WaitForExit(); $tests = @($tests) + $p

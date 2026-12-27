@@ -147,7 +147,7 @@ export class Lobby {
     const tv = () => { const r = room(); if (!r.tvs.has(s)) throw new Error('Bara TV:n kan göra det'); return r; };
     on('tvReady', (d) => { const r = tv(); if (d.run !== r.run) return; if (r.lagTv !== s.id) { r.lagTv = s.id; r.lag = null; } r.tvOk = s; r.tryGo(); });
     on('tvError', (d) => { const r = tv(); if (d.run === r.run && r.phase === 'load') r.abort(`${r.screen()} kunde inte spela låten: ${text(d.error, 120)}`); });
-    on('started', (d) => { const r = tv(); if (d.run === r.run && r.tvOk === s) r.begin(Number(d.t0)); });
+    on('started', (d) => { const r = tv(); if (d.run === r.run && r.tvOk === s) { r.sound = { out: Number(d.out) || 0, tuned: Number.isFinite(d.tuned) ? d.tuned : null }; r.begin(Number(d.t0)); } });
     on('ended', (d) => { const r = tv(); if (d.run === r.run && r.phase === 'play') console.log(`Synk: ${[...(r.match?.p.values() || [])].map((p) => `${p.cal ? `${Math.round(p.cal.delay * 1000)} ms${p.cal.ok ? (p.cal.voice ? ' (sången)' : p.cal.music ? ' (musiken)' : '') : ' (gissning)'}, skärpa ${Math.round(p.cal.sharp)}` : 'inget ljud'}`).join(' | ')}. Linjen på TV:n: ${Number(d.age) || 0} ms efter, ${Number(d.fps) || 0} bilder/s`); if (d.run === r.run && r.tvOk === s) r.end(false); });
     // Mikrofonljud: löpnummer för första samplet, servertid (ms), 16 kHz mono
     s.on('a', (first, t, buf) => { const p = s.data.player, r = s.data.room; if (!p || !r?.match || !Buffer.isBuffer(buf) || buf.length > 32000 || buf.length % 2 || !Number.isSafeInteger(first) || first < 0 || !Number.isFinite(t)) return; r.audio(p, first, t, buf); });
@@ -218,7 +218,7 @@ class Room {
   // Mikrofonljudet samlas i minnet under låten och skickas sedan till analysdatorn, som sparar det i en vecka och lär av det
   newTake() {
     const P = this.players.filter((p) => this.match.p.has(p.id)), { heard, was, lyrics, ...song } = this.base, who = (n) => crypto.createHash('sha256').update(n.trim().toLowerCase()).digest('hex').slice(0, 12);
-    return { size: 0, mics: new Map(P.map((p) => [p.id, []])), info: { song: { ...song, lyrics }, sig: sigOf(this.base), guide: this.guide, t0: this.t0, lag: this.lag ?? null, own: this.solo !== null, players: P.map((p) => ({ id: p.id, who: who(p.name), name: p.name, level: p.level, part: this.match.p.get(p.id).part, ext: !!this.phone(p)?.ext })) } };
+    return { size: 0, mics: new Map(P.map((p) => [p.id, []])), info: { song: { ...song, lyrics }, sig: sigOf(this.base), guide: this.guide, t0: this.t0, lag: this.lag ?? null, own: this.solo !== null, sound: this.sound || null, players: P.map((p) => ({ id: p.id, who: who(p.name), name: p.name, level: p.level, part: this.match.p.get(p.id).part, ext: !!this.phone(p)?.ext })) } };
   }
   keep() { // bara om det blev något att lära av
     const t = this.take; this.take = null; if (!t || !this.lobby.keeps() || (Date.now() - this.t0) / 1000 < 30) return; const bufs = { 'take.json': Buffer.from(JSON.stringify(t.info)) }; for (const [id, l] of t.mics) if (l.length) bufs[`${id}.mic`] = Buffer.concat(l); if (Object.keys(bufs).length < 2) return;

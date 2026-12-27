@@ -36,7 +36,7 @@ export class Scorer {
     // Osäkra toner (u) från analysen räknas varken för eller emot
     this.slots = this.mine.filter((n) => !n.u).map((n, i, l) => ({ n, w: Math.min(1.5, Math.max(0.15, n.d)), gap: !i || n.t - l[i - 1].t - l[i - 1].d > 0.15, good: 0, len: 0, bad: 0, own: 0, on: null })); this.slot = new Map(this.slots.map((x) => [x.n, x]));
     this.total = Math.max(1, this.slots.reduce((a, x) => a + x.w, 0));
-    this.t = 0; this.style = this.vib = 0; this.note = null; this.recent = []; this.env = new Strikes();
+    this.t = 0; this.style = this.vib = 0; this.note = null; this.recent = []; this.starts = [];  this.env = new Strikes();
     this.count = { styleNotes: 0, chordNotes: 0, pureNotes: 0 };
     this.half = []; for (let i = 0; i < song.beats.length; i++) { const b = song.beats[i], n = song.beats[i + 1]; this.half.push(b); if (n) this.half.push((b + n) / 2); }
     const gaps = song.beats.slice(1).map((b, i) => b - song.beats[i]); this.beat = gaps.length ? median(gaps) : 0.5; this.side = Math.min(0.8, Math.max(0.4, this.beat));
@@ -64,7 +64,7 @@ export class Scorer {
     return this.scale.has(pc) ? 'scale' : null;
   }
   // Varje insats hör till det taktslag som ligger närmast, och bara det
-  strike(t) { let b = null; for (let i = Math.max(0, at(this.slots, t - 0.5, (x) => x.n.t)); i < this.slots.length && this.slots[i].n.t < t + 0.5; i++) { const x = this.slots[i]; if (x.n.g && (!b || Math.abs(t - x.n.t) < Math.abs(t - b.n.t))) b = x; } if (b && (b.on === null || Math.abs(t - b.n.t) < Math.abs(b.on - b.n.t))) b.on = t; }
+  strike(t) { let b = null; for (let i = Math.max(0, at(this.slots, t - 0.5, (x) => x.n.t)); i < this.slots.length && this.slots[i].n.t < t + 0.5; i++) { const x = this.slots[i]; if (x.n.g && (!b || Math.abs(t - x.n.t) < Math.abs(t - b.n.t))) b = x; } if (b && (b.on === null || Math.abs(t - b.n.t) < Math.abs(b.on - b.n.t))) { b.on = t; this.starts.push({ at: t, d: t - b.n.t }); } }
   // Ger { kind, fx }: kind färgar strecket på TV:n, fx är en eventuell utmärkelse
   // mid: vibratots mitt, när rösten vibrerar. Då är det den som gäller
   frame({ t, midi: raw, mid = null, vib = false, trust = Infinity, voice = raw !== null, amp = 1 }) {
@@ -94,6 +94,7 @@ export class Scorer {
     // Vibrato jämnas ut (cirka 180 ms), så att det inte räknas som ostadigt
     const m = n.f.map((x) => x.midi - this.tuning), sm = m.map((_, i) => avg(m.slice(Math.max(0, i - 5), i + 6)));
     const c = median(sm), off = Math.abs(c - Math.round(c)), drift = avg(sm.map((x) => Math.abs(x - c)));
+    let s0 = null; for (let i = Math.max(0, at(this.slots, n.t - 0.4, (x) => x.n.t)); i < this.slots.length && this.slots[i].n.t < n.t + 0.35; i++) { const x = this.slots[i]; if (!x.n.g && fold(c - x.n.m) < 1 && Math.abs(n.t - x.n.t) < 0.35 && (!s0 || Math.abs(n.t - x.n.t) < Math.abs(n.t - s0.n.t))) s0 = x; } if (s0 && !s0.begun) { s0.begun = true; this.starts.push({ at: n.t, d: n.t - s0.n.t }); } // hur långt från tonens start rösten slog an den
     const q = clamp(1 - (off - 0.12) / (0.33 * this.lv.pure)) * clamp(1 - (drift - 0.1) / (0.45 * this.lv.pure));
     const mel = n.f.filter((x) => x.cr > 0.4).length / n.f.length, fits = n.f.filter((x) => x.cr > 0.4 || x.h).length / n.f.length;
     const pc = ((Math.round(c) % 12) + 12) % 12, sure = median(n.f.map((x) => x.trust)) > 2; // egna toner måste säkert vara en röst och inte TV-ljud
@@ -116,6 +117,10 @@ export class Scorer {
       if (chord > 0.6) { this.count.chordNotes++; if (dur > 0.25) fx = n.f.some((x) => x.slot) ? 'Snygg stämma!' : 'Stilfullt!'; }
     }
     return fx;
+  }
+  // Så långt före (minus) eller efter (plus) takten man ligger just nu, i sekunder: mitten av de senaste insatserna. null när det inte går att säga
+  beatOff() {
+    const l = this.starts.filter((x) => this.t - x.at < 12).slice(-6).map((x) => x.d); return l.length < 3 ? null : +median(l).toFixed(3);
   }
   // Procent för en vers eller refräng, null om inget sjungs där
   part(a, b) { return this.slots.some((x) => x.n.t >= a - 0.2 && x.n.t + x.n.d <= b + 0.5) ? this.score(b + 0.5, a - 0.2).pct : null; }

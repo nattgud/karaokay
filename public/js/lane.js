@@ -28,7 +28,7 @@ export class Lane {
     const X = (u) => ((u - t + behind) / (ahead + behind)) * W, top = big ? H * 0.12 : 26, end = H, row = (H - top - 8) / (this.hi - this.lo + 1), Y = (m) => top + (this.hi - m + 0.5) * row, now = X(t), th = Math.max(6, Math.min(row * 0.85, big ? 30 : 16));
     // Notrader för tonartens toner. De glider med fönstret, och grundtonen är tydligast.
     g.save(); g.beginPath(); g.rect(0, top, W, end - top); g.clip(); const pcs = s.key?.pcs || []; for (let m = Math.floor(this.lo) - 1; m <= this.hi + 1; m++) { const pc = ((m % 12) + 12) % 12; if (!pcs.includes(pc)) continue; g.fillStyle = pc === pcs[0] ? 'rgba(255,255,255,.11)' : 'rgba(255,255,255,.035)'; g.fillRect(0, Y(m) - row / 2, W, row - 1); } g.restore();
-    g.lineWidth = 1; for (const b of s.beats) if (b > t - behind && b < t + ahead) { g.strokeStyle = 'rgba(255,255,255,.07)'; g.beginPath(); g.moveTo(X(b), top); g.lineTo(X(b), H); g.stroke(); }
+    g.lineWidth = 1; for (const b of s.beats) if (b > t - behind && b < t + ahead) { const f = Math.max(0, 1 - Math.abs(t - b - 0.05) / 0.2); g.lineWidth = 1 + 2 * f; g.strokeStyle = `rgba(255,255,255,${0.07 + 0.3 * f})`; g.beginPath(); g.moveTo(X(b), top); g.lineTo(X(b), H); g.stroke(); }
     g.textBaseline = 'middle'; g.font = `700 ${big ? H * 0.045 : 14}px system-ui`;
     for (const c of s.chords) {
       if (c.t + c.d < t - behind || c.t > t + ahead) continue; const a = Math.max(0, X(c.t)), z = X(c.t + c.d), on = c.t <= t && c.t + c.d > t;
@@ -45,7 +45,13 @@ export class Lane {
       else bar(g, a, Y(n.m) - th / 2, w, th); }
     g.globalAlpha = 1; const on = players.filter((p) => this.trail.get(p.id)?.length);
     on.forEach((p, i) => this.voice(g, p, t, { X, Y, th, row, from: t - behind, now, half: on.length > 1 ? (i ? 1 : -1) : 0 }));
-    g.fillStyle = 'rgba(255,255,255,.8)'; g.fillRect(now - 1, top, 2, H - top); on.forEach((p) => this.ball(g, p, t, { Y, th, now, top, end })); g.restore();
+    this.pulse(g, t, { Y, th, now, top, H }); on.forEach((p) => this.ball(g, p, t, { Y, th, now, top, end })); g.restore();
+  }
+  // Nu-linjen slår i takt med musiken. Före en ny fras krymper en ring in mot första tonen och är framme precis när man ska börja.
+  pulse(g, t, { Y, th, now, top, H }) {
+    const B = this.song.beats, N = this.song.notes; let i = 0, z = B.length - 1; while (i < z) { const m = (i + z + 1) >> 1; if (B[m] <= t) i = m; else z = m - 1; } const age = B.length && B[i] <= t ? t - B[i] : 9, k = Math.max(0, 1 - age / 0.22), w = 2 + th * 0.35 * k * k;
+    g.fillStyle = `rgba(255,255,255,${0.7 + 0.3 * k})`; g.fillRect(now - w / 2, top, w, H - top); const j = N.findIndex((n) => n.t > t), n = N[j]; if (!n || n.t > t + 1.2 || (j && n.t - N[j - 1].t - N[j - 1].d < 1.2)) return;
+    const f = (n.t - t) / 1.2; g.strokeStyle = '#ffd23f'; g.globalAlpha = Math.min(1, 2 * (1 - f)); g.lineWidth = Math.max(2, th * 0.16); g.beginPath(); g.arc(now, Math.max(top + th, Math.min(H - th, Y(n.m))), th * (0.6 + 3 * f), 0, 7); g.stroke(); g.globalAlpha = 1;
   }
   // Sångarens spår. Träffar fyller själva tonen med sångarens färg. Det som är fel ritas som en tunn, mjuk linje där rösten låg.
   voice(g, p, t, { X, Y, th, row, from, half }) {
@@ -77,7 +83,8 @@ export class Lane {
   }
   // Kulan vid nu-linjen: fylld med vit ring när tonen sitter, annars ihålig med en pil åt det håll rösten ska
   ball(g, p, t, { Y, th, now, top, end }) {
-    const a = p.at; if (!a || t - a.u > 0.3) return; const r = th * (a.hit ? 0.72 : 0.5), y = Math.max(top + r * 1.3, Math.min(end - r * 1.3, Y(a.y))); // utanför fönstret stannar kulan vid kanten if (a.hit) { g.globalAlpha = 0.3; g.fillStyle = p.color; g.beginPath(); g.arc(now, y, r * (1.5 + 0.12 * Math.sin(t * 12)), 0, 7); g.fill(); g.globalAlpha = 1; }
+    const a = p.at; if (!a || t - a.u > 0.3) return; const r = th * (a.hit ? 0.72 : 0.5), y = Math.max(top + r * 1.3, Math.min(end - r * 1.3, Y(a.y))); // utanför fönstret stannar kulan vid kanten
+    if (a.hit) { g.globalAlpha = 0.3; g.fillStyle = p.color; g.beginPath(); g.arc(now, y, r * (1.5 + 0.12 * Math.sin(t * 12)), 0, 7); g.fill(); g.globalAlpha = 1; }
     g.fillStyle = a.hit ? p.color : '#130a28'; g.strokeStyle = a.hit ? '#fff' : a.kind === 'chord' ? '#ffd23f' : p.color; g.lineWidth = Math.max(2, th * 0.14); g.beginPath(); g.arc(now, y, r, 0, 7); g.fill(); g.stroke();
     const n = this.noteAt(t); if (a.hit || a.kind === 'chord' || !n || n.g || t < n.t - 0.05 || t > n.t + n.d) return; const d = n.m - a.y; if (Math.abs(d) < 0.6) return; const s = d > 0 ? -1 : 1, k = th * 0.5, b = y + s * (r + th * 0.35); g.fillStyle = '#fff'; g.beginPath(); g.moveTo(now, b + s * k * 1.2); g.lineTo(now - k, b); g.lineTo(now + k, b); g.closePath(); g.fill();
   }

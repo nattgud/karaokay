@@ -5,7 +5,7 @@ import { VoicePitch } from './voice.js';
 import { findChirps, findMusic } from './calibrate.js';
 
 export const RATE = 16000, HOP = BLOCK / RATE;
-const FROM = -4.6, TRY = [-0.6, 0.3, 6]; // mätningen görs tidigt om TV:n är snabb, annars när även ett sent ljud hunnit fram, och sist med hjälp av musiken
+export const FROM = -4.6; const TRY = [-0.6, 0.3, 6]; // mätningen görs tidigt om TV:n är snabb, annars när även ett sent ljud hunnit fram, och sist med hjälp av musiken
 const WINDOW = 1024, QUICK = 640;  // poängen mäts noggrant på 64 ms, bilden snabbt på 40 ms
 // Rösten mot resterna av TV-ljudet: så mycket för att börja räknas, och för att fortsätta. För djupa toner (under DEEP) räknas bara övertonerna: dem har en mörk röst, men knappt musikens bas.
 const DEEP = 50, START = 1.2, KEEP = 0.4, SAID = 0.9;

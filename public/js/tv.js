@@ -5,15 +5,18 @@ import { chirp, CHIRPS } from './chirp.js';
 import { Lane } from './lane.js';
 import { lineParts, noteParts } from './parts.js';
 import { points, standings, num } from './points.js';
+import { Clock, latency, picture, tuned } from './sync.js';
 import { $, esc, LEVELS, rank, stars, awards, parts, sofar } from './ui.js';
 
 // solo: samma vy i sångarens egen telefon. Då sköter mobilsidan rummet, och bara själva låten visas här.
 export function startTv(net, code, lan, solo = null) {
   const lane = new Lane($('#t-lane')); let room = null, ac = null, src = [], load = null, t0ctx = 0, live = {}, songs = [], frame = 0, line = -2, words = [], phase = '', rows = null;
-  let out = 0, lag = 0, want = 0, ages = [], frames = 0, seen = -5; // lag: så mycket senare än bilden som ljudet hörs i rummet
+  let clock = null, outs = [], out = 0, lag = 0, want = 0, ages = [], frames = 0, seen = -5; // lag: så mycket senare än bilden som ljudet hörs i rummet
   if (!solo) document.body.classList.add('tv'); const on = (ev, f) => net.sock.on(ev, (d) => { if (!solo || solo.on()) f(d); });
-  const ctx = () => { if (!ac) { const A = window.AudioContext || window.webkitAudioContext; try { ac = /CrKey/.test(navigator.userAgent) ? new A({ sampleRate: 32000 }) : new A(); } catch { ac = new A(); } } /* Chromecast har ont om minne */ if (ac.state !== 'running') ac.resume().catch(() => {}); return ac; };
+  const ctx = () => { if (!ac) { const A = window.AudioContext || window.webkitAudioContext; try { ac = /CrKey/.test(navigator.userAgent) ? new A({ sampleRate: 32000 }) : new A(); } catch { ac = new A(); } } /* Chromecast har ont om minne */ if (ac.state !== 'running') ac.resume().catch(() => {}); clock ||= new Clock(ac); return ac; };
   const need = () => { $('#t-unlock').hidden = !ac || ac.state === 'running'; }; ctx().onstatechange = need; setTimeout(need, 600); for (const e of ['pointerdown', 'click']) addEventListener(e, () => { ctx(); setTimeout(need, 200); }); addEventListener('keydown', () => { ctx(); setTimeout(need, 200); });
+  setInterval(() => { if (ac?.state !== 'running') return; clock.tick(); outs.push(latency(ac)); if (outs.length > 60) outs.shift(); }, 100); // klockan och ljudets väg ut mäts hela tiden, så att de är säkra när låten startar
+  const heard = () => (outs.length ? [...outs].sort((a, b) => a - b)[outs.length >> 1] : latency(ac)), hold = (l) => (solo ? picture(l, tuned(out)) : l); // i egen telefon räknas mikrofonens del bort
   const halt = () => { for (const s of src) { s.onended = null; try { s.stop(); } catch {} } src = []; load = null; };
 
   // Nästa låt laddas så fort den är vald. Medan en annan låt spelas hämtas bara filen: att packa upp den tar för mycket minne på en Chromecast.
@@ -26,7 +29,7 @@ export function startTv(net, code, lan, solo = null) {
     want.forEach((f, i) => { const k = names[i]; let e = kept.get(k); if (!e) { e = { raw: file(s, f) }; kept.set(k, e); e.raw.catch(() => { if (kept.get(k) === e) kept.delete(k); }); } if (calm && !e.buf) { e.buf = e.raw.then(unpack); e.buf.catch(() => { if (kept.get(k) === e) kept.delete(k); }); } });
   }
   async function prepare(m) {
-    halt(); const me = (load = { ...m }); lane.load(m.song); live = {}; passed = null; line = -2; markers.id = null; markers(m.song); lag = m.lag || 0; want = lag; ages = []; frames = 0; duet(m.singers); lyric(-10);
+    halt(); const me = (load = { ...m }); lane.load(m.song); live = {}; passed = null; line = -2; markers.id = null; markers(m.song); out = heard(); lag = hold(m.lag || 0); want = lag; ages = []; frames = 0; duet(m.singers); lyric(-10);
     try {
       const get = async (f) => { const k = nameOf(m.song, f), e = kept.get(k); kept.delete(k); if (e) try { return await (e.buf || e.raw.then(unpack)); } catch {} return unpack(await file(m.song, f)); };
       me.back = await get(m.song.files.backing); if (m.guide) me.voc = await get(m.song.files.vocals);
@@ -36,15 +39,15 @@ export function startTv(net, code, lan, solo = null) {
   }
   on('load', prepare); on('halt', halt); if (!solo) net.sock.on('kicked', () => { location.href = `${BASE}?tv`; });
   on('go', ({ run }) => {
-    if (!load || load.run !== run) return; const me = load, at = ac.currentTime + 4.4; t0ctx = at; out = ac.outputLatency || ac.baseLatency || 0; // samma värde hela låten: servern mäter resten, och bilden får inte hoppa
+    if (!load || load.run !== run) return; const me = load, at = ac.currentTime + 4.4; t0ctx = at; out = heard(); lag = want = hold(load.lag || 0); // samma värde hela låten: servern mäter resten, och bilden får inte hoppa
     const play = (buf, t, g) => { const s = ac.createBufferSource(), v = ac.createGain(); s.buffer = buf; v.gain.value = g; s.connect(v); v.connect(ac.destination); s.start(t); src.push(s); return s; };
     const c = chirp(ac.sampleRate), cb = ac.createBuffer(1, c.length, ac.sampleRate); cb.getChannelData(0).set(c); for (const t of CHIRPS) play(cb, at + t, 1);
     play(me.back, at, 1).onended = () => { if (load === me) net.sock.emit('ended', { run, age: Math.round((ages.sort((x, y) => x - y)[ages.length >> 1] || 0) * 1000), fps: Math.round(frames / me.back.duration) }); }; if (me.voc) play(me.voc, at, me.guide);
-    const start = net.now() + (at - ac.currentTime) * 1000 + out * 1000; net.sock.emit('started', { run, t0: start });
+    const start = net.toServer(clock.tick() + (at + out) * 1000); net.sock.emit('started', { run, t0: start, out: +out.toFixed(3), tuned: solo ? tuned(out) : null });
   });
-  on('live', (d) => { if (solo) $('#t-low').hidden = !Object.values(d).some((x) => x.low); for (const id in d) { lane.drop(+id, d[id].gone); live[id] = { ...d[id].s, sum: d[id].sum }; for (const fx of d[id].fx) pop(+id, fx); if (d[id].parts) finished(id, d[id].parts); } scores(); });
+  on('live', (d) => { if (solo) $('#t-low').hidden = !Object.values(d).some((x) => x.low); for (const id in d) { lane.drop(+id, d[id].gone); live[id] = { ...d[id].s, sum: d[id].sum }; tact(+id, d[id].beat); for (const fx of d[id].fx) pop(+id, fx); if (d[id].parts) finished(id, d[id].parts); } scores(); });
   on('lyrics', (d) => { if (lane.song?.id !== d.id) return; lane.song.lyrics = d.lyrics; line = -2; markers(lane.song); duet(load?.singers); });
-  on('sync', (d) => { if (load?.run === d.run) want = d.lag; });
+  on('sync', (d) => { if (load?.run === d.run) { load.lag = d.lag; want = hold(d.lag); } });
   on('now', (d) => { for (const id in d) { lane.add(+id, d[id]); const l = d[id][d[id].length - 1]; if (l && seen > 0 && ages.length < 4000) ages.push(seen - l[0]); } });
   if (!solo) net.sock.on('library', (l) => { songs = l; if (room) show(); });
   if (!solo) net.onStale = () => {}; const fresh = () => { if (net.stale && !['load', 'play'].includes(room.phase)) location.href = `${BASE}?tv=${room.code}&k=${room.key}`; };
@@ -87,6 +90,11 @@ export function startTv(net, code, lan, solo = null) {
   function fanfare() {
     if (!ac || ac.state !== 'running') return; [[0, 523], [0.13, 659], [0.26, 784], [0.42, 1047]].forEach(([at, f], i) => { for (const h of [1, 2]) { const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime + at, d = i === 3 ? 0.9 : 0.16; o.type = 'triangle'; o.frequency.value = f * h; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.16 / h, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + d); o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t + d + 0.05); } });
   }
+  // Taktmätaren: visar om sångaren ligger före, i eller efter takten
+  function tact(id, v) {
+    const el = $(`#t-scores [data-id="${id}"] .beat`); if (!el) return; el.hidden = v == null; if (v == null) return; const k = { easy: 0.24, normal: 0.18, hard: 0.12 }[lv(id)] || 0.18, on = Math.abs(v) <= k;
+    el.querySelector('i').style.left = `${28 + Math.max(-26, Math.min(26, (v / k) * 10.1))}%`; el.classList.toggle('ok', on); const t = on ? 'I takt' : v < 0 ? 'Lite för tidigt' : 'Lite för sent', s = el.querySelector('span'); if (s.textContent !== t) s.textContent = t;
+  }
   function pop(id, txt) { const el = $(`#t-scores [data-id="${id}"] .fx`); if (!el) return; el.textContent = txt; el.classList.remove('go'); void el.offsetWidth; el.classList.add('go'); }
   const rows3 = (l, on) => l.map((x) => `<li style="--c:${x.color}" class="${x.on ? '' : 'off'}${x.id === on ? ' now' : ''}"><i>${x.place}</i><b>${esc(x.name)}</b><span>${num(x.pts)} p</span></li>`).join('');
   // Tävling: poängen tickar upp medan man sjunger, och ställningen flyttar sig med
@@ -109,7 +117,7 @@ export function startTv(net, code, lan, solo = null) {
     const p = room.phase, playing = solo.on() && (p === 'load' || p === 'play'); $('#t-lobby').hidden = $('#t-result').hidden = $('#t-podium').hidden = true; $('#tv').hidden = $('#t-play').hidden = !playing; document.body.classList.toggle('solo', playing); if (playing) stage(); else halt(); if (p !== 'play') $('#t-low').hidden = true; if (solo.on() && p === 'result' && phase === 'play') fanfare(); phase = p;
   }
   function stage() {
-    const c = room.contest, l = room.players.filter((x) => x.sing), ids = l.map((x) => x.id).join() + room.phase; if ($('#t-scores').dataset.ids !== ids) { $('#t-scores').dataset.ids = ids; $('#t-scores').innerHTML = l.map((x) => `<div data-id="${x.id}" style="--c:${x.color}"><b>${esc(x.name)}</b><span class="pts">0 p</span><small class="sub"></small><em class="fx"></em></div>`).join('') + (c ? '<ol id="t-race" class="stand"></ol>' : ''); passed = null; } scores(); if (!frame) draw();
+    const c = room.contest, l = room.players.filter((x) => x.sing), ids = l.map((x) => x.id).join() + room.phase; if ($('#t-scores').dataset.ids !== ids) { $('#t-scores').dataset.ids = ids; $('#t-scores').innerHTML = l.map((x) => `<div data-id="${x.id}" style="--c:${x.color}"><b>${esc(x.name)}</b><span class="pts">0 p</span><small class="sub"></small><div class="beat" hidden><i></i><span></span></div><em class="fx"></em></div>`).join('') + (c ? '<ol id="t-race" class="stand"></ol>' : ''); passed = null; } scores(); if (!frame) draw();
   }
   function show() {
     if (solo) return alone(); const p = room.phase, playing = p === 'load' || p === 'play'; $('#tv').hidden = false; const c = room.contest, won = c?.stage === 'done' && p === 'lobby', run = c?.stage === 'run'; $('#t-lobby').hidden = playing || p === 'result' || won; $('#t-podium').hidden = !won; if (won) podium(c); else $('#t-podium').dataset.h = ''; $('#t-play').hidden = !playing; $('#t-result').hidden = p !== 'result'; if (p !== 'play' && p !== 'load') halt();
@@ -135,10 +143,10 @@ export function startTv(net, code, lan, solo = null) {
   }
   function draw() {
     if ($('#t-play').hidden) { frame = 0; return; } frame = requestAnimationFrame(draw); if (!lane.song) return;
-    const playing = room.phase === 'play' && src.length, t = playing ? ac.currentTime - t0ctx - out - lag : -5; seen = t; frames++; if (Math.abs(want - lag) > 0.002) lag = t < 0 ? want : lag + (want - lag) * 0.06; lane.draw(t, room.players, solo ? { ahead: innerWidth > innerHeight ? 4 : 3, behind: 1.2 } : { big: true }); lyric(t);
+    const playing = room.phase === 'play' && src.length, t = playing ? clock.now() - t0ctx - out - lag : -5; seen = t; frames++; if (Math.abs(want - lag) > 0.002) lag = t < 0 ? want : lag + (want - lag) * 0.06; lane.draw(t, room.players, solo ? { ahead: innerWidth > innerHeight ? 4 : 3, behind: 1.2 } : { big: true }); lyric(t);
     $('#t-count').textContent = !playing ? 'Laddar låten …' : t < -1.4 ? (solo ? 'Gör dig redo …' : 'Lyssnar in rummet, var tysta …') : t < 0 ? 'Nu kör vi!' : '';
     timeline(t);
     $('#t-title').textContent = t < 0 ? lane.song.title : ''; $('#t-bar').style.transform = `scaleX(${Math.max(0, Math.min(1, t / lane.song.duration))})`;
   }
-  return { wake: ctx, update(r) { room = r; show(); if (solo.on()) ahead(); } };
+  return { wake: ctx, ctx, tuned: () => !!ac && tuned(heard()) !== null, update(r) { room = r; show(); if (solo.on()) ahead(); } };
 }

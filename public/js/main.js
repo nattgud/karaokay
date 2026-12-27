@@ -5,6 +5,7 @@ import { Lane } from './lane.js';
 import { startTv } from './tv.js';
 import { noteParts } from './parts.js';
 import { points, standings, num } from './points.js';
+import { openTest } from './sync.js';
 import { decode } from './ultrastar.js';
 import { kind, match } from './folder.js';
 import { $, $$, esc, fmt, LEVELS, rank, stars, awards, parts, sofar } from './ui.js';
@@ -114,7 +115,7 @@ function phone() {
     try { if (back && back.id !== mic.id) { await mic.use(back); tellMic(); } else if (!w && fresh) { await pickMic(fresh); devMsg = `${fresh.label} används nu.`; } } catch {} await drawMics();
   }, 600); });
   $('#p-mic').onclick = act(async () => { if (mic.on) { mic.stop(); tellMic(); show(); drawMics(); } else await micOn(); });
-  $('#p-start').onclick = act(async () => { if (alone()) { screen.wake(); if (!mic.on) await micOn(); } await net.call('start'); }); $('#p-alone').onclick = act(() => setAlone(true)); $('#p-usetv').onclick = act(() => setAlone(false)); $('#t-stop').onclick = () => net.call('stop').catch(() => {}); $('#p-stop').onclick = act(() => net.call('stop')); $('#p-again').onclick = act(() => net.call('again'));
+  $('#p-start').onclick = act(async () => { if (alone()) { screen.wake(); if (!mic.on) await micOn(); } await net.call('start'); }); $('#p-alone').onclick = act(() => setAlone(true)); $('#p-syncgo').onclick = () => { screen ||= startTv(net, code, null, { on: alone }); screen.wake(); openTest(screen.ctx, show); }; $('#p-usetv').onclick = act(() => setAlone(false)); $('#t-stop').onclick = () => net.call('stop').catch(() => {}); $('#p-stop').onclick = act(() => net.call('stop')); $('#p-again').onclick = act(() => net.call('again'));
   $('#p-guide').onclick = act((e) => e.target.dataset.g && net.call('set', { guide: +e.target.dataset.g })); $('#p-rec').onchange = act((e) => net.call('set', { rec: e.target.checked }));
   for (const b of $$('#p-tabs button')) b.onclick = () => { tab = b.dataset.tab; for (const x of $$('#p-tabs button')) x.setAttribute('aria-selected', x === b); $('#p-lib').hidden = tab !== 'lib'; $('#p-find').hidden = tab !== 'find'; if (room) show(); };
   $('#p-lib').onclick = act(async (e) => { const t = (k) => e.target.closest(`[data-${k}]`)?.dataset; const m = t('more'), d = t('dismiss'), r = t('retry'), p = t('id'); if (m) return openSong(m.more); if (d) return net.call('dismiss', { id: d.dismiss }); if (r) { await net.call('dismiss', { id: r.job }); return net.call('import', { yt: r.retry, title: r.title }); } if (p) return add(p.id); });
@@ -197,7 +198,7 @@ function phone() {
   function show() {
     const p = room.phase, m = mine(); if (!m) return; const host = room.host === me, s = songs.find((x) => x.id === room.pick);
     $('#p-lobby').hidden = p !== 'lobby'; const solo = alone(), singing = p === 'load' || p === 'play'; $('#phone').hidden = solo && singing; $('#p-play').hidden = !singing || solo; $('#p-result').hidden = p !== 'result'; $('#p-code').textContent = room.code; $('#p-me').textContent = m.name; $('#phone').style.setProperty('--c', m.color);
-    $('#p-tv').hidden = room.tv > 0; $('#p-solo').hidden = !solo; $('#p-codebox').hidden = solo; $('#p-room').hidden = solo && room.players.length < 2; $('#p-alone').hidden = !host || !!room.contest || room.players.some((x) => x.phone && x.id !== me); $('#p-microw').hidden = solo && !mic.on; $('#p-tvurl').textContent = `${location.host}${BASE}?tv=${room.code}`; cast(room);
+    $('#p-tv').hidden = room.tv > 0; $('#p-solo').hidden = !solo; if (solo) { const y = !!screen?.tuned(); $('#p-syncnote').textContent = y ? 'Synken är inställd efter dina tryck.' : 'Kommer bilden före eller efter musiken? Ställ in synken på tio sekunder.'; $('#p-syncgo').textContent = y ? 'Ställ in synken igen' : 'Ställ in synken'; } $('#p-codebox').hidden = solo; $('#p-room').hidden = solo && room.players.length < 2; $('#p-alone').hidden = !host || !!room.contest || room.players.some((x) => x.phone && x.id !== me); $('#p-microw').hidden = solo && !mic.on; $('#p-tvurl').textContent = `${location.host}${BASE}?tv=${room.code}`; cast(room);
     const us = using(), other = us.filter((x) => x.id !== me); $('#p-mic').textContent = mic.on ? 'Mikrofonen är på' : other.length ? `Slå på mikrofonen för ${us.map((x) => x.name).join(' & ')}` : us.length ? 'Din tur! Slå på mikrofonen' : 'Slå på mikrofonen'; $('#p-mic').classList.toggle('main', !!us.length && !mic.on);
     const phones = room.players.filter((x) => x.phone), next = room.players.filter((x) => x.sing); $('#p-mics').hidden = !next.length || (phones.length < 2 && !next.some((x) => x.local));
     put($('#p-miclist'), next.map((x) => `<li><span><b>${esc(x.name)}</b><small>${x.uses === me ? 'Sjunger i den här mobilen' : x.mic ? 'Mikrofonen är på' : 'Mikrofonen är av'}</small></span>${host || my(x) ? `<select data-mic="${x.id}" aria-label="Mobil för ${esc(x.name)}">${phones.map((y) => `<option value="${y.id}" ${y.id === x.uses ? 'selected' : ''}>${y.id === me ? 'Den här mobilen' : esc(`Mobil: ${y.name}`)}</option>`).join('')}</select>` : x.uses !== me ? `<button class="btn sm" data-here="${x.id}">Använd den här mobilen</button>` : ''}</li>`).join(''));

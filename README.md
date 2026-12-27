@@ -141,6 +141,7 @@ Värden väljer läge överst på mobilen. **Öva** är fri sång med en gemensa
 Ingen TV behövs. Tryck på **Spela själv på telefonen** när du startar, eller i rummet innan någon TV är med. Musiken, texten och tonerna kommer då i telefonen, som också är mikrofon.
 
 - **Hörlurar** ger säkrast poäng. Synken mäts då på din egen sång, även för trådlösa hörlurar, och det du redan sjungit räknas om med rätt tid.
+- **Ställ in synken** om bilden kommer före eller efter musiken: tryck i takt med tolv klick, så vet spelet hur sent ljudet hörs i just dina hörlurar eller högtalare. Utan inställning räknar spelet ut det själv.
 - **Utan hörlurar** räknar spelet bort musiken som på TV:n. Sänk volymen så att telefonen hör dig bättre än musiken.
 - Samma poäng, nivåer och topplista som på TV:n. Tävling kräver en TV.
 - Öppnas en TV i rummet tar den över. Mitt i en låt får den vänta.
@@ -193,6 +194,7 @@ Hela låten rätt på Lätt är alltså 10 000 poäng. Bonusen räknas på det m
 - **Vibrato** bedöms efter sin mitt, så det drar aldrig ner poängen. På rätt ton, i toner på minst en halv sekund och efter den första fjärdedelen, ger det bonus (högst ungefär 8 %).
 - **Originalsångarens vibrato** slätas ut på samma sätt, så att en skakande ton blir en enda ton i mitten. Det görs när låten laddas och gäller även låtar som redan är analyserade.
 - **Tonfönstret** på TV:n glider upp och ner med melodin, och linjer mellan tonerna visar om nästa ton är högre eller lägre.
+- **Taktmätaren** på sångarens kort visar om du ligger före, i eller efter takten. Linjen på tonbanan slår i takt med musiken, och efter en paus krymper en ring in mot den ton där du ska börja.
 - **Verser och refränger** får egna procent på tidslinjen, när spelet är säkert på var de är.
 - **Stil** ger bonus för egna toner som passar ackordet (mest) eller skalan (mindre), medan det sjungs eller strax före och efter.
 - En egen ton i sångens takt kan ersätta melodins, om melodin sjungs runt omkring.
