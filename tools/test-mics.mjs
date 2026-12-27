@@ -15,7 +15,7 @@ const SING = toPcm(mix([room.slice(0, LEN), 0.3], [noise, 1], [delay(voice(song.
 async function sing(host, tv, feeds) {
   let res; host.on('room', (x) => { if (x.phase === 'result') res = x; }); tv.on('load', (d) => tv.emit('tvReady', { run: d.run })); const go = new Promise((ok) => tv.on('go', (d) => ok(d.run))), st = await call(host, 'start'); if (!st.ok) throw new Error(st.error); const run = await go, t0 = Date.now() + PRE * 1000; tv.emit('started', { run, t0 }); await wait(100);
   for (let i = 0; i < LEN - 640;) { const now = ((Date.now() - t0) / 1000 + PRE) * RATE; for (; i + 640 <= now && i < LEN - 640; i += 640) for (const [s, pcm] of feeds) s.emit('a', i, t0 + (i / RATE - PRE) * 1000, Buffer.from(pcm.slice(i, i + 640).buffer)); await wait(20); }
-  await wait(300); tv.emit('ended', { run }); await wait(2000); return res;
+  await wait(300); tv.emit('ended', { run }); for (let i = 0; i < 200 && !res; i++) await wait(100); await wait(200); return res;
 }
 async function one() { // en mobil till alla
   const h = conn(), tv = conn(), me = await call(h, 'join', { name: 'Värd' }), code = me.room.code; await call(tv, 'tv', { code }); const a = await call(h, 'add-player', { name: 'Alva' }), b = await call(h, 'add-player', { name: 'Olle' }); await wait(50);
@@ -31,5 +31,16 @@ async function two() { // två mobiler, välj den som är närmast
   const x = await sing(h, tv, [[h, QUIET], [c, SING]]); check(x?.result.length === 1 && x.result[0].name === 'Anna' && x.result[0].pct > 60, `Anna får poäng från Bos mobil (${x?.result[0]?.pct} %)`); check(own > 100, 'Annas egen mobil visar också tonerna'); await call(h, 'again');
   await call(h, 'use-mic', { id: e.id, via: D.me }); await wait(50); check(P(h, e.id).uses === D.me, 'värden kan välja mobil åt andra'); d.close(); await wait(200); check(P(h, e.id).uses === B.me && P(h, e.id).on, 'försvinner mobilen tar nästa över');
 }
-try { await Promise.all([one(), two()]); } catch (e) { bad++; console.log(' FEL ', e); } finally { socks.forEach((s) => s.close()); srv.kill(); await wait(300); fs.rmSync(dir, { recursive: true, force: true }); }
+// Extern mikrofon: ljudet är sent och smalt (Bluetooth), och TV:n hörs svagt eller inte alls
+const thin = (x) => { const y = Float32Array.from(x); for (let k = 0; k < 4; k++) { let s = 0; for (let i = 0; i < y.length; i++) { s += 0.65 * (y[i] - s); y[i] = s; } } return y; };
+async function ext(name, late, tvIn, on) {
+  const h = conn(), tv = conn(), me = await call(h, 'join', { name }), T = 0.15; await call(tv, 'tv', { code: me.room.code }); await call(h, 'pick', { id: 'demo' }); await call(h, 'mic', { on: true, ext: on }); const lags = []; tv.on('sync', (d) => lags.push(d.lag));
+  const pcm = toPcm(thin(mix([delay(room, Math.max(0, late)).slice(0, LEN), tvIn], [noise, 1], [delay(voice(song.notes, LEN, PRE), T + late), 1]))), x = await sing(h, tv, [[h, pcm]]); return { p: x?.result[0], lag: lags.at(-1) };
+}
+async function three() {
+  const [a, b, c, d] = await Promise.all([ext('Tyst', 0.06, 0, true), ext('Svag', 0.05, 0.05, true), ext('Snabb', -0.05, 0, true), ext('Utan', 0.06, 0, false)]);
+  for (const [o, ms, n] of [[a, 210, 'extern mikrofon som aldrig hör TV:n'], [b, 200, 'Bluetooth-mikrofon som hör TV:n svagt'], [c, 100, 'snabbare Bluetooth-mikrofon än väntat']]) check(o.p?.pct > 75 && Math.abs(o.p.delay - ms) < 50, `${n}: ${o.p?.pct} %, uppmätt ${o.p?.delay} ms (rätt: ${ms}), bilden väntar ${o.lag} s`);
+  console.log(`      (utan stödet för externa mikrofoner: ${d.p?.pct} %)`);
+}
+try { await Promise.all([one(), two(), three()]); } catch (e) { bad++; console.log(' FEL ', e); } finally { socks.forEach((s) => s.close()); srv.kill(); await wait(300); fs.rmSync(dir, { recursive: true, force: true }); }
 console.log(bad ? `${bad} fel` : 'Allt stämmer'); process.exit(bad ? 1 : 0);

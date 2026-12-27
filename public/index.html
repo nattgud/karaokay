@@ -28,6 +28,7 @@
       <section id="p-solo" class="box" hidden><h2>Du spelar själv på telefonen</h2><p class="note">Använd gärna hörlurar. Utan hörlurar går det också, men sänk volymen så att telefonen hör dig bättre än musiken.</p><button id="p-usetv" class="btn">Använd en TV i stället</button></section>
       <div id="k-mode" class="seg wideseg" role="group" aria-label="Spelläge" hidden><button data-m="0">Öva</button><button data-m="1">Tävling</button></div>
       <section id="p-microw" class="row"><button id="p-mic" class="btn main">Slå på mikrofonen</button></section>
+      <section id="p-devbox" class="stack"><button id="p-devbtn" class="btn">Använd en extern mikrofon</button><label id="p-devrow" class="opt" hidden><span>Mikrofon</span><select id="p-dev"></select></label><p id="p-devnote" class="note" role="status" hidden></p></section>
       <section id="p-mics" class="box" hidden><h2>Vem sjunger i vilken mobil?</h2><ul id="p-miclist" class="rows"></ul></section>
       <section id="p-levels" class="opt"><span>Min svårighet</span><div id="p-level" class="seg"><button data-v="easy">Lätt</button><button data-v="normal">Medel</button><button data-v="hard">Svår</button></div></section>
       <section id="k-setup" class="box" hidden><h2>Ny tävling</h2><p id="k-info" class="note"></p>
@@ -62,7 +63,7 @@
           <form id="s-add" class="row"><input id="s-url" type="url" placeholder="Länk till spellistan" aria-label="Länk till Spotify-spellista" required><button class="btn main">Hämta</button></form>
           <p class="note">Spellistan måste vara offentlig. Tryck på en låt när någon vill sjunga den, så hittar spelet rätt version.</p>
           <div id="s-row" class="row" hidden><select id="s-pick" aria-label="Spellista"></select><button id="s-drop" class="btn sm" type="button">Ta bort</button></div>
-          <input id="s-filter" type="search" placeholder="Filtrera spellistan" aria-label="Filtrera spellistan" hidden><p id="s-info" class="note" role="status"></p><div id="s-list"></div></details>
+          <input id="s-filter" type="search" placeholder="Filtrera spellistan" aria-label="Filtrera spellistan" hidden><p id="s-info" class="note" role="status"></p><div id="s-list"></div><nav id="s-pages" class="pages" aria-label="Sidor i spellistan" hidden><button id="s-prev" class="btn sm" type="button">Förra</button><span id="s-page"></span><button id="s-next" class="btn sm" type="button">Nästa</button></nav></details>
         <label class="btn file"><span id="p-up">Ladda upp en ljudfil</span><input id="p-file" type="file" accept="audio/*,video/mp4"></label>
         <details id="f-box" class="box" hidden><summary>Lägg till en hel mapp</summary><p class="note">Gör det på en dator. Välj en mapp med ljudfiler, gärna med UltraStar-filer (.txt) bredvid. Undermappar följer med.</p>
           <label class="btn file"><span>Välj mapp</span><input id="f-dir" type="file" webkitdirectory multiple></label><p id="f-info" class="note" role="status"></p><details id="f-lost" hidden><summary></summary><p class="note"></p></details><button id="f-go" class="btn main" hidden></button></details>

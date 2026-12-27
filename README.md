@@ -141,7 +141,8 @@ Ingen TV behövs. Tryck på **Spela själv på telefonen** när du startar, elle
 Alla behöver inte en egen mobil. En räcker till hela sällskapet.
 
 - **Lägg till spelare** under **I rummet** med bara ett namn. De får egen färg, nivå och poäng.
-- **Välj mikrofon** under **Vem sjunger i vilken mobil?** när flera mobiler är med. Den som har en mobil nära kan också trycka på **Använd den här mobilen** på den.
+- **Bluetooth-mikrofon eller ljudkort**: koppla in den i telefonen eller datorn och tryck på **Använd en extern mikrofon**. Välj den i listan, så kommer spelet ihåg den. Ett ljudkort som kopplas in i lobbyn väljs av sig självt. Dras mikrofonen ur fortsätter telefonens egen.
+- **Välj mobil** under **Vem sjunger i vilken mobil?** när flera mobiler är med. Den som har en mobil nära kan också trycka på **Använd den här mobilen** på den.
 - **Duett i en mobil** går bra. Vid gemensamma rader hör spelet bara en röst i taget, så två mobiler ger rättvisare poäng.
 - **Tar någon fram sin egen mobil** och går med under samma namn, tar den över spelarens plats och poäng.
 
@@ -153,7 +154,7 @@ Alla behöver inte en egen mobil. En räcker till hela sällskapet.
 - Låtarna ligger under teman, genre och artist, med det mest populära först.
 - Solo eller duett. I en duett turas sångarna om och sjunger refrängen ihop. Vem som sjunger vilken rad går att ändra i redigeraren.
 - Låtkö som alla kan fylla på, tre svårighetsgrader, topplista per låt och kvällens ställning.
-- Spotify-spellista: klistra in länken till en offentlig spellista. Tryck på en låt när någon vill sjunga den, så hittar spelet samma version på YouTube, live eller studio. Spotify visar högst 100 låtar per lista.
+- Spotify-spellista: klistra in länken till en offentlig spellista. Tryck på en låt när någon vill sjunga den, så hittar spelet samma version på YouTube, live eller studio. Låtarna visas 20 per sida. Spotify visar högst 100 låtar per lista.
 - Lägg till en hel mapp från en dator: välj en mapp med ljudfiler, gärna med UltraStar-filer bredvid. Spelet parar ihop dem, hoppar över det som redan finns och gör i ordning låtarna en efter en.
 - Egen låttext: tryck på ⋯ vid låten och välj **Klistra in text**. Hela texten synkas med sången, ord för ord, efter det som hördes i låten. Analysdatorn behöver inte vara igång. Rubriker som [Refräng] och tidsstämplar i texten förstås. Rader som inte hördes placeras där det sjungs och får en gul kant i redigeraren, om texten klistras in där.
 - UltraStar-filer (.txt): läs in en färdig melodi med text i redigeraren. Filen passas in mot sången, även om den är gjord för en annan video eller tonart.

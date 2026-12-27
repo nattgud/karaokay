@@ -18,8 +18,8 @@ export function makeRef(back, voc, guide) {
 
 export class Match {
   constructor(song, ref, t0, lag = null, own = false) { this.known = lag; this.own = own; /* own: musiken spelas i sångarens egen telefon, kanske i hörlurar */ this.song = song; this.ref = ref; this.t0 = t0; this.p = new Map(); }
-  add(id, level, part) {
-    const p = { level, part, shift: 0, tried: 0, frames: [], done: 0, shown: 0, gone: [], lv: LEVELS[level] || LEVELS.normal, run: [], sure: false, scorer: new Scorer(this.song, level, part), fx: [], cal: null, online: true, blocked: 0, due: 0, heard: 0, near: [] };
+  add(id, level, part, ext = false) { // ext: en Bluetooth-mikrofon eller ett ljudkort, som kanske aldrig hör TV:n
+    const p = { own: this.own || ext, level, part, shift: 0, tried: 0, frames: [], done: 0, shown: 0, gone: [], lv: LEVELS[level] || LEVELS.normal, run: [], sure: false, scorer: new Scorer(this.song, level, part), fx: [], cal: null, online: true, blocked: 0, due: 0, heard: 0, near: [] };
     const known = [...this.p.values()].filter((x) => x.cal?.ok).map((x) => x.cal.delay);
     p.singer = new Singer({ ref: this.ref, t0: this.t0, fallback: known[0] ?? this.known, onFrame: (f) => { f.t -= p.shift; f.quick.t -= p.shift; f.m0 = f.midi; p.frames.push(f); }, onCalibrated: (c) => { p.cal = c; } });
     this.p.set(id, p);
@@ -41,7 +41,7 @@ export class Match {
         const r = p.scorer.frame(f); if (r.fx) p.fx.push(r.fx);
       }
     }
-    if (this.own) for (const p of this.p.values()) if (flush || p.done - p.tried > 125) { p.tried = p.done; this.follow(p); }
+    for (const p of this.p.values()) if (p.own && (flush || p.done - p.tried > 125)) { p.tried = p.done; this.follow(p); }
     if (flush) for (const p of this.p.values()) p.scorer.close();
   }
   // I hörlurar hör mikrofonen aldrig musiken. Då mäts fördröjningen på sången: den förskjutning där flest sjungna toner stämmer med melodin.
@@ -49,7 +49,7 @@ export class Match {
   follow(p) {
     if (!p.cal || (p.cal.ok && !p.cal.voice)) return; const F = p.frames.slice(0, p.done).filter((f) => f.midi !== null).slice(-4000); if (F.length < 300) return;
     const N = (this.song.raw || this.song.notes).filter((n) => !n.g && !n.u), tune = this.song.tuning || 0, now = p.cal.delay, S = []; if (!N.length) return;
-    for (let d = 0; d <= 0.601; d += 0.02) { // d: den fördröjning som prövas
+    for (let d = -0.1; d <= 0.601; d += 0.02) { // d: den fördröjning som prövas
       let i = 0, hit = 0; for (const f of F) { const t = f.t + now - d; while (i < N.length - 1 && N[i].t + N[i].d <= t) i++; const n = N[i]; if (t >= n.t && t < n.t + n.d && fold(f.m0 - n.m - tune) < 0.7) hit++; } S.push([d, hit / F.length]);
     }
     const top = Math.max(...S.map((x) => x[1])), low = Math.min(...S.map((x) => x[1])); if (top < 0.35 || top - low < 0.08) return; // sjungs något annat än melodin går det inte att mäta

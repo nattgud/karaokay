@@ -1,6 +1,6 @@
 // Mobilen: gå med, välj låt, sjung.
 import { Net, BASE } from './net.js';
-import { Mic } from './mic.js';
+import { Mic, devices } from './mic.js';
 import { Lane } from './lane.js';
 import { startTv } from './tv.js';
 import { noteParts } from './parts.js';
@@ -29,7 +29,7 @@ function phone() {
   async function join() {
     const name = $('#name').value.trim(); code = ($('#code').value || code).toUpperCase(); const r = await net.call('join', { name, code, token: code ? store.get(`token.${code}`) : null });
     me = r.me; full = r.full; code = r.room.code; store.set('name', name); store.set(`token.${code}`, r.token); net.joined = true; history.replaceState(null, '', `?room=${code}${key ? `&k=${key}` : ''}`);
-    $('#join').hidden = true; $('#phone').hidden = false; if (r.song) { song = r.song; if (lane.song?.id !== song.id) lane.load(song); } t0 = r.t0; lag = r.lag || 0; onRoom(r.room); if (mic.on) net.sock.emit('mic', { on: true }); if (store.get(`solo.${code}`) && !alone()) setAlone(true).catch(() => store.set(`solo.${code}`, ''));
+    $('#join').hidden = true; $('#phone').hidden = false; if (r.song) { song = r.song; if (lane.song?.id !== song.id) lane.load(song); } t0 = r.t0; lag = r.lag || 0; onRoom(r.room); if (mic.on) tellMic(); if (store.get(`solo.${code}`) && !alone()) setAlone(true).catch(() => store.set(`solo.${code}`, ''));
   }
   $('#join').onsubmit = async (e) => { e.preventDefault(); $('#join .err').textContent = ''; try { await join(); } catch (x) { $('#join .err').textContent = x.message; } };
   const back = code && store.get(`token.${code.toUpperCase()}`) && $('#name').value; // omladdad sida: gå med direkt igen
@@ -96,8 +96,21 @@ function phone() {
     } catch (e) { wmsg(e.message); } finally { b.disabled = false; }
   };
 
-  const micOn = async () => { await mic.start(); mic.onLost = () => net.sock.emit('mic', { on: false }); net.sock.emit('mic', { on: true }); show(); };
-  $('#p-mic').onclick = act(async () => { if (mic.on) { mic.stop(); net.sock.emit('mic', { on: false }); show(); } else await micOn(); });
+  const saved = () => { try { return JSON.parse(store.get('mikrofon')) || null; } catch { return null; } };
+  let devs = [], devMsg = ''; const tellMic = () => net.sock.emit('mic', { on: mic.on, ext: mic.kind !== 'own' });
+  async function drawMics() {
+    devs = mic.on ? await devices() : devs; const w = saved(), sel = w ? devs.find((d) => d.id === w.id) || devs.find((d) => d.label === w.label) : null; $('#p-devbtn').hidden = mic.on; $('#p-devrow').hidden = !mic.on;
+    put($('#p-dev'), `<option value="">Telefonen väljer själv</option>${devs.map((d) => `<option value="${esc(d.id)}">${esc(d.label)}${d.kind === 'bt' && !/bluetooth/i.test(d.label) ? ' (Bluetooth)' : ''}</option>`).join('')}`); $('#p-dev').value = sel?.id || '';
+    const t = !mic.on ? '' : devMsg || (w && !sel ? `${w.label} är inte ansluten. Telefonens egen mikrofon används så länge.` : mic.kind === 'bt' ? 'Bluetooth-mikrofoner är lite långsamma. Poängen räknar med det, men strecket på skärmen kommer lite senare.' : !devs.some((d) => d.kind !== 'own') ? 'Anslut en Bluetooth-mikrofon eller ett ljudkort till telefonen, så dyker mikrofonen upp här.' : ''); $('#p-devnote').textContent = t; $('#p-devnote').hidden = !t;
+  }
+  const pickMic = async (d) => { store.set('mikrofon', d ? JSON.stringify({ id: d.id, label: d.label }) : ''); devMsg = ''; if (mic.on) await mic.use(d); tellMic(); await drawMics(); };
+  const micOn = async () => { mic.onLost = () => { tellMic(); drawMics(); show(); }; mic.onSwap = () => { tellMic(); drawMics(); }; await mic.start(saved()); tellMic(); show(); await drawMics(); };
+  $('#p-devbtn').onclick = act(micOn); $('#p-dev').onchange = act(async (e) => { try { await pickMic(devs.find((d) => d.id === e.target.value) || null); } finally { await drawMics(); } });
+  let plug = null; navigator.mediaDevices?.addEventListener?.('devicechange', () => { clearTimeout(plug); plug = setTimeout(async () => { // något kopplades in eller ur
+    if (!mic.on || room?.phase === 'play' || room?.phase === 'load') return; const old = new Set(devs.map((d) => d.id)), now = await devices(), w = saved(), back = w && now.find((d) => d.id === w.id || d.label === w.label), fresh = now.find((d) => d.kind === 'ext' && !old.has(d.id));
+    try { if (back && back.id !== mic.id) { await mic.use(back); tellMic(); } else if (!w && fresh) { await pickMic(fresh); devMsg = `${fresh.label} används nu.`; } } catch {} await drawMics();
+  }, 600); });
+  $('#p-mic').onclick = act(async () => { if (mic.on) { mic.stop(); tellMic(); show(); drawMics(); } else await micOn(); });
   $('#p-start').onclick = act(async () => { if (alone()) { screen.wake(); if (!mic.on) await micOn(); } await net.call('start'); }); $('#p-alone').onclick = act(() => setAlone(true)); $('#p-usetv').onclick = act(() => setAlone(false)); $('#t-stop').onclick = () => net.call('stop').catch(() => {}); $('#p-stop').onclick = act(() => net.call('stop')); $('#p-again').onclick = act(() => net.call('again'));
   $('#p-guide').onclick = act((e) => e.target.dataset.g && net.call('set', { guide: +e.target.dataset.g })); $('#p-rec').onchange = act((e) => net.call('set', { rec: e.target.checked }));
   for (const b of $$('#p-tabs button')) b.onclick = () => { tab = b.dataset.tab; for (const x of $$('#p-tabs button')) x.setAttribute('aria-selected', x === b); $('#p-lib').hidden = tab !== 'lib'; $('#p-find').hidden = tab !== 'find'; if (room) show(); };
@@ -107,16 +120,18 @@ function phone() {
   $('#p-file').onchange = act(async (e) => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; if (f.size > 150e6) throw new Error('Filen är för stor (högst 150 MB)'); $('#p-up').textContent = 'Laddar upp …'; try { const r = await fetch(`${BASE}upload?name=${encodeURIComponent(f.name)}&k=${encodeURIComponent(room.key)}`, { method: 'POST', body: f }); if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'Uppladdningen misslyckades'); } finally { $('#p-up').textContent = 'Ladda upp en ljudfil'; } $('#p-tabs [data-tab=lib]').click(); });
 
   // Spotify-spellistor
-  let lists = [], open = null, asking = null, maybe = null; const getLists = async (r) => { lists = (await r).lists; if (!lists.some((l) => l.id === open)) open = lists[0]?.id || null; drawList(); };
+  const PAGE = 20; let page = 0, lists = [], open = null, asking = null, maybe = null; const getLists = async (r) => { lists = (await r).lists; if (!lists.some((l) => l.id === open)) open = lists[0]?.id || null; drawList(); };
   function drawList() {
-    const l = lists.find((x) => x.id === open); $('#s-row').hidden = !l; $('#s-drop').hidden = !full; $('#s-filter').hidden = !l || l.tracks.length < 10; if (!l) { $('#s-list').innerHTML = ''; $('#s-info').textContent = ''; return; }
+    const l = lists.find((x) => x.id === open); $('#s-row').hidden = !l; $('#s-drop').hidden = !full; $('#s-filter').hidden = !l || l.tracks.length < 10; if (!l) { $('#s-pages').hidden = true; $('#s-list').innerHTML = ''; $('#s-info').textContent = ''; return; }
     $('#s-pick').innerHTML = lists.map((x) => `<option value="${esc(x.id)}" ${x.id === open ? 'selected' : ''}>${esc(x.name)}</option>`).join(''); const f = $('#s-filter').value.toLowerCase().trim();
     $('#s-info').textContent = `${l.tracks.filter((t) => t.song).length} av ${l.tracks.length} finns i spelet.${l.cut ? ' Spotify visar bara de första 100 låtarna. Dela upp längre listor.' : ''}`;
-    $('#s-list').innerHTML = l.tracks.filter((t) => !f || `${t.title} ${t.artist}`.toLowerCase().includes(f)).map((t) => { const j = t.wait && jobs.list.find((x) => x.songId === t.wait && x.state !== 'failed'), q = t.song && room?.queue.some((x) => x.id === t.song), st = q ? 'Ligger i kön' : t.song ? 'Klar att sjunga' : j ? j.step : asking === t.id ? 'Letar efter rätt version …' : '';
+    const hit = l.tracks.filter((t) => !f || `${t.title} ${t.artist}`.toLowerCase().includes(f)), pages = Math.max(1, Math.ceil(hit.length / PAGE)); page = Math.min(page, pages - 1); $('#s-pages').hidden = pages < 2; $('#s-page').textContent = `Sida ${page + 1} av ${pages}`; $('#s-prev').disabled = !page; $('#s-next').disabled = page === pages - 1;
+    $('#s-list').innerHTML = (hit.length ? '' : '<p class="note">Inga träffar i listan.</p>') + hit.slice(page * PAGE, (page + 1) * PAGE).map((t) => { const j = t.wait && jobs.list.find((x) => x.songId === t.wait && x.state !== 'failed'), q = t.song && room?.queue.some((x) => x.id === t.song), st = q ? 'Ligger i kön' : t.song ? 'Klar att sjunga' : j ? j.step : asking === t.id ? 'Letar efter rätt version …' : '';
       return `<button class="song" data-t="${esc(t.id)}" ${q || j || asking === t.id ? 'disabled' : ''}><span><b>${esc(t.title)}</b><small>${esc(t.artist)} · ${st ? `<strong>${esc(st)}</strong>` : fmt(t.duration)}</small></span></button>${maybe?.id === t.id ? `<div class="maybe"><p class="note">${maybe.hits.length ? 'Osäker träff. Välj rätt version:' : 'Hittade ingen version som passar. Prova att söka själv.'}</p>${maybe.hits.map((h) => `<button class="song" data-v="${esc(h.yt)}"><img src="${esc(h.image)}" alt=""><span><b>${esc(h.title)}</b><small>${esc(h.channel)} · ${fmt(h.duration)}</small></span></button>`).join('')}</div>` : ''}`; }).join('');
   }
-  $('#s-box').ontoggle = act(() => $('#s-box').open && getLists(net.call('lists'))); $('#s-pick').onchange = (e) => { open = e.target.value; maybe = null; drawList(); }; $('#s-filter').oninput = drawList;
-  $('#s-add').onsubmit = act(async (e) => { e.preventDefault(); $('#s-info').textContent = 'Hämtar …'; try { const r = await net.call('list-add', { url: $('#s-url').value }); open = r.open; $('#s-url').value = ''; $('#s-filter').value = ''; await getLists(r); } catch (x) { drawList(); throw x; } });
+  $('#s-box').ontoggle = act(() => $('#s-box').open && getLists(net.call('lists'))); $('#s-pick').onchange = (e) => { open = e.target.value; page = 0; maybe = null; drawList(); }; $('#s-filter').oninput = () => { page = 0; drawList(); };
+  const turn = (d) => { page += d; maybe = null; drawList(); $('#s-info').scrollIntoView({ block: 'start', behavior: 'smooth' }); }; $('#s-prev').onclick = () => turn(-1); $('#s-next').onclick = () => turn(1);
+  $('#s-add').onsubmit = act(async (e) => { e.preventDefault(); $('#s-info').textContent = 'Hämtar …'; try { const r = await net.call('list-add', { url: $('#s-url').value }); open = r.open; page = 0; $('#s-url').value = ''; $('#s-filter').value = ''; await getLists(r); } catch (x) { drawList(); throw x; } });
   $('#s-drop').onclick = act(() => confirm('Ta bort spellistan? Låtarna i spelet blir kvar.') && getLists(net.call('list-drop', { id: open })));
   $('#s-list').onclick = act(async (e) => {
     const v = e.target.closest('[data-v]'), b = e.target.closest('[data-t]'); if (!v && !b) return; const id = v ? maybe.id : b.dataset.t, t = lists.flatMap((l) => l.tracks).find((x) => x.id === id); if (t.song) return add(t.song); if (asking) throw new Error('Vänta på förra sökningen');

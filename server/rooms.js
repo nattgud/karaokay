@@ -117,7 +117,7 @@ export class Lobby {
     on('unpair', (d) => { own(); if (!d.force && Object.values(this.store.d.songs).some((x) => x.pc === d.id)) throw new Error('Låtar ligger på den datorn. Flytta dem först, i Adminpanel, Datorer.'); this.pcs.remove(String(d.id)); this.jobs.drop(String(d.id)); });
     on('dismiss', (d) => { room(); this.jobs.dismiss(d.id); });
     on('top', (d) => ({ top: this.scores.top(String(d.id)) }));
-    on('mic', (d) => { s.data.player.mic = !!d.on; const r = room(); r.sync(); r.tryGo(); });
+    on('mic', (d) => { s.data.player.mic = !!d.on; s.data.player.ext = !!d.ext; const r = room(); r.sync(); r.tryGo(); });
     on('set', (d) => { const r = host(); if (r.phase !== 'lobby') return; if ('guide' in d) r.guide = [0, 0.25, 0.6].includes(d.guide) ? d.guide : 0; if ('rec' in d) r.rec = !!d.rec; r.sync(); });
     on('search', async (d) => { may(); const q = text(d.q, 120); if (!q) throw new Error('Skriv något att söka efter'); if (!this.jobs.online) throw new Error('Analysdatorn är inte igång'); if (s.data.searching) throw new Error('Vänta på förra sökningen'); s.data.searching = true; try { return { hits: await this.jobs.add('search', { q }).done }; } finally { s.data.searching = false; } });
     // Spellistor: en låt görs i ordning först när någon väljer den, och högst tre väntar åt gången
@@ -196,7 +196,7 @@ class Room {
   begin(t0) {
     if (this.phase !== 'load' || !Number.isFinite(t0) || Math.abs(t0 - Date.now()) > 15000) return;
     clearTimeout(this.timer); this.t0 = t0; this.phase = 'play'; this.match = new Match(this.song, this.ref, t0, this.lag ?? null, this.solo !== null); this.mics = new Map(); // sångare -> mobil, låst under låten
-    const duet = this.singers.length === 2; this.singers.forEach((i, k) => { const p = this.players.find((x) => x.id === i), m = p && this.phone(p); if (m?.sock && m.mic) { this.match.add(i, p.level, duet ? 'ab'[k] : null); this.mics.set(i, m.id); } });
+    const duet = this.singers.length === 2; this.singers.forEach((i, k) => { const p = this.players.find((x) => x.id === i), m = p && this.phone(p); if (m?.sock && m.mic) { this.match.add(i, p.level, duet ? 'ab'[k] : null, !!m.ext); this.mics.set(i, m.id); } });
     if (this.rec) this.openTakes();
     this.emit('play', { run: this.run, t0 }); this.sync();
     this.tick = setInterval(() => { const now = (Date.now() - t0) / 1000; this.match.step(now); const lag = this.match.lag(); if (lag !== null && lag !== this.lag) { this.lag = lag; this.emit('sync', { run: this.run, lag: this.seen() }); } this.emit('live', this.match.live(Math.max(0, now - 1.5 - (this.lag || 0)))); if (now > this.song.duration + 6) this.end(false); }, 50);
