@@ -2,6 +2,7 @@
 // Originalets toner ligger kvar i song.raw: den som sjunger precis som på skivan har alltid rätt.
 // min: kortare toner går ihop med grannen. tol: så olika toner får vara (halvtoner) och ändå bli en. rep: så korta uppehåll försvinner. max: längsta sammanslagna ton
 import { purify } from './purify.js';
+import { settle } from '../public/js/vibrato.js';
 import { fewer } from './rhythm.js';
 export const SIMPLE = { easy: { min: 0.4, tol: 2.2, rep: 0.12, max: 1.6 }, normal: { min: 0.26, tol: 1.2, rep: 0.06, max: 1.2 }, hard: { min: 0.14, tol: 0.5, rep: 0.03, max: 9 } };
 const mid = (a) => [...a].sort((x, y) => x - y)[a.length >> 1], end = (n) => n.t + n.d;
@@ -24,8 +25,8 @@ export function denoise(song) {
   return kept.length < N.length * 0.3 ? N.map((n) => ({ ...n })) : kept;
 }
 
-export function simplify(full, level = 'normal', pure = purify) {
-  const beat = full.notes.filter((n) => n.g), song = beat.length ? { ...full, notes: full.notes.filter((n) => !n.g) } : full, o = SIMPLE[level] || SIMPLE.normal, clean = denoise(song); /* taktslagen (g) är redan rensade */ let L = pure(song, clean).map((n) => ({ ...n, of: [n] }));
+export function simplify(given, level = 'normal', pure = purify) {
+  const full = settle(given), beat = full.notes.filter((n) => n.g), song = beat.length ? { ...full, notes: full.notes.filter((n) => !n.g) } : full, o = SIMPLE[level] || SIMPLE.normal, clean = denoise(song); /* taktslagen (g) är redan rensade */ let L = pure(song, clean).map((n) => ({ ...n, of: [n] }));
   const join = (a, b) => { const of = [...a.of, ...b.of], w = of.reduce((s, x) => s + x.d, 0); let h = 0; const m = [...of].sort((x, y) => x.m - y.m).find((x) => (h += x.d) >= w / 2).m; const t = Math.min(a.t, b.t); return { t, d: Math.max(end(a), end(b)) - t, m, of, ...(of.some((x) => x.e) ? { e: 1 } : {}), ...(of.every((x) => x.u) ? { u: 1 } : {}) }; };
   // Korta toner går in i den närmaste grannen, den kortaste först
   for (;;) {

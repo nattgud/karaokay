@@ -1,5 +1,7 @@
 // En låt som sjungs: tar emot mobilernas ljud, jämför sångarna med varandra och delar ut poäng.
 import { Singer, RATE } from './dsp/singer.js';
+import { centre } from '../public/js/vibrato.js';
+import { sections } from '../public/js/sections.js';
 import { Scorer, LEVELS, fold } from './score.js';
 import { chirp, CHIRPS } from '../public/js/chirp.js';
 
@@ -17,9 +19,9 @@ export function makeRef(back, voc, guide) {
 }
 
 export class Match {
-  constructor(song, ref, t0, lag = null, own = false, tune = { tv: 1, own: 1 }) { this.tune = tune; this.known = lag; this.own = own; /* own: musiken spelas i sångarens egen telefon, kanske i hörlurar */ this.song = song; this.ref = ref; this.t0 = t0; this.p = new Map(); }
+  constructor(song, ref, t0, lag = null, own = false, tune = { tv: 1, own: 1 }) { this.tune = tune; this.known = lag; this.own = own; /* own: musiken spelas i sångarens egen telefon, kanske i hörlurar */ this.song = song; this.ref = ref; this.t0 = t0; this.p = new Map(); this.parts = sections(song).filter((x) => x.k && x.k !== 'Mellanspel'); }
   add(id, level, part, ext = false) { // ext: en Bluetooth-mikrofon eller ett ljudkort, som kanske aldrig hör TV:n
-    const p = { own: this.own || ext, level, part, shift: 0, tried: 0, frames: [], done: 0, shown: 0, gone: [], lv: LEVELS[level] || LEVELS.normal, run: [], sure: false, scorer: new Scorer(this.song, level, part), fx: [], cal: null, online: true, blocked: 0, due: 0, heard: 0, near: [] };
+    const p = { own: this.own || ext, level, part, shift: 0, tried: 0, frames: [], done: 0, shown: 0, gone: [], lv: LEVELS[level] || LEVELS.normal, run: [], sure: false, scorer: new Scorer(this.song, level, part), fx: [], cal: null, online: true, blocked: 0, due: 0, heard: 0, near: [], told: 0 };
     const known = [...this.p.values()].filter((x) => x.cal?.ok).map((x) => x.cal.delay);
     p.singer = new Singer({ tune: p.own ? this.tune.own : this.tune.tv, ref: this.ref, t0: this.t0, fallback: known[0] ?? this.known, onFrame: (f) => { f.t -= p.shift; f.quick.t -= p.shift; f.m0 = f.midi; p.frames.push(f); },
       onRedo: (F) => { const k = p.frames.length - F.length; F.forEach((f, i) => { if (k + i < p.done || !p.frames[k + i]) return; f.t -= p.shift; f.quick.t -= p.shift; f.m0 = f.midi; const o = p.frames[k + i]; if (k + i < p.shown && o.quick.midi !== null && f.quick.midi === null) p.gone.push(+o.quick.t.toFixed(3)); p.frames[k + i] = f; }); }, onCalibrated: (c) => { p.cal = c; } });
@@ -37,6 +39,7 @@ export class Match {
         const f = p.frames[p.done++];
         if (f.midi !== null && !this.steady(p.frames, p.done - 1)) f.midi = null; // knäpp och brus
         if (f.midi !== null) { if (this.leaks(id, f)) { f.midi = null; f.blocked = true; if (p.done <= p.shown) p.gone.push(+f.quick.t.toFixed(3)); } }
+        const F = p.frames; const v = f.midi === null ? null : centre((k) => F[k]?.m0 ?? null, p.done - 1); f.mid = v && v.m; f.vib = !!v && v.w >= 0.5 && v.w <= 3.2; // mitten gäller alltid. Bara ett tydligt och lagom brett vibrato ger extra
         const n = p.scorer.melodyAt(f.t); if (f.voice && (f.blocked || (n?.g && this.louder(id, f)))) { f.voice = false; if (p.done <= p.shown) p.gone.push(+f.quick.t.toFixed(3)); }
         f.amp = f.rms; if (f.blocked) p.blocked++; if (n) { const on = +(n.g ? f.voice : f.midi !== null); p.due++; p.heard += on; p.near.push(on); if (p.near.length > 500) p.near.shift(); } // hur mycket av sången mobilen hör, totalt och de senaste åtta sekunderna
         const r = p.scorer.frame(f); if (r.fx) p.fx.push(r.fx);
@@ -82,19 +85,23 @@ export class Match {
   fresh(id) {
     const p = this.p.get(id), r = []; if (!p) return r;
     const put = (f, on) => {
-      const { t, midi } = f.quick, s = p.scorer, kind = on && !f.blocked ? (s.melody(t, midi) > 0.4 ? 'hit' : s.sung(t) ? s.harmony(t, midi) || 'miss' : null) : null; let m = midi; // det som hörs när ingen sång pågår ritas inte
-      if (kind === 'hit') { const n = s.melodyAt(t), c = n.m + s.tuning, d = ((((midi - c) % 12) + 18) % 12) - 6; m = c + d * p.lv.snap; } // träffar dras mot tonen, mer ju lättare nivå
+      const { t } = f.quick, midi = f.quick.mid ?? f.quick.midi, s = p.scorer; let kind = on && !f.blocked ? (s.melody(t, midi) > 0.4 ? 'hit' : s.sung(t) ? s.harmony(t, midi) || 'miss' : null) : null; let m = midi; // det som hörs när ingen sång pågår ritas inte
+      const now = s.melodyAt(t), off = now && midi !== null ? ((((midi - now.m - s.tuning) % 12) + 18) % 12) - 6 : 9; if (kind === 'hit') p.held = { n: now, t }; else if (kind && now && p.held?.n === now && t - p.held.t < 0.1 && Math.abs(off) < 2.2) kind = 'hit'; // ett vibrato som just börjat: vänta in att det svänger tillbaka
+      if (kind === 'hit' && now) m = midi - off + off * p.lv.snap; // i sångarens egen oktav, så att bilden kan följa rösten upp och ner
+      if (kind === 'hit' && !now) { const n = s.melodyAt(t - 0.08) || s.melodyAt(t + 0.08); if (n) { const d = ((((midi - n.m - s.tuning) % 12) + 18) % 12) - 6; m = midi - d + d * p.lv.snap; } } // träffar dras mot tonen, mer ju lättare nivå
       r.push([+t.toFixed(3), kind ? +m.toFixed(2) : null, kind]);
     };
     for (; p.shown < p.frames.length; p.shown++) { // en ny ton visas först när den har hållits i tre steg (två om den är rätt), och ritas då från sin början
       const f = p.frames[p.shown], n = p.scorer.melodyAt(f.quick.t); if (n?.g) { for (const x of p.run) put(x, p.sure); p.run = []; p.sure = false; p.lastQ = null; r.push([+f.quick.t.toFixed(3), f.voice ? +(n.m + p.scorer.tuning).toFixed(2) : null, f.voice ? 'hit' : null]); continue; } // taktrad: rösten ritas på slaget
-      const { midi } = f.quick, same = midi !== null && p.lastQ != null && Math.abs(midi - p.lastQ) < 1.5; p.lastQ = midi;
+      const { midi } = f.quick, F = p.frames; f.quick.mid = midi === null ? null : centre((k) => F[k]?.quick.midi ?? null, p.shown, 24, 0)?.m ?? null; const same = midi !== null && p.lastQ != null && Math.abs(midi - p.lastQ) < 1.5; p.lastQ = midi;
       if (!same) { for (const x of p.run) put(x, false); p.run = []; p.sure = false; } if (midi === null) { put(f, false); continue; }
       if (p.sure) put(f, true); else { p.run.push(f); if (p.run.length >= 3 || (p.run.length === 2 && p.run.every((x) => p.scorer.melody(x.quick.t, x.quick.midi) > 0.4))) { for (const x of p.run) put(x, true); p.run = []; p.sure = true; } }
     }
     return r;
   }
+  // Verser och refränger som just sjungits klart: [start, procent]
+  done(p, now) { const l = []; while (p.told < this.parts.length && now > this.parts[p.told].e + 0.3) { const x = this.parts[p.told++], v = p.scorer.part(x.t, x.e); if (v !== null) l.push([x.t, v]); } return l.length ? { parts: l } : {}; }
   live(now) { // s: snittet hittills. sum: andelen av hela låten som redan är hemma, växer från noll. poäng och utmärkelser sedan sist. gone: toner som visade sig vara grannen
-    const r = {}; for (const [id, p] of this.p) { r[id] = { gone: p.gone, fx: p.fx, s: p.scorer.score(now), sum: p.scorer.score(Infinity).total, cal: p.cal ? p.cal.ok : null, low: p.near.length >= 500 && p.near.reduce((a, b) => a + b, 0) < 125 }; p.gone = []; p.fx = []; } return r;
+    const r = {}; for (const [id, p] of this.p) { r[id] = { gone: p.gone, fx: p.fx, s: p.scorer.score(now), sum: p.scorer.score(Infinity).total, cal: p.cal ? p.cal.ok : null, low: p.near.length >= 500 && p.near.reduce((a, b) => a + b, 0) < 125, ...this.done(p, now) }; p.gone = []; p.fx = []; } return r;
   }
 }

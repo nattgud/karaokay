@@ -1,5 +1,6 @@
 // Rum, spelare och en låts förlopp: lobby → load → play → result
 import crypto from 'crypto';
+import { points } from '../public/js/points.js';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -232,9 +233,10 @@ class Room {
     setTimeout(() => { // sista ljudet får hinna fram
       this.ending = false; if (this.phase !== 'play') return; this.match.step(0, true); const whole = !early && !this.short, upto = whole ? Infinity : undefined; this.emit('live', this.match.live(upto)); // avbrutna låtar räknas inte till ställningen eller topplistan
       this.result = this.players.filter((p) => this.match.p.has(p.id)).map((p) => { const m = this.match.p.get(p.id); return { id: p.id, name: p.name, color: p.color, level: p.level, ...m.scorer.score(upto), ...m.scorer.count, cal: !!m.cal?.ok, heard: m.due > 300 ? Math.round((100 * m.heard) / m.due) : null, delay: m.cal ? Math.round(m.cal.delay * 1000) : null, blocked: Math.round((100 * m.blocked) / Math.max(1, m.frames.length)) }; }).sort((a, b) => this.singers.indexOf(a.id) - this.singers.indexOf(b.id));
-      const duo = this.result.length === 2 ? { id: 'duo', name: this.result.map((x) => x.name).join(' & '), total: Math.round((this.result[0].total + this.result[1].total) / 2), level: ['easy', 'normal', 'hard'].find((l) => this.result.some((x) => x.level === l)) } : null;
-      if (whole) { const rank = this.lobby.scores.add(this.song.id, duo ? [duo] : this.result); for (const x of this.result) { x.rank = rank[duo ? 'duo' : x.id]; if (this.contest) { x.pts = this.contest.score(x.id, x.total, x.level, this.song); continue; } const p = this.players.find((q) => q.id === x.id); p.sum += x.total; p.songs++; } }
-      this.done = { id: this.song.id, title: this.song.title, artist: this.song.artist, whole, duo: duo && { name: duo.name, total: duo.total }, top: this.lobby.scores.top(this.song.id) }; if (!this.contest) this.queue = this.queue.filter((q) => q.id !== this.song.id); else if (whole) this.contest.next(); // en avbruten tävlingslåt sjungs om
+      const duo = this.result.length === 2 ? { id: 'duo', name: this.result.map((x) => x.name).join(' & '), total: Math.round((this.result[0].total + this.result[1].total) * 5) / 10, level: ['easy', 'normal', 'hard'].find((l) => this.result.some((x) => x.level === l)) } : null;
+      for (const x of this.result) x.pts = points(x.total, x.level); if (duo) duo.pts = Math.round((this.result[0].pts + this.result[1].pts) / 2);
+      if (whole) { const rank = this.lobby.scores.add(this.song.id, duo ? [duo] : this.result); for (const x of this.result) { x.rank = rank[duo ? 'duo' : x.id]; if (this.contest) { this.contest.score(x.id, x.total, x.level, this.song); continue; } const p = this.players.find((q) => q.id === x.id); p.sum += x.pts; p.songs++; } }
+      this.done = { id: this.song.id, title: this.song.title, artist: this.song.artist, whole, duo: duo && { name: duo.name, total: duo.total, pts: duo.pts }, top: this.lobby.scores.top(this.song.id) }; if (!this.contest) this.queue = this.queue.filter((q) => q.id !== this.song.id); else if (whole) this.contest.next(); // en avbruten tävlingslåt sjungs om
       this.keep(); this.halt(); this.phase = 'result'; this.sync();
     }, 1200 + (this.lag || 0) * 1000);
   }

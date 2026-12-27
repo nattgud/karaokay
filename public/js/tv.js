@@ -4,8 +4,8 @@ import { sections } from './sections.js';
 import { chirp, CHIRPS } from './chirp.js';
 import { Lane } from './lane.js';
 import { lineParts, noteParts } from './parts.js';
-import { points, standings } from './points.js';
-import { $, esc, LEVELS, rank, stars, awards, parts } from './ui.js';
+import { points, standings, num } from './points.js';
+import { $, esc, LEVELS, rank, stars, awards, parts, sofar } from './ui.js';
 
 // solo: samma vy i sångarens egen telefon. Då sköter mobilsidan rummet, och bara själva låten visas här.
 export function startTv(net, code, lan, solo = null) {
@@ -26,7 +26,7 @@ export function startTv(net, code, lan, solo = null) {
     want.forEach((f, i) => { const k = names[i]; let e = kept.get(k); if (!e) { e = { raw: file(s, f) }; kept.set(k, e); e.raw.catch(() => { if (kept.get(k) === e) kept.delete(k); }); } if (calm && !e.buf) { e.buf = e.raw.then(unpack); e.buf.catch(() => { if (kept.get(k) === e) kept.delete(k); }); } });
   }
   async function prepare(m) {
-    halt(); const me = (load = { ...m }); lane.load(m.song); live = {}; passed = null; line = -2; markers(m.song); lag = m.lag || 0; want = lag; ages = []; frames = 0; duet(m.singers); lyric(-10);
+    halt(); const me = (load = { ...m }); lane.load(m.song); live = {}; passed = null; line = -2; markers.id = null; markers(m.song); lag = m.lag || 0; want = lag; ages = []; frames = 0; duet(m.singers); lyric(-10);
     try {
       const get = async (f) => { const k = nameOf(m.song, f), e = kept.get(k); kept.delete(k); if (e) try { return await (e.buf || e.raw.then(unpack)); } catch {} return unpack(await file(m.song, f)); };
       me.back = await get(m.song.files.backing); if (m.guide) me.voc = await get(m.song.files.vocals);
@@ -42,7 +42,7 @@ export function startTv(net, code, lan, solo = null) {
     play(me.back, at, 1).onended = () => { if (load === me) net.sock.emit('ended', { run, age: Math.round((ages.sort((x, y) => x - y)[ages.length >> 1] || 0) * 1000), fps: Math.round(frames / me.back.duration) }); }; if (me.voc) play(me.voc, at, me.guide);
     const start = net.now() + (at - ac.currentTime) * 1000 + out * 1000; net.sock.emit('started', { run, t0: start });
   });
-  on('live', (d) => { if (solo) $('#t-low').hidden = !Object.values(d).some((x) => x.low); for (const id in d) { lane.drop(+id, d[id].gone); live[id] = { ...d[id].s, sum: d[id].sum }; for (const fx of d[id].fx) pop(+id, fx); } scores(); });
+  on('live', (d) => { if (solo) $('#t-low').hidden = !Object.values(d).some((x) => x.low); for (const id in d) { lane.drop(+id, d[id].gone); live[id] = { ...d[id].s, sum: d[id].sum }; for (const fx of d[id].fx) pop(+id, fx); if (d[id].parts) finished(id, d[id].parts); } scores(); });
   on('lyrics', (d) => { if (lane.song?.id !== d.id) return; lane.song.lyrics = d.lyrics; line = -2; markers(lane.song); duet(load?.singers); });
   on('sync', (d) => { if (load?.run === d.run) want = d.lag; });
   on('now', (d) => { for (const id in d) { lane.add(+id, d[id]); const l = d[id][d[id].length - 1]; if (l && seen > 0 && ages.length < 4000) ages.push(seen - l[0]); } });
@@ -51,11 +51,24 @@ export function startTv(net, code, lan, solo = null) {
   if (!solo) { net.sock.on('room', (r) => { room = r; show(); fresh(); ahead(); }); net.sock.on('connect', join); if (net.sock.connected) join(); }
   async function join() { try { const r = await net.call('tv', { code }); code = r.room.code; history.replaceState(null, '', `${BASE}?tv=${code}&k=${r.room.key}`); room = r.room; net.joined = true; show(); fresh(); ahead(); if (r.resume) prepare(r.resume); } catch (e) { if (code && /Rummet finns inte/.test(e.message)) { code = ''; return join(); } $('#tv').hidden = false; $('#t-lobby').hidden = false; $('#t-play').hidden = $('#t-result').hidden = true; $('#t-msg').textContent = `${e.message}. Starta TV:n från mobilen igen.`; } }
 
-  // Markörerna ovanför tidslinjen. Namnet skrivs bara ut där det får plats.
-  let marks = [];
+  // Tidslinjen: hela låten uppdelad i vers och refräng. En del fylls medan den sjungs, och visar sedan hur det gick.
+  let marks = [], told = null; const SHORT = { Refräng: 'Ref', Vers: 'V', Mellanspel: '' }, THE = { Refräng: 'Refrängen', Vers: 'Versen' };
   function markers(song) {
-    const box = $('#t-parts'), D = song.duration; box.textContent = ''; marks = sections(song).filter((x) => x.k).map((x) => { const e = document.createElement('span'); e.className = x.k === 'Refräng' ? 'r' : ''; e.textContent = x.k; e.style.left = `${(100 * x.t) / D}%`; e.style.width = `calc(${(100 * (x.e - x.t)) / D}% - 3px)`; box.append(e); return { ...x, el: e }; });
+    const box = $('#t-parts'), D = song.duration, old = marks; box.textContent = ''; told = null; $('#t-cue').textContent = ''; marks = sections(song).filter((x) => x.k).map((x) => { const e = document.createElement('span'), f = document.createElement('i'), b = document.createElement('b'); e.className = { Refräng: 'r', Vers: 'v' }[x.k] || 'm'; e.style.left = `${(100 * x.t) / D}%`; e.style.width = `calc(${(100 * (x.e - x.t)) / D}% - 3px)`; e.append(f, b); box.append(e); return { ...x, el: e, f, b, got: song.id === markers.id ? old.find((o) => o.t === x.t)?.got || {} : {}, fit: false }; }); markers.id = song.id;
+    if (marks.length) { const h = document.createElement('em'); box.append(h); marks.head = h; } lane.marks = marks; $('#t-parts').hidden = $('#t-cue').hidden = !marks.length; $('#t-play .track').hidden = marks.length > 0;
   }
+  const mean = (m) => { const l = Object.values(m.got); return l.length ? Math.round(l.reduce((a, b) => a + b, 0) / l.length) : null; };
+  // Den längsta texten som får plats i rutan
+  function label(m) { const p = mean(m), l = p === null ? [m.k, SHORT[m.k], ''] : [`${m.k} ${p} %`, `${p} %`, `${p}`, '']; for (const x of l) { m.b.textContent = x; if (!x || m.b.offsetWidth <= m.el.clientWidth - 4) break; } m.fit = true; }
+  const setText = (e, x) => { if (e.textContent !== x) e.textContent = x; };
+  function timeline(t) {
+    if (!marks.length) return; const D = lane.song.duration; marks.head.style.left = `${100 * Math.max(0, Math.min(1, t / D))}%`; let now = null, next = null;
+    for (const m of marks) { if (!m.fit) label(m); const on = t >= m.t && t < m.e; if (on !== m.on) { m.on = on; m.el.classList.toggle('on', on); } const f = Math.max(0, Math.min(1, (t - m.t) / (m.e - m.t))); if (f !== m.w) { m.w = f; m.f.style.transform = `scaleX(${f})`; } if (on) now = m; if (!next && m.t > t) next = m; }
+    const left = next ? Math.ceil(next.t - t) : 99, soon = left <= 5; if (told && t - told.at > 4) told = null;
+    const txt = told && !soon ? told.txt : [now && now.k, next && left < 60 && `${next.k} ${soon ? `om ${left}` : `om ${left} s`}`].filter(Boolean).join('  ·  '); setText($('#t-cue'), t < 0 ? '' : txt); $('#t-cue').className = told && !soon ? 'told' : soon ? 'soon' : '';
+  }
+  addEventListener('resize', () => { for (const m of marks) m.fit = false; });
+  function finished(id, parts) { for (const [at, p] of parts) { const m = marks.find((x) => Math.abs(x.t - at) < 0.5); if (!m) continue; m.got[id] = p; m.fit = false; const v = mean(m); told = { at: seen, txt: `${THE[m.k] || m.k}: ${v} %${v >= 90 ? '. Strålande!' : v >= 75 ? '. Snyggt!' : ''}` }; } }
   // Duett: varje rad får sin sångares namn och färg
   function duet(ids) {
     rows = null; if (ids?.length !== 2) return; const [a, b] = ids.map((i) => room.players.find((p) => p.id === i)); if (!a || !b) return; const np = noteParts(lane.song); lane.paint(np, a.color, b.color);
@@ -75,11 +88,11 @@ export function startTv(net, code, lan, solo = null) {
     if (!ac || ac.state !== 'running') return; [[0, 523], [0.13, 659], [0.26, 784], [0.42, 1047]].forEach(([at, f], i) => { for (const h of [1, 2]) { const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime + at, d = i === 3 ? 0.9 : 0.16; o.type = 'triangle'; o.frequency.value = f * h; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.16 / h, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + d); o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t + d + 0.05); } });
   }
   function pop(id, txt) { const el = $(`#t-scores [data-id="${id}"] .fx`); if (!el) return; el.textContent = txt; el.classList.remove('go'); void el.offsetWidth; el.classList.add('go'); }
-  const rows3 = (l, on) => l.map((x) => `<li style="--c:${x.color}" class="${x.on ? '' : 'off'}${x.id === on ? ' now' : ''}"><i>${x.place}</i><b>${esc(x.name)}</b><span>${x.pts} p</span></li>`).join('');
+  const rows3 = (l, on) => l.map((x) => `<li style="--c:${x.color}" class="${x.on ? '' : 'off'}${x.id === on ? ' now' : ''}"><i>${x.place}</i><b>${esc(x.name)}</b><span>${num(x.pts)} p</span></li>`).join('');
   // Tävling: poängen tickar upp medan man sjunger, och ställningen flyttar sig med
   function race() {
     const c = room.contest, p = room.players.find((x) => x.sing); if (!c || !p) return; const s = live[p.id], got = s ? points(s.sum, p.level) : 0, l = standings(c, room.players, { [p.id]: got }), my = l.find((x) => x.id === p.id), el = $(`#t-scores [data-id="${p.id}"]`); if (!el || !my) return;
-    const next = l.filter((x) => x.pts > my.pts).pop(); el.querySelector('.pts').textContent = `${got} p`; el.querySelector('.sub').textContent = `${s ? `${s.total} % · ` : ''}${next ? `${next.pts - my.pts} p kvar till ${next.name}` : l.some((x) => x !== my && x.pts === my.pts) ? 'Delad ledning' : 'I ledningen'}`;
+    const next = l.filter((x) => x.pts > my.pts).pop(); el.querySelector('.pts').textContent = `${num(got)} p`; el.querySelector('.sub').textContent = `${s ? `${s.pct} % rätt · ` : ''}${next ? `${num(next.pts - my.pts)} p kvar till ${next.name}` : l.some((x) => x !== my && x.pts === my.pts) ? 'Delad ledning' : 'I ledningen'}`;
     const h = rows3(l, p.id), ol = $('#t-race'); if (ol && ol.dataset.h !== h) { ol.dataset.h = h; ol.innerHTML = h; }
     if (passed !== null && my.place < passed && s) pop(p.id, my.place === 1 ? 'Tar ledningen!' : `Upp på plats ${my.place}!`); passed = my.place;
   }
@@ -87,15 +100,16 @@ export function startTv(net, code, lan, solo = null) {
   function podium(c) {
     const l = standings(c, room.players), first = l.filter((x) => x.place === 1), h = JSON.stringify(l) + c.stage; if ($('#t-podium').dataset.h === h) return; $('#t-podium').dataset.h = h;
     $('#t-win').textContent = first.length > 1 ? `Delad seger: ${first.map((x) => x.name).join(' & ')}` : `${first[0]?.name || 'Ingen'} vann!`; const top = l.slice(0, 3);
-    $('#t-steps').innerHTML = [1, 0, 2].filter((i) => top[i]).map((i) => `<div class="step s${top[i].place}" style="--c:${top[i].color};--i:${top.length - i}"><b>${esc(top[i].name)}</b><span class="pts">${top[i].pts} p</span><i>${top[i].place}</i></div>`).join('');
-    $('#t-rest').innerHTML = l.slice(3).map((x) => `<li><i>${x.place}</i> ${esc(x.name)} <b>${x.pts} p</b></li>`).join(''); $('#t-best').textContent = c.best ? `Tävlingens bästa låt: ${c.best.name} med ${c.best.title}, ${c.best.pts} p` : ''; setTimeout(fanfare, 2200); // vinnaren avslöjas sist
+    $('#t-steps').innerHTML = [1, 0, 2].filter((i) => top[i]).map((i) => `<div class="step s${top[i].place}" style="--c:${top[i].color};--i:${top.length - i}"><b>${esc(top[i].name)}</b><span class="pts">${num(top[i].pts)} p</span><i>${top[i].place}</i></div>`).join('');
+    $('#t-rest').innerHTML = l.slice(3).map((x) => `<li><i>${x.place}</i> ${esc(x.name)} <b>${num(x.pts)} p</b></li>`).join(''); $('#t-best').textContent = c.best ? `Tävlingens bästa låt: ${c.best.name} med ${c.best.title}, ${num(c.best.pts)} p` : ''; setTimeout(fanfare, 2200); // vinnaren avslöjas sist
   }
-  function scores() { if (room.contest) return race(); for (const id in live) { const el = $(`#t-scores [data-id="${id}"]`); if (el) { el.querySelector('.pts').textContent = `${live[id].total} %`; el.querySelector('.sub').textContent = parts(live[id]); } } }
+  const lv = (id) => room.players.find((p) => p.id === +id)?.level;
+  function scores() { if (room.contest) return race(); for (const id in live) { const el = $(`#t-scores [data-id="${id}"]`); if (el) { el.querySelector('.pts').textContent = `${num(points(live[id].sum, lv(id)))} p`; el.querySelector('.sub').textContent = parts(sofar(live[id], live[id].sum), lv(id)); } } }
   function alone() { // i telefonen: bara låten. Resten visar mobilsidan.
     const p = room.phase, playing = solo.on() && (p === 'load' || p === 'play'); $('#t-lobby').hidden = $('#t-result').hidden = $('#t-podium').hidden = true; $('#tv').hidden = $('#t-play').hidden = !playing; document.body.classList.toggle('solo', playing); if (playing) stage(); else halt(); if (p !== 'play') $('#t-low').hidden = true; if (solo.on() && p === 'result' && phase === 'play') fanfare(); phase = p;
   }
   function stage() {
-    const c = room.contest, l = room.players.filter((x) => x.sing), ids = l.map((x) => x.id).join() + room.phase; if ($('#t-scores').dataset.ids !== ids) { $('#t-scores').dataset.ids = ids; $('#t-scores').innerHTML = l.map((x) => `<div data-id="${x.id}" style="--c:${x.color}"><b>${esc(x.name)}</b><span class="pts">0 %</span><small class="sub"></small><em class="fx"></em></div>`).join('') + (c ? '<ol id="t-race" class="stand"></ol>' : ''); passed = null; } scores(); if (!frame) draw();
+    const c = room.contest, l = room.players.filter((x) => x.sing), ids = l.map((x) => x.id).join() + room.phase; if ($('#t-scores').dataset.ids !== ids) { $('#t-scores').dataset.ids = ids; $('#t-scores').innerHTML = l.map((x) => `<div data-id="${x.id}" style="--c:${x.color}"><b>${esc(x.name)}</b><span class="pts">0 p</span><small class="sub"></small><em class="fx"></em></div>`).join('') + (c ? '<ol id="t-race" class="stand"></ol>' : ''); passed = null; } scores(); if (!frame) draw();
   }
   function show() {
     if (solo) return alone(); const p = room.phase, playing = p === 'load' || p === 'play'; $('#tv').hidden = false; const c = room.contest, won = c?.stage === 'done' && p === 'lobby', run = c?.stage === 'run'; $('#t-lobby').hidden = playing || p === 'result' || won; $('#t-podium').hidden = !won; if (won) podium(c); else $('#t-podium').dataset.h = ''; $('#t-play').hidden = !playing; $('#t-result').hidden = p !== 'result'; if (p !== 'play' && p !== 'load') halt();
@@ -112,10 +126,10 @@ export function startTv(net, code, lan, solo = null) {
     if (p === 'result') {
       const aw = awards(room.result), rest = room.players.filter((x) => x.songs > 1 || (x.songs && room.players.filter((y) => y.songs).length > 1)).sort((x, y) => y.sum - x.sum);
       $('#t-done').textContent = room.done.whole ? room.done.title : `${room.done.title} (avbruten, ${c ? 'sjungs om' : 'räknas inte'})`;
-      $('#t-duo').hidden = !room.done.duo; $('#t-duo').innerHTML = room.done.duo ? `<b>${esc(room.done.duo.name)}</b><span class="pts">${room.done.duo.total} %</span>${stars(room.done.duo.total)}` : '';
-      $('#t-list').innerHTML = room.result.map((x, i) => `<li style="--c:${x.color};--i:${i}"><b>${esc(x.name)}</b><span class="pts">${x.pts === undefined ? `${x.total} %` : `${x.pts} p`}</span><span class="rk">${x.pts === undefined ? '' : `${x.total} % `}${stars(x.total)} ${rank(x.total).name}</span><small>${parts(x)} · ${LEVELS[x.level]}</small>${(aw[x.id] || []).concat(x.rank === 1 ? ['Nytt rekord!'] : []).map((w) => `<em>${w}</em>`).join('')}</li>`).join('');
-      $('#t-top').innerHTML = room.done.top.map((x) => `<li>${esc(x.name)}<b>${x.total} %</b></li>`).join(''); $('#t-tophead').hidden = !room.done.top.length;
-      $('#t-sum').className = c ? 'stand' : ''; $('#t-sumhead').textContent = c ? (c.left ? 'Ställningen' : 'Slutställningen') : 'Kvällens ställning'; $('#t-sum').innerHTML = c ? rows3(standings(c, room.players), room.result[0]?.id) : rest.map((x) => `<li>${esc(x.name)}<b>${x.sum} p</b></li>`).join(''); $('#t-sumhead').hidden = !c && !rest.length; if (phase !== 'result') fanfare();
+      $('#t-duo').hidden = !room.done.duo; $('#t-duo').innerHTML = room.done.duo ? `<b>${esc(room.done.duo.name)}</b><span class="pts">${num(room.done.duo.pts)} p</span>${stars(room.done.duo.total)}` : '';
+      $('#t-list').innerHTML = room.result.map((x, i) => `<li style="--c:${x.color};--i:${i}"><b>${esc(x.name)}</b><span class="pts">${num(x.pts)} p</span><span class="rk">${stars(x.total)} ${rank(x.total).name}</span><small>${parts(x, x.level)} · ${LEVELS[x.level]}</small>${(aw[x.id] || []).concat(x.rank === 1 ? ['Nytt rekord!'] : []).map((w) => `<em>${w}</em>`).join('')}</li>`).join('');
+      $('#t-top').innerHTML = room.done.top.map((x) => `<li>${esc(x.name)}<b>${num(x.pts)} p</b></li>`).join(''); $('#t-tophead').hidden = !room.done.top.length;
+      $('#t-sum').className = c ? 'stand' : ''; $('#t-sumhead').textContent = c ? (c.left ? 'Ställningen' : 'Slutställningen') : 'Kvällens ställning'; $('#t-sum').innerHTML = c ? rows3(standings(c, room.players), room.result[0]?.id) : rest.map((x) => `<li>${esc(x.name)}<b>${num(x.sum)} p</b></li>`).join(''); $('#t-sumhead').hidden = !c && !rest.length; if (phase !== 'result') fanfare();
     }
     phase = p;
   }
@@ -123,8 +137,7 @@ export function startTv(net, code, lan, solo = null) {
     if ($('#t-play').hidden) { frame = 0; return; } frame = requestAnimationFrame(draw); if (!lane.song) return;
     const playing = room.phase === 'play' && src.length, t = playing ? ac.currentTime - t0ctx - out - lag : -5; seen = t; frames++; if (Math.abs(want - lag) > 0.002) lag = t < 0 ? want : lag + (want - lag) * 0.06; lane.draw(t, room.players, solo ? { ahead: innerWidth > innerHeight ? 4 : 3, behind: 1.2 } : { big: true }); lyric(t);
     $('#t-count').textContent = !playing ? 'Laddar låten …' : t < -1.4 ? (solo ? 'Gör dig redo …' : 'Lyssnar in rummet, var tysta …') : t < 0 ? 'Nu kör vi!' : '';
-    if (marks.length && !marks.fit) { marks.fit = true; const big = marks.filter((m) => m.el.scrollWidth > m.el.clientWidth + 1); for (const m of big) m.el.textContent = '\u00a0'; }
-    for (const m of marks) { const on = t >= m.t && t < m.e; if (on !== m.on) { m.on = on; m.el.classList.toggle('on', on); } }
+    timeline(t);
     $('#t-title').textContent = t < 0 ? lane.song.title : ''; $('#t-bar').style.transform = `scaleX(${Math.max(0, Math.min(1, t / lane.song.duration))})`;
   }
   return { wake: ctx, update(r) { room = r; show(); if (solo.on()) ahead(); } };

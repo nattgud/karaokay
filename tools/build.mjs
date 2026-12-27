@@ -13,10 +13,12 @@ for (const f of ['style.css', 'edit.css']) fs.writeFileSync(path.join(P, 'css', 
 for (const f of ['index.html', 'edit.html', 'admin.html']) fs.writeFileSync(path.join(P, f), fs.readFileSync(path.join(P, f), 'utf8').replace(/((?:src|href)="(?:css|js|vendor)\/[^"?]+)"/g, `$1?v=${v}"`));
 // Servern delar några små filer med klienten
 fs.cpSync(at('server'), path.join(D, 'server'), { recursive: true }); fs.mkdirSync(path.join(D, 'shared')); 
-for (const f of ['align.js', 'chirp.js', 'chords.js', 'parts.js', 'points.js', 'ultrastar.js']) fs.copyFileSync(at('public/js', f), path.join(D, 'shared', f));
+
 // Analysprogrammet: hämtas av de datorer som kopplas till servern
 fs.mkdirSync(path.join(D, 'analyzer')); for (const f of fs.readdirSync(at('analyzer')).filter((x) => /\.(py|txt|ps1)$/.test(x))) fs.copyFileSync(at('analyzer', f), path.join(D, 'analyzer', f));
 const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
+const shared = new Set(walk(path.join(D, 'server')).flatMap((f) => [...fs.readFileSync(f, 'utf8').matchAll(/\/public\/js\/([\w-]+\.js)/g)].map((m) => m[1]))); // filerna hittas i serverns importer, och i deras egna
+for (const f of shared) { const t = fs.readFileSync(at('public/js', f), 'utf8'); for (const m of t.matchAll(/from '\.\/([\w-]+\.js)'/g)) shared.add(m[1]); fs.writeFileSync(path.join(D, 'shared', f), t); }
 for (const f of walk(path.join(D, 'server'))) fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replaceAll('/public/js/', '/shared/'));
 const { name, version, type, dependencies } = JSON.parse(fs.readFileSync(at('package.json'), 'utf8')); for (const k of ['selfsigned']) delete dependencies[k]; // bara för https hemma
 fs.writeFileSync(path.join(D, 'package.json'), JSON.stringify({ name, version, type, private: true, dependencies }, null, 2));

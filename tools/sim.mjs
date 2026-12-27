@@ -20,12 +20,12 @@ export function convolve(x, h) { // via FFT, i bitar
   return y;
 }
 // Rösten: ton med övertoner, vibrato och lite brus. notes: [{t,d,m}], shift i halvtoner
-export function voice(notes, len, pre, { shift = 0, cents = 0, vib = 0.2, amp = 0.25, seed = 3, drift = 0 } = {}) {
+export function voice(notes, len, pre, { shift = 0, cents = 0, vib = 0.2, rate = 5.5, amp = 0.25, seed = 3, drift = 0 } = {}) {
   const y = new Float32Array(len), r = rng(seed);
   for (const n of notes) {
     let ph = 0; const a = Math.round((n.t + pre) * RATE), l = Math.round(n.d * RATE);
     for (let i = 0; i < l && a + i < len; i++) {
-      const u = i / RATE, m = n.m + shift + cents / 100 + vib * Math.sin(2 * Math.PI * 5.5 * u) + drift * (u / n.d - 0.5); ph += (2 * Math.PI * 440 * 2 ** ((m - 69) / 12)) / RATE;
+      const u = i / RATE, m = n.m + shift + cents / 100 + vib * Math.sin(2 * Math.PI * rate * u) + drift * (u / n.d - 0.5); ph += (2 * Math.PI * 440 * 2 ** ((m - 69) / 12)) / RATE;
       const e = Math.min(1, u / 0.03, (n.d - u) / 0.04); y[a + i] += amp * e * (0.5 * Math.sin(ph) + 0.4 * Math.sin(2 * ph) + 0.25 * Math.sin(3 * ph) + 0.12 * Math.sin(4 * ph) + 0.02 * r());
     }
   }

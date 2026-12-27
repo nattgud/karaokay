@@ -1,18 +1,33 @@
 // Tonbanan: melodin rullar mot nu-linjen och sångarnas toner ritas ovanpå.
 export class Lane {
-  constructor(cv) { this.cv = cv; this.song = null; this.trail = new Map(); this.mid = 60; this.fx = []; }
-  load(song) { this.song = song; this.tint = null; this.trail.clear(); this.fx = []; const m = song.notes.map((n) => n.m).sort((a, b) => a - b); this.lo = m[Math.floor(m.length * 0.02)]; this.hi = m[Math.floor(m.length * 0.98)]; const pad = Math.max(3, (15 - (this.hi - this.lo)) / 2); this.lo -= pad; this.hi += pad; }
+  constructor(cv) { this.cv = cv; this.song = null; this.trail = new Map(); this.path = []; this.marks = []; }
+  load(song) { this.song = song; this.tint = null; this.trail.clear(); this.glide(); this.look(0); }
+  // Fönstret visar bara en bit av tonhöjden, så att varje steg upp och ner syns. Det glider mjukt med melodin och är framme innan tonerna ska sjungas.
+  glide() {
+    const N = this.song.notes, D = this.song.duration || 0, STEP = 0.1, PAD = 2, C = []; let a0 = 0;
+    const span = (t, back, ahead) => { let lo = 999, hi = -999; for (let i = a0; i < N.length && N[i].t < t + ahead; i++) if (N[i].t + N[i].d > t - back) { lo = Math.min(lo, N[i].m); hi = Math.max(hi, N[i].m); } return hi < lo ? null : [lo, hi]; };
+    const L = []; for (let t = 0; t <= D; t += 1) { while (a0 < N.length && N[a0].t + N[a0].d < t - 6) a0++; const x = span(t, 1, 4.5); if (x) L.push(x[1] - x[0]); } L.sort((x, y) => x - y); a0 = 0;
+    this.span = Math.max(14, Math.min(22, (L[Math.floor(L.length * 0.9)] || 0) + 2 * PAD + 1)); const room = this.span - 1 - 2 * PAD; let c = null;
+    for (let t = 0; t <= D + STEP; t += STEP) {
+      while (a0 < N.length && N[a0].t + N[a0].d < t - 6) a0++; let x = null; for (const w of [4.5, 3, 1.8, 0.9]) { x = span(t, w > 1 ? 0.8 : 0.2, w); if (!x || x[1] - x[0] <= room) break; } // ryms inte allt går det närmaste först
+      if (x) { const a = x[1] - room / 2, b = x[0] + room / 2; if (c === null) c = (x[0] + x[1]) / 2; c = a > b ? (a + b) / 2 : Math.max(a, Math.min(b, c)); } C.push(c);
+    }
+    const f = C.find((v) => v !== null); let P = C.map((v) => v ?? f ?? 60); for (let k = 0; k < 2; k++) { const R = 6, S = [0]; for (const v of P) S.push(S[S.length - 1] + v); P = P.map((_, i) => { const a = Math.max(0, i - R), b = Math.min(P.length, i + R + 1); return (S[b] - S[a]) / (b - a); }); } this.path = P;
+  }
+  look(t) { const P = this.path, x = Math.max(0, Math.min(P.length - 1, t * 10)), i = Math.floor(x), c = P.length ? P[i] + ((P[i + 1] ?? P[i]) - P[i]) * (x - i) : 60, h = (this.span - 1) / 2; this.lo = c - h; this.hi = c + h; }
   // I en duett får varje ton sin sångares färg. Gemensamma toner är vita.
   paint(parts, a, b) { this.tint = parts && parts.map((p) => (p === 'a' ? a : p === 'b' ? b : null)); }
   add(id, frames) { const l = this.trail.get(id) || []; l.push(...frames); if (l.length > 900) l.splice(0, l.length - 900); this.trail.set(id, l); }
   drop(id, ts) { if (ts.length) { const s = new Set(ts); for (const f of this.trail.get(id) || []) if (s.has(f[0])) f[1] = null; } }
-  // Oktaven spelar ingen roll: rita rösten i samma oktav som melodin
-  near(m, t) { const n = this.noteAt(t), c = n ? n.m : (this.lo + this.hi) / 2; m -= this.song.tuning || 0; while (m - c > 6) m -= 12; while (c - m > 6) m += 12; return m; }
+  // Oktaven spelar ingen roll för poängen: rösten flyttas hela oktaver till melodin. Flytten ligger kvar medan man sjunger, så att rösten alltid ritas uppåt när den går upp och neråt när den går ner.
+  near(o, m, u, n, hit) { m -= this.song.tuning || 0; const c = n ? n.m : (this.lo + this.hi) / 2; if (hit || o.u === undefined || u - o.u > 0.6 || Math.abs(m + o.k - c) > 9) o.k = Math.round((c - m) / 12) * 12; o.u = u; return m + o.k; }
   noteAt(t) { let best = null; for (const n of this.song.notes) { if (n.t > t + 1) break; if (n.t + n.d > t - 1) best = n; if (n.t <= t && n.t + n.d > t) return n; } return best; }
   draw(t, players, { ahead = 5, behind = 2.5, big = false } = {}) {
     const cv = this.cv, dpr = Math.min(devicePixelRatio || 1, big ? 1.5 : 2), W = cv.clientWidth, H = cv.clientHeight; if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = W * dpr; cv.height = H * dpr; }
-    const g = cv.getContext('2d'), s = this.song; g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H); if (!s) return;
-    const X = (u) => ((u - t + behind) / (ahead + behind)) * W, top = big ? H * 0.12 : 26, row = (H - top - 8) / (this.hi - this.lo + 1), Y = (m) => top + (this.hi - m + 0.5) * row, now = X(t), th = Math.max(6, Math.min(row * 0.85, big ? 30 : 16));
+    const g = cv.getContext('2d'), s = this.song; g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H); if (!s) return; this.look(t);
+    const X = (u) => ((u - t + behind) / (ahead + behind)) * W, top = big ? H * 0.12 : 26, end = H, row = (H - top - 8) / (this.hi - this.lo + 1), Y = (m) => top + (this.hi - m + 0.5) * row, now = X(t), th = Math.max(6, Math.min(row * 0.85, big ? 30 : 16));
+    // Notrader för tonartens toner. De glider med fönstret, och grundtonen är tydligast.
+    g.save(); g.beginPath(); g.rect(0, top, W, end - top); g.clip(); const pcs = s.key?.pcs || []; for (let m = Math.floor(this.lo) - 1; m <= this.hi + 1; m++) { const pc = ((m % 12) + 12) % 12; if (!pcs.includes(pc)) continue; g.fillStyle = pc === pcs[0] ? 'rgba(255,255,255,.11)' : 'rgba(255,255,255,.035)'; g.fillRect(0, Y(m) - row / 2, W, row - 1); } g.restore();
     g.lineWidth = 1; for (const b of s.beats) if (b > t - behind && b < t + ahead) { g.strokeStyle = 'rgba(255,255,255,.07)'; g.beginPath(); g.moveTo(X(b), top); g.lineTo(X(b), H); g.stroke(); }
     g.textBaseline = 'middle'; g.font = `700 ${big ? H * 0.045 : 14}px system-ui`;
     for (const c of s.chords) {
@@ -20,21 +35,26 @@ export class Lane {
       if (on && s.notes.some((n) => !n.g && n.t < t + 0.8 && n.t + n.d > t - 0.8)) for (let m = Math.ceil(this.lo); m <= this.hi; m++) if (c.pcs.includes(((m % 12) + 12) % 12)) { g.fillStyle = 'rgba(255,210,63,.13)'; g.fillRect(now, Y(m) - row / 2, z - now, row); } // ackordets toner: här finns stilpoängen
       g.fillStyle = on ? '#ffd23f' : 'rgba(255,255,255,.45)'; if (z - a > g.measureText(c.name).width + 8) g.fillText(c.name, a + 6, top / 2);
     }
+    g.save(); g.beginPath(); g.rect(0, top, W, end - top); g.clip();
+    // Där en vers eller refräng börjar rullar en flagga in med tonerna
+    for (const x of this.marks) { if (x.t < t - behind || x.t > t + ahead) continue; const a = X(x.t) - 6, big2 = big ? H * 0.042 : 13; g.font = `800 ${big2}px system-ui`; const w = g.measureText(x.k).width + big2, c = x.k === 'Refräng' ? '#ffd23f' : x.k === 'Vers' ? '#7cc4ff' : '#c9bfe0'; g.globalAlpha = x.t < t ? 0.35 : 1; g.fillStyle = c; g.fillRect(a, top, big ? 4 : 2, end - top); g.fillRect(a, end - big2 * 1.6, w, big2 * 1.6); g.fillStyle = '#1b1035'; g.fillText(x.k, a + big2 * 0.5, end - big2 * 0.78); } g.globalAlpha = 1;
+    // Tunna trappsteg mellan tonerna visar om nästa ton går upp eller ner
+    g.lineWidth = Math.max(2, th * 0.14); g.strokeStyle = '#fff'; for (let i = 1; i < s.notes.length; i++) { const p = s.notes[i - 1], n = s.notes[i], e = p.t + p.d; if (n.t > t + ahead) break; if (n.t < t - behind || n.t - e > 0.7 || p.g || n.g || p.m === n.m) continue; g.globalAlpha = n.t > t ? 0.4 : 0.15; const a = X(e) - th * 0.4, b = X(n.t) + th * 0.4; g.beginPath(); g.moveTo(a, Y(p.m)); g.bezierCurveTo((a + b) / 2, Y(p.m), (a + b) / 2, Y(n.m), b, Y(n.m)); g.stroke(); } g.globalAlpha = 1;
     for (let i = 0; i < s.notes.length; i++) { const n = s.notes[i]; if (n.t + n.d < t - behind || n.t > t + ahead) continue; const a = X(n.t), w = Math.max(th * 0.8, X(n.t + n.d) - a - 2); g.fillStyle = this.tint?.[i] || '#fff'; g.globalAlpha = n.t <= t && n.t + n.d > t ? 1 : n.t > t ? 0.55 : 0.2; if (n.u) g.globalAlpha *= 0.35; /* osäker ton: räknas inte */
       if (n.g) { const k = g.globalAlpha, y = Y(n.m) - th * 0.8, h = th * 1.6; g.globalAlpha = k * 0.4; bar(g, a, y, w, h, Math.min(w / 2, h * 0.2)); g.globalAlpha = k; bar(g, a, y, Math.max(4, th * 0.3), h, 2); if (!s.notes[i - 1]?.g || n.t - s.notes[i - 1].t > 3) { g.font = `700 ${big ? H * 0.035 : 12}px system-ui`; g.fillText('I takt', a, y - (big ? H * 0.03 : 9)); } } /* taktslag: kanten visar när rösten ska slå till */
       else bar(g, a, Y(n.m) - th / 2, w, th); }
     g.globalAlpha = 1; const on = players.filter((p) => this.trail.get(p.id)?.length);
     on.forEach((p, i) => this.voice(g, p, t, { X, Y, th, row, from: t - behind, now, half: on.length > 1 ? (i ? 1 : -1) : 0 }));
-    g.fillStyle = 'rgba(255,255,255,.8)'; g.fillRect(now - 1, top, 2, H - top); on.forEach((p) => this.ball(g, p, t, { Y, th, now }));
+    g.fillStyle = 'rgba(255,255,255,.8)'; g.fillRect(now - 1, top, 2, H - top); on.forEach((p) => this.ball(g, p, t, { Y, th, now, top, end })); g.restore();
   }
   // Sångarens spår. Träffar fyller själva tonen med sångarens färg. Det som är fel ritas som en tunn, mjuk linje där rösten låg.
   voice(g, p, t, { X, Y, th, row, from, half }) {
-    const N = this.song.notes, runs = [], lines = []; let run = null, line = null, last = null, k = 0; p.at = null;
+    const N = this.song.notes, runs = [], lines = []; let run = null, line = null, last = null, k = 0; p.at = null; const o = {};
     for (const [u, m, kind] of this.trail.get(p.id)) {
       if (u < from - 4) continue; if (m === null) { line = null; continue; }
       while (k < N.length - 1 && N[k].t + N[k].d < u - 0.02) k++; let i = k; if (N[i].t > u + 0.02 && i && u - N[i - 1].t - N[i - 1].d < N[i].t - u) i--; const n = N[i];
-      if (kind === 'hit') { if (run && run.i === i && u - run.b < 0.12) run.b = u + 0.016; else runs.push((run = { i, a: u, b: u + 0.016 })); line = null; last = [u, n.m]; } // korta glapp i en träffad ton syns inte
-      else { const y = this.near(m, u); if (!line || line.kind !== kind || Math.abs(line.p[line.p.length - 1][1] - y) > 3 || u - line.p[line.p.length - 1][0] > 0.1) { const old = line, z = old ? old.p[old.p.length - 1] : last; line = { kind, p: z && u - z[0] < 0.06 && Math.abs(z[1] - y) < 1.2 ? [z] : [] }; lines.push(line); } line.p.push([u, y]); last = [u, y]; }
+      const v = this.near(o, m, u, u > n.t - 1 && u < n.t + n.d + 1 ? n : null, kind === 'hit'); if (kind === 'hit') { if (run && run.i === i && u - run.b < 0.12) run.b = u + 0.016; else runs.push((run = { i, a: u, b: u + 0.016 })); line = null; last = [u, n.m]; } // korta glapp i en träffad ton syns inte
+      else { const y = v; if (!line || line.kind !== kind || Math.abs(line.p[line.p.length - 1][1] - y) > 3 || u - line.p[line.p.length - 1][0] > 0.1) { const old = line, z = old ? old.p[old.p.length - 1] : last; line = { kind, p: z && u - z[0] < 0.06 && Math.abs(z[1] - y) < 1.2 ? [z] : [] }; lines.push(line); } line.p.push([u, y]); last = [u, y]; }
       p.at = { u, m, y: last[1], hit: kind === 'hit', kind, n };
     }
     const live = p.at && t - p.at.u < 0.3; g.lineCap = g.lineJoin = 'round';
@@ -56,8 +76,8 @@ export class Lane {
     g.globalAlpha = 1;
   }
   // Kulan vid nu-linjen: fylld med vit ring när tonen sitter, annars ihålig med en pil åt det håll rösten ska
-  ball(g, p, t, { Y, th, now }) {
-    const a = p.at; if (!a || t - a.u > 0.3) return; const y = Y(a.y), r = th * (a.hit ? 0.72 : 0.5); if (a.hit) { g.globalAlpha = 0.3; g.fillStyle = p.color; g.beginPath(); g.arc(now, y, r * (1.5 + 0.12 * Math.sin(t * 12)), 0, 7); g.fill(); g.globalAlpha = 1; }
+  ball(g, p, t, { Y, th, now, top, end }) {
+    const a = p.at; if (!a || t - a.u > 0.3) return; const r = th * (a.hit ? 0.72 : 0.5), y = Math.max(top + r * 1.3, Math.min(end - r * 1.3, Y(a.y))); // utanför fönstret stannar kulan vid kanten if (a.hit) { g.globalAlpha = 0.3; g.fillStyle = p.color; g.beginPath(); g.arc(now, y, r * (1.5 + 0.12 * Math.sin(t * 12)), 0, 7); g.fill(); g.globalAlpha = 1; }
     g.fillStyle = a.hit ? p.color : '#130a28'; g.strokeStyle = a.hit ? '#fff' : a.kind === 'chord' ? '#ffd23f' : p.color; g.lineWidth = Math.max(2, th * 0.14); g.beginPath(); g.arc(now, y, r, 0, 7); g.fill(); g.stroke();
     const n = this.noteAt(t); if (a.hit || a.kind === 'chord' || !n || n.g || t < n.t - 0.05 || t > n.t + n.d) return; const d = n.m - a.y; if (Math.abs(d) < 0.6) return; const s = d > 0 ? -1 : 1, k = th * 0.5, b = y + s * (r + th * 0.35); g.fillStyle = '#fff'; g.beginPath(); g.moveTo(now, b + s * k * 1.2); g.lineTo(now - k, b); g.lineTo(now + k, b); g.closePath(); g.fill();
   }

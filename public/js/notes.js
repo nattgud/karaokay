@@ -1,5 +1,6 @@
 // Redigerarens analys: rutnät efter låtens takt, och jämförelse mellan tonerna och originalsångarens röst (contour).
 import { NAMES } from './chords.js';
+import { flat } from './vibrato.js';
 export const r3 = (x) => Math.round(x * 1000) / 1000, name = (m) => `${NAMES[((m % 12) + 12) % 12]}${Math.floor(m / 12) - 1}`;
 const mid = (a) => [...a].sort((x, y) => x - y)[a.length >> 1], end = (n) => n.t + n.d, clampM = (m) => Math.max(24, Math.min(100, m));
 export const signed = (d) => ((((d + 6) % 12) + 12) % 12) - 6;
@@ -22,7 +23,8 @@ export class Grid {
 
 // ---------- Sången ----------
 const words = (s) => (s.lyrics || []).flatMap((l) => l.words);
-export function sung(s, a, b) { const c = s.contour, v = []; if (!c) return v; for (let i = Math.max(0, Math.ceil(a / c.hop)); i < c.midi.length && i * c.hop < b; i++) if (c.midi[i] !== null) v.push(c.midi[i] - (s.tuning || 0)); return v; }
+export function sung(s, a, b) { const v = []; if (!s.contour) return v; const c = flat(s.contour); // vibrato räknas efter sin mitt
+  for (let i = Math.max(0, Math.ceil(a / c.hop)); i < c.midi.length && i * c.hop < b; i++) if (c.midi[i] !== null) v.push(c.midi[i] - (s.tuning || 0)); return v; }
 // Tonen som sjungs under en ton: { m, cover: så stor del som hörs, wide: hur mycket den rör sig }
 export function heard(s, n) { const e = Math.min(0.05, n.d / 5), v = sung(s, n.t + e, end(n) - e * 0.5); if (v.length < 3) return { m: null, cover: 0, wide: 9 }; const m = mid(v); return { m, cover: (v.length * s.contour.hop) / Math.max(0.02, n.d - 1.5 * e), wide: mid(v.map((x) => Math.abs(x - m))) }; }
 // Sammanhängande sång mellan a och b. Små glapp är konsonanter.
@@ -31,7 +33,7 @@ export function edges(s) { const e = runs(s).flatMap((r) => [r.a, r.z]); for (co
 
 // Gör toner av sången mellan a och b: ny ton när rösten byter ton, efter en paus eller vid ett nytt ord
 export function transcribe(s, a, b) {
-  const c = s.contour, out = []; if (!c) return out; const W = words(s).map((w) => w.t);
+  const out = []; if (!s.contour) return out; const c = flat(s.contour), W = words(s).map((w) => w.t);
   for (const r of runs(s, a, b)) {
     let cur = null, off = []; const put = () => { if (cur?.v.length) out.push({ t: cur.t, z: cur.z, v: cur.v }); };
     for (let i = Math.round(r.a / c.hop); i * c.hop < r.z - 1e-6; i++) {

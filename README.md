@@ -133,7 +133,7 @@ Värden väljer läge överst på mobilen. **Öva** är fri sång med en gemensa
 
 - **Låtar per spelare:** 1, 2, 3 eller 5. Alla sjunger en låt per runda, och den som leder sjunger sist.
 - **Vilka låtar:** slumpa bland alla, slumpa från en eller flera genrer, eller låt var och en välja sina egna. Låtar som inte sjungits i en tidigare tävling i rummet kommer först.
-- **Poäng:** procenten gånger 10. Medel ger 15 % extra och Svår 50 %, så att alla kan välja en nivå som passar.
+- **Poäng:** låtarnas poäng läggs ihop, se [Poängen](#poängen). Alla kan välja en nivå som passar.
 - **Byt låt** går en gång per slumpad låt. Värden kan hoppa över en låt (0 poäng). En avbruten låt sjungs om.
 
 ## Spela själv på telefonen
@@ -181,10 +181,20 @@ analyzer/.venv/Scripts/python -m pip install -r analyzer/requirements.txt
 ```
 
 
-## Poäng i procent
+## Poängen
+
+Varje låt ger en enda poäng, samma i övning, tävling och på topplistan:
+
+**procent rätt × 100, plus högst 20 % bonus, gånger nivån** (Lätt 1, Medel 1,15, Svår 1,5)
+
+Hela låten rätt på Lätt är alltså 10 000 poäng. Bonusen räknas på det man prickar: den som sjunger halva låten rätt kan få halva bonusen.
 
 - **100 %** är hela sången prickad: rätt ton (tre fjärdedelar) och rätt takt (en fjärdedel), ton för ton. Oktaven spelar ingen roll: sjung med mörkare eller ljusare röst än originalet om du vill.
-- **Stil** läggs ovanpå, högst 50 %. Den ges för egna toner som passar ackordet (mest) eller skalan (mindre), medan det sjungs eller strax före och efter. Stilen skalas med procenten: den som prickar halva låten får halva stilen.
+- **Vibrato** bedöms efter sin mitt, så det drar aldrig ner poängen. På rätt ton, i toner på minst en halv sekund och efter den första fjärdedelen, ger det bonus (högst ungefär 8 %).
+- **Originalsångarens vibrato** slätas ut på samma sätt, så att en skakande ton blir en enda ton i mitten. Det görs när låten laddas och gäller även låtar som redan är analyserade.
+- **Tonfönstret** på TV:n glider upp och ner med melodin, och linjer mellan tonerna visar om nästa ton är högre eller lägre.
+- **Verser och refränger** får egna procent på tidslinjen, när spelet är säkert på var de är.
+- **Stil** ger bonus för egna toner som passar ackordet (mest) eller skalan (mindre), medan det sjungs eller strax före och efter.
 - En egen ton i sångens takt kan ersätta melodins, om melodin sjungs runt omkring.
 - Intro, solon och pauser ger ingenting. Samma egna ton om och om igen tappar i värde.
 - Toner som analysen är osäker på syns svagt och räknas inte.

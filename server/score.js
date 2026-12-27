@@ -13,7 +13,8 @@ export const LEVELS = {
   normal: { zero: 1.6, ramp: 1.0, pure: 1.2, beat: 1.5, fill: .5, hole: .2, bad: 1, snap: 0.45 },
   hard: { zero: 1.05, ramp: .8, pure: 0.9, beat: 1, fill: .55, hole: .1, bad: 1, snap: 1 },
 };
-export const STYLE = 50; // så många procent kan stilen som mest ge ovanpå
+const VIB = { share: 0.5, most: 0.1, min: 0.5, from: 0.25, hold: 0.25 }; // vibrato på melodins ton: vad det är värt mot en egen stämma, taket som del av låten, kortaste tonen (s), var i tonen det börjar räknas, och hur länge det måste hållas (s)
+export const STYLE = 20; // så många procent kan stil och vibrato som mest ge ovanpå: aldrig mer värt än en femtedel av att kunna låten
 const PITCH = 0.75, BEAT = 0.3, OWN = { chord: 0.85, scale: 0.5 }; // tonens del av varje ton (resten är takten), och vad en egen ton i rätt takt är värd i stället för melodins
 const clamp = (x) => Math.max(0, Math.min(1, x));
 export const fold = (d) => { d = ((d % 12) + 12) % 12; return Math.min(d, 12 - d); }; // oktaven spelar ingen roll
@@ -35,7 +36,7 @@ export class Scorer {
     // Osäkra toner (u) från analysen räknas varken för eller emot
     this.slots = this.mine.filter((n) => !n.u).map((n, i, l) => ({ n, w: Math.min(1.5, Math.max(0.15, n.d)), gap: !i || n.t - l[i - 1].t - l[i - 1].d > 0.15, good: 0, len: 0, bad: 0, own: 0, on: null })); this.slot = new Map(this.slots.map((x) => [x.n, x]));
     this.total = Math.max(1, this.slots.reduce((a, x) => a + x.w, 0));
-    this.t = 0; this.style = 0; this.note = null; this.recent = []; this.env = new Strikes();
+    this.t = 0; this.style = this.vib = 0; this.note = null; this.recent = []; this.env = new Strikes();
     this.count = { styleNotes: 0, chordNotes: 0, pureNotes: 0 };
     this.half = []; for (let i = 0; i < song.beats.length; i++) { const b = song.beats[i], n = song.beats[i + 1]; this.half.push(b); if (n) this.half.push((b + n) / 2); }
     const gaps = song.beats.slice(1).map((b, i) => b - song.beats[i]); this.beat = gaps.length ? median(gaps) : 0.5; this.side = Math.min(0.8, Math.max(0.4, this.beat));
@@ -65,7 +66,9 @@ export class Scorer {
   // Varje insats hör till det taktslag som ligger närmast, och bara det
   strike(t) { let b = null; for (let i = Math.max(0, at(this.slots, t - 0.5, (x) => x.n.t)); i < this.slots.length && this.slots[i].n.t < t + 0.5; i++) { const x = this.slots[i]; if (x.n.g && (!b || Math.abs(t - x.n.t) < Math.abs(t - b.n.t))) b = x; } if (b && (b.on === null || Math.abs(t - b.n.t) < Math.abs(b.on - b.n.t))) b.on = t; }
   // Ger { kind, fx }: kind färgar strecket på TV:n, fx är en eventuell utmärkelse
-  frame({ t, midi, trust = Infinity, voice = midi !== null, amp = 1 }) {
+  // mid: vibratots mitt, när rösten vibrerar. Då är det den som gäller
+  frame({ t, midi: raw, mid = null, vib = false, trust = Infinity, voice = raw !== null, amp = 1 }) {
+    const midi = raw === null ? null : mid ?? raw;
     let kind = null, fx = null; const target = this.melodyAt(t), slot = this.slot.get(target); this.t = t;
     if (this.env.add(t, voice, amp)) this.strike(t); // rösten slår till
     if (target?.g) { // growl, rap och tal: vilken ton som helst, men i takt
@@ -78,8 +81,9 @@ export class Scorer {
       const n = this.note;
       if (n && (t - n.last > 0.06 || Math.abs(midi - median(n.f.slice(-7).map((x) => x.midi))) > 0.75)) fx = this.close();
       if (!this.note) this.note = { t, f: [] };
-      this.note.f.push({ trust, midi, cr, h: this.sung(t) ? h : null, slot }); this.note.last = t;
+      this.note.f.push({ vib, trust, midi, cr, h: this.sung(t) ? h : null, slot }); this.note.last = t;
       if (slot && cr > 0) { const g = t - slot.last - HOP; if (g > HOP / 2 && g <= this.lv.hole) { slot.good += cr * g; slot.len += g; } slot.last = t; } // mikrofonen tappade en bit av tonen
+      if (slot && vib && cr > 0.4 && slot.n.d >= VIB.min && t >= slot.n.t + slot.n.d * VIB.from) { const a = slot.vib || 0; slot.vib = a + HOP; if (slot.vib >= VIB.hold) this.vib += a >= VIB.hold ? HOP : slot.vib; }
       if (slot) { slot.good += cr * HOP; if (cr > 0) slot.len += HOP; else if (t > slot.n.t + 0.08) slot.bad += HOP * this.lv.bad; if (cr > 0.4) slot.on ??= slot.gap ? this.note.t : t; } // efter en paus räknas när man verkligen började. bad: fel toner mitt i melodins ton drar ner den
     } else if (this.note && t - this.note.last > 0.06) fx = this.close();
     return { kind, fx };
@@ -98,6 +102,7 @@ export class Scorer {
     const again = 0.5 ** Math.max(0, this.recent.filter((x) => x === pc).length - same);
     let fx = null;
     if (q > 0.85 && dur > 0.5 && fits > 0.8) { this.count.pureNotes++; fx = 'Kristallklart!'; }
+    if (mel > 0.7 && n.f.some((x) => x.vib && x.slot?.vib >= VIB.hold)) fx = 'Snyggt vibrato!';
     if (mel < 0.3 && q > 0.3 && sure) {
       // En egen ton som börjar samtidigt som melodins fyller den tonens plats. Att bara hålla kvar en ton gör det inte.
       for (const x of n.f) if (x.slot && x.cr <= 0.4 && x.h && Math.abs(x.slot.n.t - n.t) < 0.2 * this.lv.beat) { x.slot.own += OWN[x.h] * again * q * HOP; x.slot.on ??= n.t; }
@@ -112,19 +117,21 @@ export class Scorer {
     }
     return fx;
   }
+  // Procent för en vers eller refräng, null om inget sjungs där
+  part(a, b) { return this.slots.some((x) => x.n.t >= a - 0.2 && x.n.t + x.n.d <= b + 0.5) ? this.score(b + 0.5, a - 0.2).pct : null; }
   // Procent av de toner som passerat vid tiden t (hela låten: Infinity)
-  score(t = this.t) {
+  score(t = this.t, from = -Infinity) {
     let w = 0, hit = 0, time = 0, sum = 0; const L = this.slots, m = L.map((x) => (x.len ? clamp(x.len / (x.n.d * this.lv.fill)) * clamp(x.good / (x.len + x.bad) / 0.88) : 0)), N = 6; let near = 0, nw = 0;
     const add = (k, s) => { if (k >= 0 && k < L.length) { if (m[k] > 0.7) near += s * L[k].w; nw += s * L[k].w; } }; for (let k = 0; k < N; k++) add(k, 1);
     for (let k = 0; k < L.length; k++) {
       const x = L[k]; add(k + N, 1); add(k - N - 1, -1);
-      if (x.n.t + x.n.d > t) break;
+      if (x.n.t + x.n.d > t) break; if (x.n.t < from) continue;
       const anchor = clamp((near / Math.max(nw, 0.01) - 0.4) / 0.3), a = clamp(m[k] + (x.own * anchor) / (x.n.d * this.lv.fill)); // m: hur stor del av tonen som sjöngs gånger hur ren den var. Konsonanter och andning får plats. anchor: egna toner fyller bara ut en melodi som sjungs runt omkring
       const b = x.on === null ? 0 : clamp(1 - (Math.abs(x.on - x.n.t) - (x.n.g ? 0.05 + 0.02 * this.lv.beat : 0.12 * this.lv.beat)) / (x.n.g ? 0.08 * this.lv.beat : 0.25 * this.lv.beat)) * Math.min(1, a * 2);
       w += x.w; hit += a * x.w; time += b * x.w; const p = x.n.g ? BEAT : PITCH; sum += (p * a + (1 - p) * b) * x.w;
     }
     const pct = (v) => Math.round((100 * v) / Math.max(w, 0.01)), p = w ? sum / w : 0;
-    const style = Math.round(STYLE * (1 - Math.exp(-this.style / Math.max(3, this.total * 0.2))) * p);
-    return { hit: pct(hit), time: pct(time), pct: pct(sum), style, total: pct(sum) + style };
+    const one = (v) => Math.round(v * 10) / 10, style = one(STYLE * (1 - Math.exp(-(this.style + Math.min(this.vib * VIB.share, this.total * VIB.most)) / Math.max(3, this.total * 0.2))) * p);
+    return { hit: pct(hit), time: pct(time), pct: pct(sum), style, total: one(100 * p + style) };
   }
 }

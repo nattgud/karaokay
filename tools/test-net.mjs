@@ -57,7 +57,7 @@ try {
   while (i < STOP) { const now = ((Date.now() - t0) / 1000 + PRE) * RATE; const hold = i > 15 * RATE && now < 17 * RATE; if (!hold) while (i + 640 <= now && i < STOP) { [a, b].forEach((s, j) => s.emit('a', i, t0 + (i / RATE - PRE) * 1000, Buffer.from(mics[j].slice(i, i + 640).buffer))); i += 640; } await wait(20); } // två sekunders nätavbrott mitt i
   await wait(300); check(!!live, 'TV:n får poängen live'); tv.emit('ended', { run }); await wait(2000);
   const x = res?.find((p) => p.name === 'Anna'), y = res?.find((p) => p.name === 'Bo'); console.log('      ', JSON.stringify(res));
-  check(x?.cal && Math.abs(x.delay - LAG * 1000) < 8, 'fördröjningen mäts över nätet'); check(x?.id === res[0].id && done?.duo?.total === Math.round((x.total + y.total) / 2), 'duetten får ett gemensamt resultat'); check(x?.pct > 60 && y?.total < 10, 'sångaren får poäng, den tysta får nästan inga');
+  check(x?.cal && Math.abs(x.delay - LAG * 1000) < 8, 'fördröjningen mäts över nätet'); check(x?.id === res[0].id && done?.duo?.total === Math.round((x.total + y.total) * 5) / 10, 'duetten får ett gemensamt resultat'); check(x?.pct > 60 && y?.total < 10, 'sångaren får poäng, den tysta får nästan inga');
   check(res?.every((p) => p.rank === undefined), 'en avbruten låt hamnar inte på topplistan');
 } finally { socks.forEach((s) => s.close()); srv.kill(); await wait(300); fs.rmSync(dir, { recursive: true, force: true }); }
 console.log(bad ? `${bad} fel` : 'Allt stämmer'); process.exit(bad ? 1 : 0);
