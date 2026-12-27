@@ -1,26 +1,96 @@
-"""Gör den uppmätta tonhöjden till toner som går att sjunga: två metoder jämförs, småbitar slås ihop och osäkra toner märks (u)."""
+"""Mäter sångens tonhöjd och gör den till toner som går att sjunga: två metoder jämförs, småbitar slås ihop och osäkra toner märks (u)."""
+import hashlib, os, tempfile, zipfile
 import numpy as np
 
 HOP = 0.01
+RATE = 16000
+LOW, HIGH = 65, 1000  # Hz
+# RMVPE (Apache 2.0) är tränad på sång och missar minst. SwiftF0 (MIT) är liten och luras sällan av musik som läckt in. Bara det båda hör räknas som säkert.
+MODEL = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'models', 'rmvpe.onnx')
+BASE, SHA = 'https://github.com/yxlllc/RMVPE/releases/download/230917/rmvpe-onnx.zip', 'bb00595b185fe7cf557a349356f6583e84aed18eb85edb69be1dfa513250f30f'
+_nets = {}
+
+
+def ensure_model():
+    """Hämtar RMVPE första gången (334 MB)"""
+    if os.path.exists(MODEL):
+        return
+    import requests
+    os.makedirs(os.path.dirname(MODEL), exist_ok=True)
+    print('Hämtar tonmodellen (334 MB) ...')
+    with tempfile.TemporaryFile() as z:
+        with requests.get(BASE, stream=True, timeout=60) as r:
+            r.raise_for_status()
+            for c in r.iter_content(1 << 20):
+                z.write(c)
+        h = hashlib.sha256()
+        try:
+            with zipfile.ZipFile(z) as f, f.open('rmvpe.onnx') as src, open(MODEL + '.part', 'wb') as out:
+                while c := src.read(1 << 20):
+                    h.update(c)
+                    out.write(c)
+            if h.hexdigest() != SHA:
+                raise RuntimeError('Tonmodellen är inte den väntade')
+            os.replace(MODEL + '.part', MODEL)
+        finally:
+            if os.path.exists(MODEL + '.part'):
+                os.remove(MODEL + '.part')
+
+
+def to_midi(f):
+    return 69 + 12 * np.log2(np.maximum(f, 1) / 440)
+
+
+def rmvpe(y, n):
+    """Tonhöjd (MIDI, nan = ingen ton) var 10:e ms. Räknas i bitar på 30 s med 1 s överlapp, så att minnet räcker."""
+    import onnxruntime as ort
+    if 'rmvpe' not in _nets:
+        ensure_model()
+        _nets['rmvpe'] = ort.InferenceSession(MODEL, providers=['CPUExecutionProvider'])
+    out, size, pad = np.full(n, np.nan), 3000, 100
+    for a in range(0, n, size):
+        lo, hi = max(0, a - pad), min(n, a + size + pad)
+        x = y[lo * 160:hi * 160]
+        if len(x) < 1600:
+            x = np.pad(x, (0, 1600 - len(x)))
+        f, quiet = _nets['rmvpe'].run(None, {'waveform': x[None].astype(np.float32), 'threshold': np.array(0.03, np.float32)})
+        f = np.where(np.asarray(quiet[0]) | (f[0] < LOW) | (f[0] > HIGH), np.nan, to_midi(np.asarray(f[0], float)))
+        part = f[a - lo:a - lo + min(size, n - a)]
+        out[a:a + len(part)] = part
+    return out
+
+
+def swift(y, n):
+    """Tonhöjd och hur säker den är (0-1) var 10:e ms"""
+    from swift_f0 import SwiftF0
+    if 'swift' not in _nets:
+        _nets['swift'] = SwiftF0()
+    q = _nets['swift'].detect(y, RATE, fmin=LOW, fmax=HIGH)
+    t, m = np.arange(n) * HOP, to_midi(q.pitch_hz)
+    k = np.round(t / 0.016).astype(int).clip(0, len(m) - 1)
+    x = np.interp(t, q.timestamps, m)
+    return np.where(np.abs(x - m[k]) < 1, x, m[k]), q.confidence[k]
 
 
 def measure(voc, sr):
     """Tonhöjd var 10:e ms (MIDI, nan = tyst), och hur säker den är: 0-1. voc: den separerade sången."""
-    import librosa, torch, torchcrepe
-    y = librosa.resample(voc.mean(0), orig_sr=sr, target_sr=16000)
-    dev = 'cuda' if torch.cuda.is_available() else 'cpu'
-    f0, per = torchcrepe.predict(torch.from_numpy(y)[None], 16000, 160, 65, 1000, 'full', decoder=torchcrepe.decode.viterbi, return_periodicity=True, batch_size=512, device=dev)
-    per = torchcrepe.filter.median(per, 5)[0].cpu().numpy()
-    f0 = torchcrepe.filter.median(f0, 5)[0].cpu().numpy()
-    n = len(f0)
+    import librosa
+    y = voc.mean(0) if sr == RATE else librosa.resample(voc.mean(0), orig_sr=sr, target_sr=RATE)
+    n = 1 + len(y) // 160
     rms = librosa.feature.rms(y=y, frame_length=640, hop_length=160)[0][:n]
-    midi = 69 + 12 * np.log2(np.maximum(f0, 1) / 440)
-    midi[(per < 0.45) | (rms <= max(0.004, np.percentile(rms, 95) * 0.08))] = np.nan
-    # Andra metoden (YIN) räknar på vågformen i stället för med ett neuralt nät. Oktaven får skilja: poängen bryr sig inte om den.
-    yin = 69 + 12 * np.log2(librosa.yin(y, fmin=65, fmax=1000, sr=16000, frame_length=1024, hop_length=160)[:n] / 440)
-    d = np.abs((yin - midi + 6) % 12 - 6)
+    b, conf = swift(y, n)
+    try:
+        a = rmvpe(y, n)
+    except Exception as e:  # SwiftF0 klarar sig själv, men missar lite fler toner
+        print('RMVPE gick inte att köra:', e)
+        a = np.where(conf >= 0.5, b, np.nan)
+    d = np.abs((a - b + 6) % 12 - 6)  # oktaven får skilja: poängen bryr sig inte om den
+    same = (d < 0.7) & (conf > 0.3)
+    # En ton som bara RMVPE hör behålls om båda är överens alldeles intill. Annars är det oftast ett instrument.
+    near = np.convolve(same.astype(float), np.ones(25), 'same') > 5
+    midi = np.where(near & (rms > max(0.004, np.percentile(rms, 95) * 0.08)), a, np.nan)
     ref = np.median(rms[~np.isnan(midi)]) if (~np.isnan(midi)).any() else 1
-    sure = np.where(np.isnan(midi), 0, (d < 0.7) * np.clip((per - 0.3) / 0.4, 0, 1) * np.clip(rms / (ref * 0.3), 0, 1))
+    sure = np.where(np.isnan(midi), 0, same * np.clip(conf / 0.5, 0, 1) * np.clip(rms / (ref * 0.3), 0, 1))
     fine = librosa.feature.rms(y=y, frame_length=320, hop_length=160)[0][:n]  # kortare fönster: visar när en ny stavelse börjar
     return midi, sure, fine
 

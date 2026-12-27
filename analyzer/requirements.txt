@@ -1,5 +1,5 @@
 demucs==4.0.1
-torchcrepe
+swift-f0
 librosa
 soundfile
 requests

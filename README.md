@@ -149,6 +149,7 @@ Alla behöver inte en egen mobil. En räcker till hela sällskapet.
 ## Funktioner
 
 - Sök på YouTube från mobilen eller ladda upp en fil. Välj en version med sång.
+- Melodin mäts med två oberoende metoder, [RMVPE](https://github.com/Dream-High/RMVPE) och [SwiftF0](https://github.com/lars76/swift-f0). Bara toner som båda hör ger poäng.
 - Sångtext från [LRCLIB](https://lrclib.net) (gratis, ingen nyckel). Artist och titel skickas dit. Texten tidsätts ord för ord med det Whisper hör i låten, och finns ingen text som stämmer används Whispers egen. Flera utgåvor av texten jämförs, och den som täcker mest av sången vinner. Det som hörs tydligt men saknas i texten läggs till.
 - Vers, refräng och mellanspel märks ut på TV:ns tidslinje. Refrängen är det stycke som kommer tillbaka. Går det inte att avgöra säkert visas ingen markör.
 - Låtarna ligger under teman, genre och artist, med det mest populära först.
