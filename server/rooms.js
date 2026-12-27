@@ -129,6 +129,7 @@ export class Lobby {
     const lists = () => ({ lists: this.lists.view(this.lib.list()) }), space = () => { if (!this.jobs.free) throw new Error('Kön är full. Välj fler när en låt är klar.'); };
     on('lists', () => { room(); return lists(); });
     on('list-add', async (d) => { may(); if (s.data.adding) throw new Error('Vänta på förra spellistan'); s.data.adding = true; try { const open = await this.lists.add(text(d.url, 300)); return { ...lists(), open }; } finally { s.data.adding = false; } });
+    on('list-fill', async (d) => { may(); if (s.data.adding) throw new Error('Vänta på förra spellistan'); s.data.adding = true; try { const r = await this.lists.fill(String(d.text || '').slice(0, 60000)); return r.left ? r : { ...lists(), ...r }; } finally { s.data.adding = false; } });
     on('list-drop', (d) => { if (!s.data.full) throw new Error('Det kräver att du är inloggad'); this.lists.drop(String(d.id)); return lists(); });
     on('track', async (d) => {
       may(); const t = this.lists.track(String(d.id)); if (!t) throw new Error('Låten finns inte i spellistan'); if (!this.jobs.online) throw new Error('Analysdatorn är inte igång'); space();

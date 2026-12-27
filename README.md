@@ -166,7 +166,7 @@ Alla behöver inte en egen mobil. En räcker till hela sällskapet.
 - Låtarna ligger under teman, genre och artist, med det mest populära först.
 - Solo eller duett. I en duett turas sångarna om och sjunger refrängen ihop. Vem som sjunger vilken rad går att ändra i redigeraren.
 - Låtkö som alla kan fylla på, tre svårighetsgrader, topplista per låt och kvällens ställning.
-- Spotify-spellista: klistra in länken till en offentlig spellista. Tryck på en låt när någon vill sjunga den, så hittar spelet samma version på YouTube, live eller studio. Låtarna visas 20 per sida. Spotify visar högst 100 låtar per lista.
+- Spotify-spellista: klistra in länken till en offentlig spellista. Tryck på en låt när någon vill sjunga den, så hittar spelet samma version på YouTube, live eller studio. Låtarna visas 20 per sida. Länken ger högst 100 låtar. Är listan längre: markera alla låtar i Spotify på datorn (Ctrl+A), kopiera (Ctrl+C) och klistra in dem i spelet, så hämtas resten. Högst 1000 låtar.
 - Lägg till en hel mapp från en dator: välj en mapp med ljudfiler, gärna med UltraStar-filer bredvid. Spelet parar ihop dem, hoppar över det som redan finns och gör i ordning låtarna en efter en.
 - Egen låttext: tryck på ⋯ vid låten och välj **Klistra in text**. Hela texten synkas med sången, ord för ord, efter det som hördes i låten. Analysdatorn behöver inte vara igång. Rubriker som [Refräng] och tidsstämplar i texten förstås. Rader som inte hördes placeras där det sjungs och får en gul kant i redigeraren, om texten klistras in där.
 - UltraStar-filer (.txt): läs in en färdig melodi med text i redigeraren. Filen passas in mot sången, även om den är gjord för en annan video eller tonart.
