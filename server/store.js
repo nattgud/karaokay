@@ -25,13 +25,21 @@ export class Store {
 
   // Datorns fråga efter arbete (long poll)
   next(pc, info, ms, gone) {
-    const p = this.pcs.get(pc) || {}, was = this.up(pc); this.pcs.set(pc, p); p.go?.(null); Object.assign(p, { name: String(info.name || 'Dator').slice(0, 40), place: String(info.place || '').slice(0, 300), free: Number(info.free) || 0, error: String(info.error || '').slice(0, 200), lost: !!info.lost, seen: Date.now() });
+    const p = this.pcs.get(pc) || {}, was = this.up(pc); this.pcs.set(pc, p); p.go?.(null); Object.assign(p, { name: String(info.name || 'Dator').slice(0, 40), place: String(info.place || '').slice(0, 300), free: Number(info.free) || 0, error: String(info.error || '').slice(0, 200), lost: !!info.lost, takes: info.takes && typeof info.takes === 'object' ? { n: Number(info.takes.n) || 0, size: Number(info.takes.size) || 0 } : null, seen: Date.now() });
     for (const o of this.ops) if (o.pc === pc && o.active) this.end(o, 'Datorn startade om'); // datorn gör en sak i taget
     if (!was) this.onChange(); const mine = pc === this.d.pc, set = { store: mine, want: mine ? this.d.place : '' };
     return new Promise((ok) => { const fn = (job) => { clearTimeout(t); if (p.go === fn) p.go = null; p.seen = Date.now(); ok({ ...set, job }); }, t = setTimeout(() => fn(null), ms); p.go = fn; gone(() => fn(null)); this.deal(); });
   }
   deal() { for (const [pc, p] of this.pcs) { if (!p.go) continue; const o = this.ops.filter((x) => x.pc === pc && !x.active).sort((a, b) => b.pri - a.pri || a.n - b.n)[0]; if (o) { o.active = true; o.at = Date.now(); p.go({ id: o.id, op: o.op, song: o.song, songs: o.songs, files: o.files }); } } }
   run(op, pc, x = {}, pri = 0) { const o = { id: crypto.randomUUID(), op, pc, pri, n: this.n++, bytes: 0, total: Object.values(x.files || {}).reduce((a, f) => a + f.size, 1), at: Date.now(), ...x }; o.done = new Promise((ok, no) => { o.ok = ok; o.no = no; }); o.done.catch(() => {}); this.ops.push(o); this.deal(); return o; }
+  // Inspelningar ligger bara i serverns minne tills datorn har tagit emot dem, aldrig på serverns disk
+  takes() { const p = this.pcs.get(this.d.pc); return this.d.pc && this.up(this.d.pc) && p.takes && !p.lost && !p.error && p.free > 3 * GB ? p.takes : null; }
+  take(name, bufs) {
+    const files = {}; let sum = 0; for (const [f, b] of Object.entries(bufs)) { files[f] = { size: b.length, sha: crypto.createHash('sha256').update(b).digest('hex') }; sum += b.length; }
+    const had = this.ops.filter((o) => o.op === 'take'); while (had.length && sum + had.reduce((a, o) => a + o.total, 0) > 150e6) { const i = had.findIndex((o) => !o.active); if (i < 0) break; this.end(had.splice(i, 1)[0], 'Fick inte plats i minnet'); }
+    return this.run('take', this.d.pc, { song: name, files, bufs }, -1).done;
+  }
+  wipe() { for (const o of this.ops.filter((x) => x.op === 'take')) this.end(o, 'Borttagen'); if (this.d.pc) { this.d.wipe = [...new Set([...(this.d.wipe || []), this.d.pc])]; this.save(); this.tidy(); } } // görs när datorn är på
   end(o, error, r) { if (!this.ops.includes(o)) return; this.ops = this.ops.filter((x) => x !== o); error ? o.no(new Error(error)) : o.ok(r); }
   op(id, pc, file) { const o = this.ops.find((x) => x.id === id && x.pc === pc && x.active); if (o) { o.at = Date.now(); const p = this.pcs.get(pc); if (p) p.seen = o.at; } return o && (!file || o.files?.[file]) ? o : null; }
   finish(id, pc, b) { const o = this.op(id, pc); if (o) this.end(o, b.error ? String(b.error).slice(0, 200) : null, b.result); }
@@ -69,6 +77,7 @@ export class Store {
   async tidy() {
     if (this.busy) return; this.busy = true;
     try {
+      for (const pc of (this.d.wipe || []).filter((x) => this.up(x) && this.pcs.get(x).takes)) { await this.run('forget', pc, {}, 5).done; this.d.wipe = this.d.wipe.filter((x) => x !== pc); this.save(); }
       const dels = this.d.dels.filter((x) => this.up(x.pc)); if (dels.length) { const { pc } = dels[0], ids = dels.filter((x) => x.pc === pc && this.d.songs[x.id]?.pc !== pc).map((x) => x.id).slice(0, 200); if (ids.length) await this.run('del', pc, { songs: ids }).done; this.d.dels = this.d.dels.filter((x) => x.pc !== pc || !(ids.includes(x.id) || this.d.songs[x.id]?.pc === pc)); this.save(); }
       const pc = this.d.pc; if (pc && this.up(pc)) await this.recheck(pc);
       for (const id of this.lib.ids()) { if (id === 'demo' || (this.d.songs[id]?.pc || null) === this.d.pc || (this.wait.get(id) || 0) > Date.now()) continue; if (!this.possible(id)) continue; try { await this.move(id); this.problem = ''; } catch (e) { this.problem = e.message; this.wait.set(id, Date.now() + 120000); } if (this.d.dels.length > 20) break; }

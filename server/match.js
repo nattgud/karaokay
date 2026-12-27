@@ -17,11 +17,11 @@ export function makeRef(back, voc, guide) {
 }
 
 export class Match {
-  constructor(song, ref, t0, lag = null, own = false) { this.known = lag; this.own = own; /* own: musiken spelas i sångarens egen telefon, kanske i hörlurar */ this.song = song; this.ref = ref; this.t0 = t0; this.p = new Map(); }
+  constructor(song, ref, t0, lag = null, own = false, tune = { tv: 1, own: 1 }) { this.tune = tune; this.known = lag; this.own = own; /* own: musiken spelas i sångarens egen telefon, kanske i hörlurar */ this.song = song; this.ref = ref; this.t0 = t0; this.p = new Map(); }
   add(id, level, part, ext = false) { // ext: en Bluetooth-mikrofon eller ett ljudkort, som kanske aldrig hör TV:n
     const p = { own: this.own || ext, level, part, shift: 0, tried: 0, frames: [], done: 0, shown: 0, gone: [], lv: LEVELS[level] || LEVELS.normal, run: [], sure: false, scorer: new Scorer(this.song, level, part), fx: [], cal: null, online: true, blocked: 0, due: 0, heard: 0, near: [] };
     const known = [...this.p.values()].filter((x) => x.cal?.ok).map((x) => x.cal.delay);
-    p.singer = new Singer({ ref: this.ref, t0: this.t0, fallback: known[0] ?? this.known, onFrame: (f) => { f.t -= p.shift; f.quick.t -= p.shift; f.m0 = f.midi; p.frames.push(f); },
+    p.singer = new Singer({ tune: p.own ? this.tune.own : this.tune.tv, ref: this.ref, t0: this.t0, fallback: known[0] ?? this.known, onFrame: (f) => { f.t -= p.shift; f.quick.t -= p.shift; f.m0 = f.midi; p.frames.push(f); },
       onRedo: (F) => { const k = p.frames.length - F.length; F.forEach((f, i) => { if (k + i < p.done || !p.frames[k + i]) return; f.t -= p.shift; f.quick.t -= p.shift; f.m0 = f.midi; const o = p.frames[k + i]; if (k + i < p.shown && o.quick.midi !== null && f.quick.midi === null) p.gone.push(+o.quick.t.toFixed(3)); p.frames[k + i] = f; }); }, onCalibrated: (c) => { p.cal = c; } });
     this.p.set(id, p);
   }

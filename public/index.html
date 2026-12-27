@@ -28,6 +28,7 @@
       <section id="p-solo" class="box" hidden><h2>Du spelar själv på telefonen</h2><p class="note">Använd gärna hörlurar. Utan hörlurar går det också, men sänk volymen så att telefonen hör dig bättre än musiken.</p><button id="p-usetv" class="btn">Använd en TV i stället</button></section>
       <div id="k-mode" class="seg wideseg" role="group" aria-label="Spelläge" hidden><button data-m="0">Öva</button><button data-m="1">Tävling</button></div>
       <section id="p-microw" class="row"><button id="p-mic" class="btn main">Slå på mikrofonen</button></section>
+      <p id="p-keeps" class="note" hidden>Mikrofonljudet sparas på analysdatorn i en vecka, så att spelet kan bli bättre.</p>
       <section id="p-devbox" class="stack"><button id="p-devbtn" class="btn">Använd en extern mikrofon</button><label id="p-devrow" class="opt" hidden><span>Mikrofon</span><select id="p-dev"></select></label><p id="p-devnote" class="note" role="status" hidden></p></section>
       <section id="p-mics" class="box" hidden><h2>Vem sjunger i vilken mobil?</h2><ul id="p-miclist" class="rows"></ul></section>
       <section id="p-levels" class="opt"><span>Min svårighet</span><div id="p-level" class="seg"><button data-v="easy">Lätt</button><button data-v="normal">Medel</button><button data-v="hard">Svår</button></div></section>
@@ -44,7 +45,7 @@
       <section id="p-host" class="box" hidden>
         <p>Nästa låt: <b id="p-pick"></b></p>
         <div id="p-guidebox" class="opt"><span>Originalsången</span><div id="p-guide" class="seg"><button data-g="0">Av</button><button data-g="0.25">Svag</button><button data-g="0.6">Stark</button></div></div>
-        <label id="p-recbox" class="opt"><span>Spara mikrofonljudet på servern (för test)</span><input id="p-rec" type="checkbox"></label>
+        <label id="p-recbox" class="opt"><span>Spara mikrofonljudet<small class="note">Spelet lyssnar igenom det och blir bättre</small></span><input id="p-rec" type="checkbox"></label>
         <button id="p-start" class="btn main">Starta låten</button><p id="p-why" class="note"></p><div id="k-acts" class="row" hidden><button id="k-swap" class="btn">Byt låt</button><button id="k-skip" class="btn">Hoppa över</button></div>
       </section>
       <section id="p-qbox" class="box" hidden><h2>Kö</h2><p id="p-qnote" class="note">Välj vem som sjunger, ensam eller i duett.</p><ol id="p-queue" class="rows"></ol></section>
@@ -83,7 +84,7 @@
   </main>
 
   <main id="tv" hidden>
-    <section id="t-lobby"><div class="left"><h1 id="t-h1">Karaokay</h1><p id="t-lead">Skanna koden med mobilen och sjung.</p><div id="t-song"></div><p id="t-qhead" class="head">Sedan</p><ol id="t-queue"></ol><ul id="t-players"></ul><ol id="t-stand" class="stand" hidden></ol><p id="t-msg" class="err"></p></div><div class="right"><div id="t-qr"></div><p>Rumskod</p><div id="t-code"></div></div></section>
+    <section id="t-lobby"><div class="left"><h1 id="t-h1">Karaokay</h1><p id="t-lead">Skanna koden med mobilen och sjung.</p><div id="t-song"></div><p id="t-qhead" class="head">Sedan</p><ol id="t-queue"></ol><ul id="t-players"></ul><ol id="t-stand" class="stand" hidden></ol><p id="t-msg" class="err"></p><p id="t-keeps" class="note" hidden>Sången sparas i en vecka, så att spelet kan bli bättre. Värden kan stänga av det.</p></div><div class="right"><div id="t-qr"></div><p>Rumskod</p><div id="t-code"></div></div></section>
     <section id="t-play" hidden><div id="t-scores"></div><canvas id="t-lane"></canvas><div id="t-lyr"><div id="t-dots"></div><p id="t-who"></p><p id="t-now"></p><p id="t-next"></p></div><div id="t-title"></div><div id="t-count"></div><div id="t-parts"></div><div class="track"><i id="t-bar"></i></div><p id="t-low" class="low" role="status" hidden>Jag hör dig dåligt. Håll telefonen närmare.</p><button id="t-stop" class="btn">Avbryt låten</button></section>
     <section id="t-result" hidden><div><h1>Resultat</h1><p id="t-done"></p><div id="t-duo" class="duo" hidden></div><ol id="t-list" class="list"></ol></div><aside><p id="t-tophead" class="head">Topplistan</p><ol id="t-top"></ol><p id="t-sumhead" class="head">Kvällens ställning</p><ol id="t-sum"></ol></aside></section>
     <section id="t-podium" hidden><h1 id="t-win"></h1><div id="t-steps"></div><ol id="t-rest"></ol><p id="t-best"></p></section>

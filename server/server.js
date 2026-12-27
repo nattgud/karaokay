@@ -15,6 +15,7 @@ import { Catalog } from './catalog.js';
 import { Computers } from './computers.js';
 import { MAX, Member, cap, hub } from './group.js';
 import { Jobs } from './jobs.js';
+import { Learn } from './learn.js';
 import { Lobby } from './rooms.js';
 import { Scores } from './scores.js';
 import { Store } from './store.js';
@@ -29,6 +30,7 @@ const songs = path.resolve(process.env.SONGS_DIR || path.join(DATA, 'songs')), u
 if (process.env.DEMO) writeDemo(songs); else fs.rmSync(path.join(songs, 'demo'), { recursive: true, force: true }); // testlåten finns bara i testerna
 const lib = new Library(songs), pcs = new Computers(path.join(DATA, 'computers.json'), path.join(ROOT, 'analyzer')), jobs = new Jobs(pcs.speeds, path.join(DATA, 'queue.json'));
 const store = new Store({ file: path.join(DATA, 'store.json'), lib, known: (id) => id.startsWith('egen-') || pcs.list().some((c) => c.id === id), using: () => lobby.using(), onChange: () => { clearTimeout(store.t); store.t = setTimeout(() => io.emit('library', lib.list()), 1000); } });
+const learn = new Learn(path.join(DATA, 'learn.json'));
 const catalog = new Catalog(path.join(DATA, 'catalog.json'), lib, { onChange: () => io.emit('library', lib.list()) }); lib.names = (id, s) => catalog.names(id, s); if (!process.env.DEMO) catalog.start(); // genre, teman och popularitet
 (async () => { let n = 0; for (const id of lib.ids()) try { if (await lib.rhythm(id)) n++; } catch (e) { console.log(`Taktrader: ${id}: ${e.message}`); } if (n) console.log(`Letade efter taktrader i ${n} låtar`); })(); // låtar från före taktraderna
 lib.mark = (r) => { const x = catalog.row(r); return store.can(r.id) ? x : { ...x, off: true }; };
@@ -119,8 +121,11 @@ w.post('/job/:id/:what', express.json({ limit: '2mb' }), (q, r) => {
 // Låtbiblioteket på en analysdator
 w.post('/files/next', express.json({ limit: '8kb' }), async (q, r) => { if (q.pc) q.body.name = q.pc.name; const x = await store.next(who(q), q.body || {}, 10000, (f) => r.on('close', () => { if (!r.writableEnded) f(); })); if (!r.destroyed) r.json(x); });
 w.post('/files/:op/:what', express.json({ limit: '1mb' }), (q, r) => { if (q.params.what === 'alive') return r.json({ ok: !!store.op(q.params.op, who(q)) }); if (q.params.what !== 'done') return r.sendStatus(404); store.finish(q.params.op, who(q), q.body || {}); r.json({ ok: true }); });
-w.get('/files/:op/:file', (q, r) => { const o = store.op(q.params.op, who(q), q.params.file); if (o?.op !== 'put') return r.sendStatus(409); r.sendFile(lib.path(o.song, q.params.file), { dotfiles: 'allow' }, (e) => { if (e && !r.headersSent) r.sendStatus(404); }); });
+w.get('/files/:op/:file', (q, r) => { const o = store.op(q.params.op, who(q), q.params.file); if (o?.op === 'take') return r.type('application/octet-stream').send(o.bufs[q.params.file]); if (o?.op !== 'put') return r.sendStatus(409); r.sendFile(lib.path(o.song, q.params.file), { dotfiles: 'allow' }, (e) => { if (e && !r.headersSent) r.sendStatus(404); }); });
 w.put('/files/:op/:file', async (q, r) => { const o = store.op(q.params.op, who(q), q.params.file); if (o?.op !== 'get') return r.sendStatus(409); try { await store.receive(o, q.params.file, q); r.json({ ok: true }); } catch (e) { r.status(500).json({ error: e.message }); } });
+// Lärandet: datorn hämtar programmet som lyssnar igenom inspelningarna, och skickar tillbaka siffrorna
+w.get('/learn', (q, r) => r.json(learn.prog));
+w.post('/learned', express.json({ limit: '1mb' }), (q, r) => { const b = q.body || {}; if (who(q) !== store.d.pc) return r.sendStatus(409); if (b.v !== learn.prog.v) return r.json({ again: true }); learn.add(b); r.json({ ok: true }); });
 w.post('/leave', (q, r) => { if (!q.pc) return r.sendStatus(400); try { pcs.remove(q.pc.id); } catch {} jobs.drop(q.pc.id); r.json({ ok: true }); }); // avinstallerad dator
 w.get('/bundle', (q, r) => r.json(pcs.bundle()));
 w.get('/upload/:id', (q, r) => (/^up-[0-9a-f]{12}$/.test(q.params.id) ? r.sendFile(path.join(uploads, q.params.id), { dotfiles: 'allow' }, (e) => { if (e && !r.headersSent) r.sendStatus(404); }) : r.sendStatus(404)));
@@ -136,7 +141,7 @@ const server = http.createServer(app), io = new Server({ serveClient: false, pin
   allowRequest: (q, cb) => { const o = q.headers.origin; let ok = !o; try { ok ||= new URL(o).host === q.headers.host; } catch {} cb(null, ok); } });
 io.attach(server);
 io.use((s, next) => { s.data.full = full(s.handshake.headers); s.data.key = s.handshake.auth?.k; next(s.data.full || lobby.keyOk(s.data.key) ? undefined : new Error('login')); });
-const lobby = new Lobby(io, lib, jobs, new Scores(path.join(DATA, 'scores.json')), DATA, pcs, group, auth, store);
+const lobby = new Lobby(io, lib, jobs, new Scores(path.join(DATA, 'scores.json')), DATA, pcs, group, auth, store, learn);
 jobs.restore((d) => ID.test(d.songId) && (!d.upload || fs.existsSync(path.join(uploads, d.upload))));
 for (const f of fs.readdirSync(uploads)) { const m = /^(up-[0-9a-f]{12})\.json$/.exec(f); if (m && fs.existsSync(path.join(uploads, m[1])) && !lib.has(m[1])) try { queue(m[1], JSON.parse(fs.readFileSync(path.join(uploads, f), 'utf8'))); } catch {} else if (f.endsWith('.part')) fs.rmSync(path.join(uploads, f), { force: true }); }
 server.listen(PORT, () => console.log(`Karaokay: http://localhost:${PORT}   TV: http://localhost:${PORT}/?tv`));

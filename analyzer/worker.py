@@ -260,7 +260,7 @@ if __name__ == '__main__':
     except Exception:
         pass
     me['v'] = version()
-    threading.Thread(target=serve, args=(URL, HEAD, NAME, HOME or HERE, HOME or os.path.expanduser('~')), daemon=True).start()
+    threading.Thread(target=serve, args=(URL, HEAD, NAME, HOME or HERE, HOME or os.path.expanduser('~'), lambda: not busy.is_set() and me['load'] < 0.5), daemon=True).start()
     measure_speed()
     threading.Thread(target=watch, daemon=True).start()
     print(f'Analysdatorn är igång mot {URL}')

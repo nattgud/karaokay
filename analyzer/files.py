@@ -4,6 +4,7 @@ Filerna ligger alltid i en egen mapp som heter Karaokay-låtar. Bara de filnamn 
 """
 import hashlib, json, os, re, shutil, sys, threading, time
 import requests
+from takes import Takes
 
 MEDIA = ('backing.ogg', 'vocals.ogg', 'backing.wav', 'vocals.wav', 'ref_b.pcm', 'ref_v.pcm')
 FOLDER, MARK = 'Karaokay-låtar', '.karaokay'
@@ -134,9 +135,13 @@ class Library:
         return {'place': p, 'free': free, 'error': self.error, 'lost': self.lost()}
 
 
-def work(lib, url, head, job):
+def work(lib, takes, url, head, job):
     """Utför en sak åt servern och ger svaret"""
     base = f"{url}/worker/files/{job['id']}"
+    if job['op'] in ('take', 'forget'):
+        if lib.lost() or not lib.d['place']:
+            raise RuntimeError('Mappen går inte att nå')
+        return takes.receive(job['song'], job['files'], base, head) if job['op'] == 'take' else takes.forget()
     with lib.lock:
         if lib.lost():
             raise RuntimeError(f"{lib.d['place']} går inte att nå. Är disken ansluten?")
@@ -198,16 +203,18 @@ def work(lib, url, head, job):
     raise RuntimeError('Datorn behöver uppdateras')
 
 
-def serve(url, head, name, base, default):
+def serve(url, head, name, base, default, idle=lambda: True):
     try:
         lib = Library(base, default)
     except (OSError, ValueError) as e:
         print('Låtbiblioteket gick inte att öppna:', e)  # hellre inget bibliotek än ett tomt
         return
     threading.Thread(target=lib.mover, daemon=True).start()
+    takes = Takes(lib, base, idle)
+    threading.Thread(target=takes.loop, args=(url, head), daemon=True).start()
     while True:
         try:
-            r = requests.post(f'{url}/worker/files/next', json={'name': name, **lib.info()}, headers=head, timeout=30)
+            r = requests.post(f'{url}/worker/files/next', json={'name': name, 'takes': takes.count, **lib.info()}, headers=head, timeout=30)
             if r.status_code in (403, 404, 410):  # borttagen, eller en server utan den här funktionen
                 time.sleep(30)
                 continue
@@ -231,7 +238,7 @@ def serve(url, head, name, base, default):
                     pass
         threading.Thread(target=beat, daemon=True).start()
         try:
-            answer['result'] = work(lib, url, head, job)
+            answer['result'] = work(lib, takes, url, head, job)
         except Exception as e:
             print('Fel i låtbiblioteket:', e)
             answer['error'] = ('Kontakten bröts under överföringen' if isinstance(e, requests.RequestException) else e.strerror if isinstance(e, OSError) and e.strerror else str(e))[:200] or type(e).__name__

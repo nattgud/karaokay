@@ -17,8 +17,8 @@ const grab = (o) => { const r = {}; for (const k in o) if (typeof o[k] !== 'obje
 
 export class Singer {
   // ref(i, out): fyller out med TV-ljudet från sampel i. t0: servertid (ms) då låttid 0 hörs.
-  constructor({ ref, t0, onFrame, onCalibrated, fallback = null, onRedo = null }) {
-    Object.assign(this, { ref, t0, onFrame, onCalibrated, fallback, onRedo }); this.past = []; this.snaps = [];
+  constructor({ ref, t0, onFrame, onCalibrated, fallback = null, onRedo = null, tune = 1 }) { // tune: hur mycket som krävs för att räknas som en röst (server/learn.js)
+    Object.assign(this, { tune, ref, t0, onFrame, onCalibrated, fallback, onRedo }); this.past = []; this.snaps = [];
     this.aec = new EchoCanceller(); this.drift = new Drift(ref); this.pre = []; this.preLen = 0; this.preAt = null; this.cal = null;
     this.next = null;    // mobilens nästa väntade sampel
     this.q = new Float32Array(0); this.at = 0; // oanvänt ljud och dess låttid i sampel
@@ -93,11 +93,11 @@ export class Singer {
     if (t >= 0) out({ t, midi: p, weak: this.slow.weak, voice: this.voice(this.slow.v),  rms: this.slow.amp, trust: this.slow.snr, blocked: false, quick: { t: (at + BLOCK - QUICK / 2) / RATE, midi: q } });
   }
   // Hörs en röst alls, även utan ton? Så räknas growl, rap och tal.
-  voice(v) { this.on = this.level > this.floor * 3 && v.snr > (this.on ? SAID / 2 : SAID); return this.on; }
+  voice(v) { this.on = this.level > this.floor * 3 && v.snr > (this.on ? SAID / 2 : SAID) * this.tune; return this.on; }
   // Tonhöjden, om det säkert är en röst. s minns om tonen redan räknas: då räcker en lägre gräns.
   tone(s, n) {
     const p = s.v.run(this.win.subarray(WINDOW - n), this.tvw.subarray(WINDOW - n), this.new); s.amp = s.v.amp; s.snr = s.v.snr; if (!p) { s.sure = false; return null; }
-    const clear = p.clear > (s.sure ? 0.24 : 0.3); s.sure = clear && this.level > this.floor * 3 && (p.midi < DEEP ? p.high : p.snr) > (s.sure ? KEEP : START);
+    const clear = p.clear > (s.sure ? 0.24 : 0.3); s.sure = clear && this.level > this.floor * 3 && (p.midi < DEEP ? p.high : p.snr) > (s.sure ? KEEP : START) * this.tune;
     s.weak = p.midi < DEEP && p.snr < START * 2 ** ((48 - p.midi) / 3); return s.sure ? p.midi : null; // weak: kan vara ett basanslag, måste hållas längre
   }
 }

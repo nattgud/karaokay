@@ -81,6 +81,15 @@ När du avinstallerar servern får du välja om låtarna ska vara kvar. Välj sa
 
 Glömt lösenordet? Är du fortfarande inloggad på någon dator eller mobil kan du välja ett nytt i panelen, utan det gamla. Annars ändrar du `SITE_PASSWORD` i filen `.env` i serverns mapp och kör installationsraden igen. En server hemma i Windows har inget lösenord förrän du väljer ett.
 
+## Spelet blir bättre av sig självt
+
+Ligger låtarna på en analysdator sparas mikrofonljudet från varje låt där, i mappen `Karaokay-inspelningar` bredvid låtarna. Det skrivs aldrig på serverns disk och raderas efter en vecka. När datorn är ledig lyssnar den igenom ljudet och skickar bara siffror till servern:
+
+- **Toner:** sjunger minst två personer, i minst tre inspelningar, samma andra ton än analysen, rättas tonen.
+- **Mikrofonen:** känsligheten ställs in så att rösten hörs utan att annat ljud räknas som sång.
+
+Telefonen och TV:n visar när ljudet sparas. Värden kan stänga av det för sitt rum. I adminpanelen, under Inställningar, stänger du av det helt, tar bort inspelningar eller låter spelet glömma det som lärts.
+
 ## Koppla en analysdator
 
 1. Öppna **Adminpanel** och välj **Datorer**.
@@ -224,7 +233,7 @@ TV:n spelar ett svagt klockspel före låten. Servern letar upp det i varje mobi
 npm test                                  # ljudkedjan i ett simulerat rum, och hela flödet över nätet
 node tools/song-check.mjs <låt-id>        # låter originalsångaren sjunga en analyserad låt
 node tools/test-score.mjs [låt-id]         # testar poängreglerna och kända sätt att fuska
-node tools/replay.mjs data/takes/<mapp>   # räknar om poängen för en sparad inspelning
+node tools/replay.mjs <mapp>   # räknar om poängen för en inspelning i Karaokay-inspelningar
 node tools/latency.mjs 256 2               # mäter tiden från röst till TV med två sångare
 ```
 

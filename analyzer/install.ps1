@@ -12,7 +12,7 @@
       if ($a -eq 'v') { Add-Type -AssemblyName System.Windows.Forms; $w = New-Object Windows.Forms.FolderBrowserDialog; $w.Description = 'Var ska analysprogrammet ligga? Mappen Karaokay skapas där du väljer.'; if ("$($w.ShowDialog((New-Object Windows.Forms.Form -Property @{ TopMost = $true })))" -ne 'OK') { continue }; $a = $w.SelectedPath }
       if ($a -notmatch '^[A-Za-z]:\\') { Write-Host 'Skriv hela sökvägen, till exempel D:\Program.'; continue }
       if ((Split-Path $a -Leaf) -ne 'Karaokay') { $a = Join-Path $a 'Karaokay' }
-      if ((Test-Path $a) -and (Get-ChildItem -Force $a | Where-Object Name -ne 'Karaokay-låtar') -and -not (Test-Path "$a\avinstallera.ps1")) { Write-Host "$a används redan till annat. Välj en annan mapp."; continue }; $root = $a
+      if ((Test-Path $a) -and (Get-ChildItem -Force $a | Where-Object Name -notin 'Karaokay-låtar', 'Karaokay-inspelningar') -and -not (Test-Path "$a\avinstallera.ps1")) { Write-Host "$a används redan till annat. Välj en annan mapp."; continue }; $root = $a
     }
   }
   Write-Host "Mapp: $root"
@@ -37,7 +37,9 @@ $ErrorActionPreference = 'Stop'; $root = $PSScriptRoot; Set-Location $env:TEMP; 
 function Box($t, $b, $i) { if ($env:KARAOKAY_AVSVAR) { Write-Host $t; return $env:KARAOKAY_AVSVAR }; [string][Windows.Forms.MessageBox]::Show((New-Object Windows.Forms.Form -Property @{ TopMost = $true }), $t, 'Karaokay', $b, $i) }
 try {
   $q = 'Vill du avinstallera Karaokays analysprogram? Låtarna i spelet påverkas inte.'
+  $takes = @()
   if (Test-Path "$root\lagring.json") {
+    $takes = @((Get-Content -Raw -Encoding UTF8 "$root\lagring.json" | ConvertFrom-Json).takes | Where-Object { $_ -and (Split-Path $_ -Leaf) -eq 'Karaokay-inspelningar' -and (Test-Path $_) })
     $m = (Get-Content -Raw -Encoding UTF8 "$root\lagring.json" | ConvertFrom-Json); $m = @(@($m.place) + @($m.old) | Where-Object { $_ -and (Test-Path $_) -and (Get-ChildItem $_ -Directory) })
     if ($m) { $q = "Den här datorn har spelets låtar i $($m -join ' och '). De raderas inte, men går inte att spela när programmet är borta.`n`nVill du ha dem kvar i spelet, välj Nej och flytta dem först i Adminpanel, Datorer.`n`nAvinstallera ändå?" }
   }
@@ -45,7 +47,9 @@ try {
   $c = $null; if (Test-Path "$root\config.json") { $c = Get-Content -Raw -Encoding UTF8 "$root\config.json" | ConvertFrom-Json }
   Get-CimInstance Win32_Process -Filter "Name='python.exe' or Name='pythonw.exe' or Name='deno.exe'" | Where-Object { ($_.ExecutablePath -and $_.ExecutablePath.StartsWith("$root\")) -or ($_.CommandLine -and $_.CommandLine.Contains("$root\app\")) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }; Start-Sleep 1
   if ($c) { try { $null = Invoke-RestMethod -Method Post "$($c.url)/worker/leave" -Headers @{ Authorization = "Bearer $($c.key)" } -TimeoutSec 10 } catch {}; if ($c.start -and (Test-Path $c.start)) { Remove-Item $c.start -Force } }
-  foreach ($n in 'app', 'venv', 'python', 'cache', 'modeller', 'uv.exe', 'uvx.exe', 'uvw.exe', 'lock', 'logg.txt', 'logg.txt.old', 'yt-dlp.txt', 'lagring.json', 'config.json', 'avinstallera.ps1') { if (Test-Path "$root\$n") { Remove-Item "$root\$n" -Recurse -Force } }
+  # Mikrofonljudet ska inte bli kvar när inget längre raderar det efter en vecka. Bara spelets egna filer rörs.
+  foreach ($t in $takes) { Get-ChildItem $t -Directory | Where-Object Name -match '^\d{4}(-\d\d){5}-[A-Z0-9]{1,8}$' | ForEach-Object { Get-ChildItem $_.FullName -File | Where-Object Name -match '^(take\.json|\d{1,6}\.mic|svar\.json|sent)(\.part)?$' | Remove-Item -Force; if (-not (Get-ChildItem -Force $_.FullName)) { Remove-Item $_.FullName } }; if (-not (Get-ChildItem -Force $t)) { Remove-Item $t } }
+  foreach ($n in 'app', 'larande', 'venv', 'python', 'cache', 'modeller', 'uv.exe', 'uvx.exe', 'uvw.exe', 'lock', 'logg.txt', 'logg.txt.old', 'yt-dlp.txt', 'lagring.json', 'config.json', 'avinstallera.ps1') { if (Test-Path "$root\$n") { Remove-Item "$root\$n" -Recurse -Force } }
   if (-not (Get-ChildItem -Force $root)) { Remove-Item $root -Force }
   $r = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\KaraokayAnalysdator'; if ((Test-Path $r) -and (Get-ItemProperty $r).InstallLocation -eq $root) { Remove-Item $r -Recurse -Force }
   $null = Box 'Analysprogrammet är avinstallerat och datorn är bortkopplad från spelet.' 'OK' 'Information'
