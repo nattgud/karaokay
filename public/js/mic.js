@@ -7,7 +7,7 @@ export async function devices() { const l = (await Promise.race([navigator.media
 const find = async (w) => { const l = await devices(); return (l.find((d) => d.id === w.id) || l.find((d) => d.label === w.label))?.id || null; }; // id kan bytas när den kopplas in igen
 export class Mic {
   constructor(net) { this.net = net; this.on = false; this.n = 0; this.queue = []; this.level = 0; this.late0 = 0; this.kind = 'own'; this.label = this.id = ''; this.next = null; this.onLost = this.onSwap = () => {}; this.keep = null; }
-  record(keep) { if (this.keep === keep) return; this.keep = keep; this.node?.port.postMessage({ full: !!keep }); } // keep: tar emot ljudet i full kvalitet under en låt
+  record(keep) { if (this.keep === keep) return; this.keep = keep; this.whole = false; this.node?.port.postMessage({ full: !!keep }); } // keep: tar emot ljudet i full kvalitet under en låt
   // want: { id, label } för en viss mikrofon, null för den som telefonen väljer själv
   start(want = null) { return this.turn(() => this.open(want)); }
   turn(f) { const p = (this.busy || Promise.resolve()).then(f); this.busy = p.catch(() => {}); return p; } // ett byte i taget
@@ -20,10 +20,10 @@ export class Mic {
     this.stream = id ? await open(id).catch((e) => { if (e.name === 'NotAllowedError') no(e); id = null; return open().catch(no); }) : await open().catch(no);
     if (want && !id && (id = await find(want))) { const s = await open(id).catch(() => null); if (s) { this.stream.getTracks().forEach((t) => t.stop()); this.stream = s; } } // namnen syns först när mikrofonen är tillåten
     const tr = this.stream.getAudioTracks()[0], set = tr.getSettings?.() || {}; this.id = set.deviceId || id || ''; this.label = tr.label; this.kind = kindOf(tr.label, set.sampleRate); this.late0 = this.kind === 'bt' ? BTLATE : 0;
-    if (!this.ready) this.ready = this.ac.audioWorklet.addModule(new URL('./mic-worklet.js', import.meta.url)); await this.ready; await this.ac.resume();
+    if (!this.ready) this.ready = this.ac.audioWorklet.addModule(new URL(`./mic-worklet.js${new URL(import.meta.url).search}`, import.meta.url)); /* samma version som resten, inte en gammal ur mellanlagret */ await this.ready; await this.ac.resume();
     this.src = this.ac.createMediaStreamSource(this.stream); this.node = new AudioWorkletNode(this.ac, 'mic', { numberOfOutputs: 1 }); const mute = this.ac.createGain(); mute.gain.value = 0;
     this.src.connect(this.node); this.node.connect(mute); mute.connect(this.ac.destination); this.off = null; this.late = []; this.jump = this.next !== null;
-    this.node.port.onmessage = ({ data }) => (data.full ? this.off !== null && this.keep?.add(this.net.toServer(data.at * 1000 + this.off - this.late0), new Int16Array(data.full), this.ac.sampleRate) : this.chunk(data)); if (this.keep) this.node.port.postMessage({ full: true });
+    this.node.port.onmessage = ({ data }) => (data.full ? (this.whole = true) && this.off !== null && this.keep?.add(this.net.toServer(data.at * 1000 + this.off - this.late0), new Int16Array(data.full), this.ac.sampleRate) : this.chunk(data)); if (this.keep) this.node.port.postMessage({ full: true });
     tr.onended = async () => { const had = this.kind; this.stop(); if (had !== 'own') try { await this.start(); return this.onSwap(); } catch {} this.onLost(); }; this.on = true; // urdragen mikrofon: fortsätt med telefonens egen
     try { this.lock = await navigator.wakeLock?.request('screen'); } catch {}
   }
@@ -37,6 +37,7 @@ export class Mic {
     this.late = d - this.off > 40 ? [...this.late, d] : []; if (this.late.length >= 20) { const off = Math.min(...this.late); this.n += Math.round((off - this.off) * 16); this.off = off; this.late = []; }
     const x = new Int16Array(pcm); let s = 0; for (let i = 0; i < x.length; i += 4) s += x[i] * x[i]; this.level = Math.max(Math.sqrt((s * 4) / x.length) / 32768, this.level * 0.94);
     const t = at * 1000 + this.off - this.late0; if (this.jump) { this.n = Math.max(0, this.n + Math.round((t - this.next) * 16)); this.jump = false; } // bytt mikrofon: hoppa över tiden som bytet tog
+    if (this.keep && !this.whole) this.keep.add(this.net.toServer(t), x, 16000); // reserv om ljudet i full kvalitet inte kommer
     const first = this.n; this.n += x.length; this.next = t + x.length / 16; if (!this.sending) { this.queue = []; return; }
     this.queue.push([first, this.net.toServer(t), pcm]); if (this.queue.length > 1000) this.queue.shift(); // högst 16 s väntar vid dåligt nät
     if (this.net.joined) { for (const q of this.queue) this.net.sock.emit('a', ...q); this.queue = []; }

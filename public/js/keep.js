@@ -10,7 +10,7 @@ export class Keep {
   drop() { this.now = null; }
   // lag: så sent hördes musiken i mikrofonen (s)
   finish(lag, at = Date.now()) {
-    const k = this.now; this.now = null; if (!k || k.n < 15 * k.rate) return null; k.lag = lag ?? 0.15; k.until = at + KEEP;
+    const k = this.now; this.now = null; if (!k || !k.rate || k.n < 15 * k.rate) return null; k.lag = lag ?? 0.15; k.until = at + KEEP;
     this.list = [k, ...this.list].slice(0, MOST); setTimeout(() => this.clean(), KEEP + 50); this.onChange(); return k;
   }
   clean(at = Date.now()) { const n = this.list.length; this.list = this.list.filter((k) => k.until > at); if (n !== this.list.length) this.onChange(); }
