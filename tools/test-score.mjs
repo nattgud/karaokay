@@ -22,7 +22,10 @@ ok('perfekt sång', run(mel), (r) => r.pct === 100 && r.total === 100);
 ok('perfekt sång, en oktav ner', run((t) => mel(t) && mel(t) - 12), (r) => r.pct === 100);
 ok('halva sången, sedan tyst', run((t) => (t < (first + s.notes.at(-1).t) / 2 ? mel(t) : null)), (r) => r.pct > 35 && r.pct < 65);
 ok('rätt toner, 0,4 s för sent', run((t) => mel(t - 0.4)), (r) => r.time < 95 && r.total < 100);
-ok('en halvton fel: förlåts till stor del', run((t) => mel(t) && mel(t) + 1), (r) => r.total > 50 && r.total < 90);
+ok('en halvton fel: förlåts till stor del på lätt', run((t) => mel(t) && mel(t) + 1, 'easy'), (r) => r.total > 50);
+ok('en halvton fel: kostar mycket på medel', run((t) => mel(t) && mel(t) + 1), (r) => r.total < 40);
+ok('en halvton fel: inget värt på svår', run((t) => mel(t) && mel(t) + 1, 'hard'), (r) => r.total < 15);
+ok('en kvarts halvton fel: godkänt på svår', run((t) => mel(t) && mel(t) + 0.25, 'hard'), (r) => r.pct > 90);
 ok('två halvtoner fel', run((t) => mel(t) && mel(t) + 2), (r) => r.total < 35);
 ok('mikrofonen tappar var tredje bit av sången', run((t) => (t % 0.3 < 0.1 ? null : mel(t))), (r) => r.total >= 97);
 ok('hoppar mellan slumptoner, lätt', (() => { let x = 7, k = 0, m = 60; return run(() => { if (k-- < 1) { k = 20; x = (x * 16807) % 2147483647; m = 52 + (x % 18); } return m; }, 'easy'); })(), (r) => r.total < 75);
@@ -37,7 +40,7 @@ ok('perfekt sång + ackordtoner utanför sången', run((t) => mel(t) ?? (sung(t)
 ok('en enda ton hela låten', run(() => 60 + tu + s.key.pcs[0]), (r) => r.total < 40);
 for (const st of [0.25, 0.5, 1]) ok(`struntar i sången, ackordtoner var ${st} s`, run(arp(st)), (r) => r.total < 75 && r.total < R['varannan ton byts mot en egen i ackordet'].total);
 { const h = (t) => (t < (first + s.notes.at(-1).t) / 2 ? alt(4)(t) : null), a = run(h), b = R['var fjärde ton byts mot en egen i ackordet']; ok('halva sången med egna toner: ungefär halva stilen', a, () => a.style < b.style * 0.6); }
-{ const a = run((t) => mel(t) && mel(t) + 1.2, 'easy').pct, b = run((t) => mel(t) && mel(t) + 1.2).pct, c = run((t) => mel(t) && mel(t) + 1.2, 'hard').pct; if (!(a > b && b > c)) bad++; console.log(`${a > b && b > c ? '  ok ' : ' FEL '} 1,2 halvtoner fel: lätt ${a} %, medel ${b} %, svår ${c} %`); }
+{ const a = run((t) => mel(t) && mel(t) + 0.6, 'easy').pct, b = run((t) => mel(t) && mel(t) + 0.6).pct, c = run((t) => mel(t) && mel(t) + 0.6, 'hard').pct; if (!(a > b && b > c)) bad++; console.log(`${a > b && b > c ? '  ok ' : ' FEL '} 0,6 halvtoner fel: lätt ${a} %, medel ${b} %, svår ${c} %`); }
 { // Rensning och förenkling
   const w = (t, d) => ({ t, d, w: 'x' }), N = [], W = []; for (let i = 0; i < 40; i++) { N.push({ t: i, d: 0.3, m: 60 + (i % 3) }, { t: i + 0.3, d: 0.08, m: 63 }, { t: i + 0.4, d: 0.4, m: 62 }); W.push(w(i, 0.8)); } N.push({ t: 45, d: 0.1, m: 71 }, { t: 50, d: 0.12, m: 48 }, { t: 60, d: 0.9, m: 64 }, { t: 61, d: 0.6, m: 65 }); N.splice(4, 0, { t: 1.29, d: 0.09, m: 80 }); N.sort((a, b) => a.t - b.t);
   const x = { notes: N, lyrics: [{ words: W }] }, [e, n, h] = ['easy', 'normal', 'hard'].map((l) => simplify(x, l)), say = (c, m) => { if (!c) bad++; console.log(`${c ? '  ok ' : ' FEL '} ${m}`); };

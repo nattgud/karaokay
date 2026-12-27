@@ -4,6 +4,7 @@ Filerna ligger alltid i en egen mapp som heter Karaokay-låtar. Bara de filnamn 
 """
 import hashlib, json, os, re, shutil, sys, threading, time
 import requests
+from retune import Retune
 from takes import Takes
 
 MEDIA = ('backing.ogg', 'vocals.ogg', 'backing.wav', 'vocals.wav', 'ref_b.pcm', 'ref_v.pcm')
@@ -212,6 +213,7 @@ def serve(url, head, name, base, default, idle=lambda: True):
     threading.Thread(target=lib.mover, daemon=True).start()
     takes = Takes(lib, base, idle)
     threading.Thread(target=takes.loop, args=(url, head), daemon=True).start()
+    threading.Thread(target=Retune(lib, idle).loop, args=(url, head), daemon=True).start()
     while True:
         try:
             r = requests.post(f'{url}/worker/files/next', json={'name': name, 'takes': takes.count, **lib.info()}, headers=head, timeout=30)

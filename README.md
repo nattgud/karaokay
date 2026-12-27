@@ -161,6 +161,7 @@ Alla behöver inte en egen mobil. En räcker till hela sällskapet.
 - Sök på YouTube från mobilen eller ladda upp en fil. Välj en version med sång.
 - Melodin mäts med två oberoende metoder, [RMVPE](https://github.com/Dream-High/RMVPE) och [SwiftF0](https://github.com/lars76/swift-f0). Bara toner som båda hör ger poäng.
 - Sångtext från [LRCLIB](https://lrclib.net) (gratis, ingen nyckel). Artist och titel skickas dit. Texten tidsätts ord för ord med det Whisper hör i låten, och finns ingen text som stämmer används Whispers egen. Flera utgåvor av texten jämförs, och den som täcker mest av sången vinner. Det som hörs tydligt men saknas i texten läggs till.
+- Spara din egen sång: tryck **Spara din sång** efter låten. Mobilen blandar din röst med musiken till en ljudfil som du kan lyssna på, spara eller dela. Det går i tio minuter. Rösten finns bara i mobilens minne och skickas ingenstans för det här.
 - Vers, refräng och mellanspel märks ut på TV:ns tidslinje. Refrängen är det stycke som kommer tillbaka. Går det inte att avgöra säkert visas ingen markör.
 - Låtarna ligger under teman, genre och artist, med det mest populära först.
 - Solo eller duett. I en duett turas sångarna om och sjunger refrängen ihop. Vem som sjunger vilken rad går att ändra i redigeraren.
@@ -199,6 +200,7 @@ Hela låten rätt på Lätt är alltså 10 000 poäng. Bonusen räknas på det m
 - **Stil** ger bonus för egna toner som passar ackordet (mest) eller skalan (mindre), medan det sjungs eller strax före och efter.
 - En egen ton i sångens takt kan ersätta melodins, om melodin sjungs runt omkring.
 - Intro, solon och pauser ger ingenting. Samma egna ton om och om igen tappar i värde.
+- Melodin följer huvudsångaren, inte kören. En AI-modell på analysdatorn skiljer dem åt ([karaoke_bs_roformer](https://huggingface.co/anvuew/karaoke_bs_roformer) av anvuew, GPL-3.0, 204 MB, hämtas en gång). Där kören sjunger texten och sångaren är tyst gäller kören. Kräver ett Nvidia-grafikkort, annars används den vanliga analysen. Äldre låtar som ligger på en analysdator räknas om av sig själva när datorn är ledig, ungefär en minut per låt. Toner som ändrats i redigeraren rörs inte.
 - Toner som analysen är osäker på syns svagt och räknas inte.
 - Brus i melodin rensas bort: korta toner för sig själva, toner utan sång och hopp långt från melodin. Den som sjunger som på skivan har alltid rätt.
 - Melodin felrättas med musikteori: en ton som hamnat en halvton snett rättas efter tonarten, ackordet, låtens vanligaste toner och grannarna. Toner utanför tonarten som sjungs ofta får vara kvar, liksom det som ändrats i redigeraren. Små hål mellan tonerna fylls. Starttiderna rörs inte, för sångare följer sällan taktens rutnät.
@@ -206,11 +208,13 @@ Hela låten rätt på Lätt är alltså 10 000 poäng. Bonusen räknas på det m
 | | Lätt | Medel | Svår |
 | --- | --- | --- | --- |
 | Melodin på TV:n | Få, långa toner | Lagom många | Nästan alla |
-| Full poäng, högst så här fel | 0,9 halvton | 0,6 halvton | 0,25 halvton |
-| Ingen poäng från | 2,2 halvtoner | 1,6 halvtoner | 1,05 halvton |
-| Full poäng för takten | 0,24 s fel | 0,18 s fel | 0,12 s fel |
-| Så mycket av tonen måste höras | 45 % | 50 % | 55 % |
-| Luckor i ljudet som fylls i | 0,25 s | 0,2 s | 0,1 s |
+| Full poäng, högst så här fel | 0,9 halvton | 0,4 halvton | 0,25 halvton |
+| Ingen poäng från | 2,2 halvtoner | 1,2 halvtoner | 0,65 halvton |
+| Full poäng för takten | 0,24 s fel | 0,14 s fel | 0,08 s fel |
+| Så mycket av tonen måste höras | 45 % | 60 % | 70 % |
+| Luckor i ljudet som fylls i | 0,25 s | 0,14 s | 0,08 s |
+
+Svår kräver att man kan sjunga: i mätningar får ett proffs drygt 80 %, en van sångare omkring 70, en ovan omkring 50 och den som håller en enda ton under 20.
 
 **Growl, skrik, rap och tal** har ingen ton att pricka. Spelet känner av sådana rader och visar dem som kantiga block märkta "I takt". Där ger det poäng att rösten slår till samtidigt som originalsångarens (sju tiondelar) och att den hålls (tre tiondelar). Vilken ton du har spelar ingen roll.
 

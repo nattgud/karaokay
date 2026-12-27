@@ -236,7 +236,7 @@ class Room {
       const duo = this.result.length === 2 ? { id: 'duo', name: this.result.map((x) => x.name).join(' & '), total: Math.round((this.result[0].total + this.result[1].total) * 5) / 10, level: ['easy', 'normal', 'hard'].find((l) => this.result.some((x) => x.level === l)) } : null;
       for (const x of this.result) x.pts = points(x.total, x.level); if (duo) duo.pts = Math.round((this.result[0].pts + this.result[1].pts) / 2);
       if (whole) { const rank = this.lobby.scores.add(this.song.id, duo ? [duo] : this.result); for (const x of this.result) { x.rank = rank[duo ? 'duo' : x.id]; if (this.contest) { this.contest.score(x.id, x.total, x.level, this.song); continue; } const p = this.players.find((q) => q.id === x.id); p.sum += x.pts; p.songs++; } }
-      this.done = { id: this.song.id, title: this.song.title, artist: this.song.artist, whole, duo: duo && { name: duo.name, total: duo.total, pts: duo.pts }, top: this.lobby.scores.top(this.song.id) }; if (!this.contest) this.queue = this.queue.filter((q) => q.id !== this.song.id); else if (whole) this.contest.next(); // en avbruten tävlingslåt sjungs om
+      this.done = { id: this.song.id, title: this.song.title, artist: this.song.artist, whole, lag: this.lag ?? null, duo: duo && { name: duo.name, total: duo.total, pts: duo.pts }, top: this.lobby.scores.top(this.song.id) }; if (!this.contest) this.queue = this.queue.filter((q) => q.id !== this.song.id); else if (whole) this.contest.next(); // en avbruten tävlingslåt sjungs om
       this.keep(); this.halt(); this.phase = 'result'; this.sync();
     }, 1200 + (this.lag || 0) * 1000);
   }

@@ -5,13 +5,13 @@ import { Strikes } from './rhythm.js';
 import { HOP } from './dsp/singer.js';
 import { noteParts } from '../public/js/parts.js';
 
-// Svårighetsgrad. Mobilens mikrofon tappar bitar av sången, så gränserna är medvetet generösa.
+// Svårighetsgrad. Lätt är generöst. Svår kräver att man kan sjunga: ett proffs får drygt 80, en van sångare 70, en ovan 50 och den som sjunger på en enda ton under 20.
 // zero: så många halvtoner fel ger noll. ramp: från noll till full poäng. pure: hur snällt renheten bedöms. beat: hur snällt takten bedöms.
 // fill: så stor del av tonen måste höras (konsonanter och andning får plats). hole: så långa luckor (s) fylls i. bad: minus för fel ton mitt i melodins. snap: så mycket av felet som syns på TV:n
 export const LEVELS = {
   easy: { zero: 2.2, ramp: 1.3, pure: 1.6, beat: 2, fill: .45, hole: .25, bad: 1, snap: 0.2 },
-  normal: { zero: 1.6, ramp: 1.0, pure: 1.2, beat: 1.5, fill: .5, hole: .2, bad: 1, snap: 0.45 },
-  hard: { zero: 1.05, ramp: .8, pure: 0.9, beat: 1, fill: .55, hole: .1, bad: 1, snap: 1 },
+  normal: { zero: 1.2, ramp: .8, pure: 1, beat: 1.15, fill: .6, hole: .14, bad: 1, snap: 0.45 },
+  hard: { zero: .65, ramp: .4, pure: .7, beat: .7, fill: .7, hole: .08, bad: 1.5, snap: 1 },
 };
 const VIB = { share: 0.5, most: 0.1, min: 0.5, from: 0.25, hold: 0.25 }; // vibrato på melodins ton: vad det är värt mot en egen stämma, taket som del av låten, kortaste tonen (s), var i tonen det börjar räknas, och hur länge det måste hållas (s)
 export const STYLE = 20; // så många procent kan stil och vibrato som mest ge ovanpå: aldrig mer värt än en femtedel av att kunna låten

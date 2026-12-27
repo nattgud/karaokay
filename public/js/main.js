@@ -6,6 +6,7 @@ import { startTv } from './tv.js';
 import { noteParts } from './parts.js';
 import { points, standings, num } from './points.js';
 import { openTest } from './sync.js';
+import { Keep, blend, pack } from './keep.js';
 import { decode } from './ultrastar.js';
 import { kind, match } from './folder.js';
 import { $, $$, esc, fmt, LEVELS, rank, stars, awards, parts, sofar } from './ui.js';
@@ -18,7 +19,7 @@ else if (isTv) startTv(new Net(key), q.get('tv') || '', /^(localhost|127\.)/.tes
 }
 
 function phone() {
-  const net = new Net(key), mic = new Mic(net), lane = new Lane($('#p-lane')); let lag = 0, room = null, me = null, songs = [], jobs = { list: [], online: false }, t0 = null, song = null, code = q.get('room') || '', tab = 'lib', full = false, openId = null;
+  const net = new Net(key), mic = new Mic(net), lane = new Lane($('#p-lane')); const kept = new Keep(() => drawKept()); let lag = 0, room = null, me = null, songs = [], jobs = { list: [], online: false }, t0 = null, song = null, code = q.get('room') || '', tab = 'lib', full = false, openId = null;
   const using = () => (room?.players || []).filter((p) => p.sing && p.uses === me), my = (p) => p.id === me || (p.local && p.by === me), put = (el, h) => { if (el.dataset.h !== h) { el.dataset.h = h; el.innerHTML = h; } };
   const mine = () => room?.players.find((p) => p.id === me);
   // Spela själv: låten visas och spelas i den här telefonen, i samma vy som på TV:n
@@ -40,7 +41,7 @@ function phone() {
   net.sock.on('connect', () => { if (me !== null) join(code).catch((e) => { if (!gone(e)) return err(e); if (net.stale) { history.replaceState(null, '', key ? `?k=${key}` : BASE); return location.reload(); } forget('Rummet är stängt. Starta ett nytt, eller skanna TV:ns kod igen.'); }); else if (back && code) join().catch((e) => { if (gone(e)) forget('Det förra rummet är stängt. Starta ett nytt, eller skanna TV:ns kod igen.'); }); });
   net.sock.on('disconnect', () => err('Tappade kontakten. Försöker igen …')); net.sock.on('room', onRoom);
   net.sock.on('library', (l) => { songs = l; list(); if ($('#s-box').open) getLists(net.call('lists')).catch(() => {}); }); net.sock.on('jobs', (j) => { jobs = j; list(); if ($('#s-box').open) drawList(); });
-  net.sock.on('load', (d) => { song = d.song; t0 = null; lag = d.lag || 0; lane.load(song); $('#p-fx').textContent = ''; }); net.sock.on('play', (d) => { t0 = d.t0; }); net.sock.on('lyrics', (d) => { if (song?.id === d.id) song.lyrics = d.lyrics; }); net.sock.on('sync', (d) => { lag = d.lag; });
+  net.sock.on('load', (d) => { song = d.song; t0 = null; lag = d.lag || 0; lane.load(song); $('#p-fx').textContent = ''; }); net.sock.on('play', (d) => { t0 = d.t0; if (song && using().length) { kept.start(song, d.t0); mic.record(kept); } }); net.sock.on('lyrics', (d) => { if (song?.id === d.id) song.lyrics = d.lyrics; }); net.sock.on('sync', (d) => { lag = d.lag; });
   net.sock.on('live', (d) => { const l = shown().filter((p) => d[p.id]); if (l.length && room.contest) { const x = l[0], s = d[x.id].s; $('#p-pts').textContent = `${num(points(d[x.id].sum, x.level))} p`; $('#p-sub').textContent = parts(sofar(s, d[x.id].sum), x.level); } else if (l.length) { $('#p-pts').textContent = `${num(Math.round(l.reduce((n, p) => n + points(d[p.id].sum, p.level), 0) / l.length))} p`; $('#p-sub').textContent = l.length > 1 ? l.map((p) => `${p.name} ${d[p.id].s.pct} % rätt`).join(' · ') : parts(sofar(d[l[0].id].s, d[l[0].id].sum), l[0].level); } $('#p-low').hidden = !l.some((p) => d[p.id].low); for (const { id } of l) { lane.drop(id, d[id].gone); const fx = d[id].fx.slice(-1)[0]; if (fx) { const el = $('#p-fx'); el.textContent = fx; el.classList.remove('go'); void el.offsetWidth; el.classList.add('go'); } } });
 
   net.sock.on('now', (d) => { for (const id in d) lane.add(+id, d[id]); });
@@ -194,7 +195,7 @@ function phone() {
   }
   // Uppdaterat spel: ladda om, men aldrig mitt i en låt
   const fresh = () => { if (net.stale && !['load', 'play'].includes(room?.phase)) location.reload(); }; net.onStale = () => { if (me === null) location.reload(); };
-  function onRoom(r) { room = r; fresh(); if ($('#s-box').open) drawList(); err(r.error); if (alone()) screen ||= startTv(net, code, null, { on: alone }); screen?.update(r); mic.sending = (r.phase === 'load' || r.phase === 'play') && !!using().length; show(); list(); }
+  function onRoom(r) { room = r; fresh(); if ($('#s-box').open) drawList(); err(r.error); if (alone()) screen ||= startTv(net, code, null, { on: alone }); screen?.update(r); if (kept.now && r.phase !== 'play') { mic.record(null); if (r.phase === 'result' && r.done?.id === kept.now.id) kept.finish(r.done.lag); else kept.drop(); } if (r.phase === 'load') closeKept(); drawKept(); mic.sending = (r.phase === 'load' || r.phase === 'play') && !!using().length; show(); list(); }
   function show() {
     const p = room.phase, m = mine(); if (!m) return; const host = room.host === me, s = songs.find((x) => x.id === room.pick);
     $('#p-lobby').hidden = p !== 'lobby'; const solo = alone(), singing = p === 'load' || p === 'play'; $('#phone').hidden = solo && singing; $('#p-play').hidden = !singing || solo; $('#p-result').hidden = p !== 'result'; $('#p-code').textContent = room.code; $('#p-me').textContent = m.name; $('#phone').style.setProperty('--c', m.color);
@@ -217,6 +218,22 @@ function phone() {
     if (p === 'load') { $('#p-low').hidden = true; $('#p-pts').textContent = '0 p'; $('#p-sub').textContent = ''; } if (singing && !solo) { const duo = room.queue[0]?.singers || []; if (song && duo.length === 2 && lane.song === song) { const [c1, c2] = duo.map((i) => room.players.find((x) => x.id === i)?.color); lane.paint(noteParts(song), c1, c2); } $('#p-lane').hidden = $('#p-pts').hidden = $('#p-sub').hidden = !shown().length; $('#p-tip').textContent = !us.length ? (m.sing ? 'Du sjunger i en annan mobil. Den här kan du lägga undan.' : room.contest ? (room.contest.who.includes(me) ? 'Heja på! Du sjunger en annan låt i tävlingen.' : 'Heja på!') : 'Du är i publiken. Lägg till fler låtar när den här är klar.') : us.length === 2 ? 'Ni delar på den här mobilen. Räck över den, eller håll den mellan er.' : duo.length === 2 ? 'Duett: sjung tonerna i din färg. De vita sjunger ni ihop.' : 'Håll mobilen nära munnen, ungefär som en mikrofon.'; if (!raf) draw(); }
     if (p === 'result') { const aw = awards(room.result); $('#p-done').textContent = room.done.whole ? room.done.title : `${room.done.title} (avbruten, ${c ? 'sjungs om' : 'räknas inte'})`; $('#p-stand').hidden = !c; if (c) $('#p-stand').innerHTML = standRows(standings(c, room.players)); $('#p-again').textContent = c && !c.left ? 'Visa vinnaren' : 'Fortsätt'; $('#p-duo').hidden = !room.done.duo; if (room.done.duo) $('#p-duo').innerHTML = `<b>${esc(room.done.duo.name)}</b><span class="pts">${num(room.done.duo.pts)} p</span>${stars(room.done.duo.total)}`; $('#p-list').innerHTML = room.result.map((x) => `<li style="--c:${x.color}"><b>${esc(x.name)}</b><span class="pts">${num(x.pts)} p</span><span class="rk">${stars(x.total)} ${rank(x.total).name}</span><small>${parts(x, x.level)} · ${LEVELS[x.level]}</small><small>${x.pureNotes} kristallklara toner, ${x.chordNotes} stilfulla.</small>${(aw[x.id] || []).concat(x.rank ? [`Plats ${x.rank} på topplistan`] : []).map((w) => `<em>${w}</em>`).join('')}${x.heard !== null && x.heard < 50 ? `<small>Mobilen hörde bara ${x.heard} % av sången. Håll den närmare munnen nästa gång.</small>` : ''}${x.cal ? '' : `<small>${solo ? 'Telefonen hörde för lite sång för att mäta synken, så poängen är osäker.' : 'Hörde inte TV:ns startsignal, så synken är osäker. Höj TV:n lite.'}</small>`}</li>`).join(''); $('#p-wait').hidden = host || go; }
   }
+  // Sångaren sparar sin egen sång
+  let take = null, made = 0, clip = null; const left = (k) => { const m = Math.ceil((k.until - Date.now()) / 60000); return m > 1 ? `${m} minuter kvar` : 'mindre än en minut kvar'; };
+  function drawKept() { kept.clean(); $('#p-kept').hidden = !kept.list.length || !['lobby', 'result'].includes(room?.phase); put($('#p-takes'), kept.list.map((k, i) => `<li><span><b>${esc(k.title)}</b><small>${left(k)}</small></span><button class="btn sm" data-take="${i}">Spara din sång</button></li>`).join('')); }
+  setInterval(() => { if (kept.list.length) drawKept(); }, 15000);
+  const closeKept = () => { const d = $('#p-take'); if (d.open) d.close(); };
+  $('#p-take').onclose = () => { made++; take = null; clip = null; const a = $('#v-play'); a.pause(); if (a.src) URL.revokeObjectURL(a.src); a.removeAttribute('src'); }; $('#v-close').onclick = closeKept;
+  async function make() { // görs om när röstens styrka ändras
+    const n = ++made, k = take, msg = (t) => { $('#v-msg').textContent = t; }; $('#v-out').hidden = true; $('#v-play').pause(); $('#v-play').hidden = true; msg('Blandar rösten med musiken …');
+    try {
+      if (!k.music) { const r = await fetch(`${BASE}songs/${encodeURIComponent(k.id)}/${k.song.files?.backing || 'backing.ogg'}?k=${encodeURIComponent(room.key)}&v=${k.song.v || 1}`); if (!r.ok) throw new Error((await r.json().catch(() => null))?.error || 'Musiken gick inte att hämta'); const A = window.OfflineAudioContext || window.webkitOfflineAudioContext, b = await r.arrayBuffer(); k.music = await new Promise((ok, no) => new A(2, 1, 44100).decodeAudioData(b, ok, () => no(new Error('Telefonen kunde inte läsa musiken')))); }
+      if (n !== made) return; const mix = await blend(k, k.music, +$('#v-gain').value); if (n !== made) return; msg('Gör ljudfilen …'); const b = await pack(mix, k.title); if (n !== made) return;
+      clip = new File([b], `${k.title} - ${mine()?.name || 'min sång'}.${b.type === 'audio/mp4' ? 'm4a' : 'wav'}`.replace(/[\\/:*?"<>|]/g, ''), { type: b.type }); const a = $('#v-play'); if (a.src) URL.revokeObjectURL(a.src); a.src = URL.createObjectURL(clip); a.hidden = false; const s = $('#v-save'); s.href = a.src; s.download = clip.name; $('#v-share').hidden = !navigator.canShare?.({ files: [clip] }); $('#v-out').hidden = false; msg('Klar! Lyssna, och spara om du är nöjd.');
+    } catch (e) { if (n === made) msg(e.message || 'Det gick inte att göra filen.'); }
+  }
+  $('#p-takes').onclick = (e) => { const b = e.target.closest('[data-take]'), k = b && kept.list[+b.dataset.take]; if (!k) return; take = k; $('#v-title').textContent = k.title; $('#v-gain').value = 1; $('#p-take').showModal(); make(); };
+  $('#v-gain').onchange = () => take && make(); $('#v-share').onclick = () => clip && navigator.share({ files: [clip], title: clip.name }).catch((e) => { if (e.name !== 'AbortError') $('#v-msg').textContent = 'Det gick inte att dela. Spara filen i stället.'; });
   let raf = 0; function draw() { if ($('#p-play').hidden) { raf = 0; return; } raf = requestAnimationFrame(draw); if (song && room) lane.draw(t0 ? (net.now() - t0) / 1000 - lag : -5, shown(), { ahead: 3, behind: 1.5 }); }
   setInterval(() => { $('#phone').style.setProperty('--lv', mic.on ? Math.min(1, Math.sqrt(mic.level) * 2).toFixed(2) : 0); }, 80);
 

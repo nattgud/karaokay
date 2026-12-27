@@ -3,10 +3,11 @@
 const BT = /bluetooth|hands-?free|airpods|buds|\bbt\b|wireless|trådlös/i, OWN = /speakerphone|högtalartelefon|earpiece|hörlur.*telefon|built|inbygg|intern|iphone|ipad|array|realtek|främre|bakre|front|back|bottom/i;
 const BTLATE = 150; // ms: så sent kommer ljudet från en Bluetooth-mikrofon, ungefär. Resten mäts med synkljudet eller på sången.
 export const kindOf = (label, rate = 0) => (BT.test(label) || (rate > 0 && rate <= 24000 && !OWN.test(label)) ? 'bt' : !label || OWN.test(label) ? 'own' : 'ext');
-export async function devices() { const l = (await navigator.mediaDevices?.enumerateDevices?.().catch(() => [])) || []; return l.filter((d) => d.kind === 'audioinput' && d.label && !['default', 'communications', ''].includes(d.deviceId)).map((d) => ({ id: d.deviceId, label: d.label.replace(/\s*\([0-9a-f]{4}:[0-9a-f]{4}\)/i, ''), kind: kindOf(d.label) })); }
+export async function devices() { const l = (await Promise.race([navigator.mediaDevices?.enumerateDevices?.().catch(() => []), new Promise((r) => setTimeout(r, 1500))])) || []; return l.filter((d) => d.kind === 'audioinput' && d.label && !['default', 'communications', ''].includes(d.deviceId)).map((d) => ({ id: d.deviceId, label: d.label.replace(/\s*\([0-9a-f]{4}:[0-9a-f]{4}\)/i, ''), kind: kindOf(d.label) })); }
 const find = async (w) => { const l = await devices(); return (l.find((d) => d.id === w.id) || l.find((d) => d.label === w.label))?.id || null; }; // id kan bytas när den kopplas in igen
 export class Mic {
-  constructor(net) { this.net = net; this.on = false; this.n = 0; this.queue = []; this.level = 0; this.late0 = 0; this.kind = 'own'; this.label = this.id = ''; this.next = null; this.onLost = this.onSwap = () => {}; }
+  constructor(net) { this.net = net; this.on = false; this.n = 0; this.queue = []; this.level = 0; this.late0 = 0; this.kind = 'own'; this.label = this.id = ''; this.next = null; this.onLost = this.onSwap = () => {}; this.keep = null; }
+  record(keep) { if (this.keep === keep) return; this.keep = keep; this.node?.port.postMessage({ full: !!keep }); } // keep: tar emot ljudet i full kvalitet under en låt
   // want: { id, label } för en viss mikrofon, null för den som telefonen väljer själv
   start(want = null) { return this.turn(() => this.open(want)); }
   turn(f) { const p = (this.busy || Promise.resolve()).then(f); this.busy = p.catch(() => {}); return p; } // ett byte i taget
@@ -22,7 +23,7 @@ export class Mic {
     if (!this.ready) this.ready = this.ac.audioWorklet.addModule(new URL('./mic-worklet.js', import.meta.url)); await this.ready; await this.ac.resume();
     this.src = this.ac.createMediaStreamSource(this.stream); this.node = new AudioWorkletNode(this.ac, 'mic', { numberOfOutputs: 1 }); const mute = this.ac.createGain(); mute.gain.value = 0;
     this.src.connect(this.node); this.node.connect(mute); mute.connect(this.ac.destination); this.off = null; this.late = []; this.jump = this.next !== null;
-    this.node.port.onmessage = ({ data }) => this.chunk(data);
+    this.node.port.onmessage = ({ data }) => (data.full ? this.off !== null && this.keep?.add(this.net.toServer(data.at * 1000 + this.off - this.late0), new Int16Array(data.full), this.ac.sampleRate) : this.chunk(data)); if (this.keep) this.node.port.postMessage({ full: true });
     tr.onended = async () => { const had = this.kind; this.stop(); if (had !== 'own') try { await this.start(); return this.onSwap(); } catch {} this.onLost(); }; this.on = true; // urdragen mikrofon: fortsätt med telefonens egen
     try { this.lock = await navigator.wakeLock?.request('screen'); } catch {}
   }

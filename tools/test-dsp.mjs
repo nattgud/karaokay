@@ -53,7 +53,7 @@ for (const m of [40, 52, 60, 69, 76]) { const f = 440 * 2 ** ((m - 69) / 12), x 
   t('oktav', (s) => s.pct > 90, 'en oktav under');
   t('cent45', (s) => s.pct > 90, '45 cent för högt förlåts');
   t('glid', (s) => s.pct <= good.pct, 'glidande toner');
-  t('halvton', (s) => s.pct < good.pct - 5 && s.pct > 50, 'en halvton fel'); t('tva', (s) => s.total < 25, 'två halvtoner fel');
+  t('halvton', (s) => s.pct < 45 && s.pct > 5, 'en halvton fel kostar mycket på medel'); t('tva', (s) => s.total < 25, 'två halvtoner fel');
   t('ackord', (s) => s.total < 60, 'struntar i sången, improviserar på ackorden');
   t('egna', (s) => s.total > 105, 'sjunger sången, men var fjärde ton är en egen i ackordet');
   t('drone', (s) => s.total < 40, 'en enda lång ton');

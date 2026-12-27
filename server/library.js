@@ -53,5 +53,16 @@ export class Library {
     const s = this.raw(id); if (!s || s.rhythm === VERSION || this.edited(id) || !fs.existsSync(this.path(id, 'ref_v.pcm'))) return false;
     const { was, ...o } = s, x = await rhythm({ ...o, notes: was || s.notes.filter((n) => !n.g) }, await this.pcm(id, 'ref_v.pcm')), now = this.raw(id); if (!now || this.edited(id) || now.v !== s.v || now.title !== s.title) return false; const file = this.path(id, 'song.json'); fs.writeFileSync(`${file}.part`, JSON.stringify(x)); fs.renameSync(`${file}.part`, file); return true;
   }
+  // Låtar från innan huvudsångaren kunde skiljas från kören får nya toner av datorn där ljudet ligger. Toner som ändrats i redigeraren rörs inte.
+  touched(id, s) { if (!this.edited(id)) return false; if (s.notes.some((n) => n.e || n.g)) return true; const o = JSON.parse(fs.readFileSync(path.join(this.dir, id, 'original.json'), 'utf8')).notes; return o.length !== s.notes.length || o.some((n, i) => n.m !== s.notes[i].m || Math.abs(n.t - s.notes[i].t) > 0.002); }
+  old() {
+    this.skip ||= new Set(); for (const id of this.ids()) { if (this.skip.has(id) || id === 'demo') continue; const s = this.raw(id); if (!s || s.lead || !s.contour || !s.key?.pcs || this.touched(id, s)) { this.skip.add(id); continue; } return { id, v: s.v, title: s.title, tuning: s.tuning || 0, pcs: s.key.pcs, heard: s.heard || [], lyrics: s.lyrics || [] }; } return null;
+  }
+  retune(id, b) {
+    this.skip ||= new Set(); const s = this.raw(id); if (!s || b.v !== s.v) return false; this.skip.add(id); if (b.error || this.touched(id, s)) return false; const n = (x, a, z) => Number.isFinite(x) && x >= a && x <= z, r = (x) => Math.round(x * 1000) / 1000, D = s.duration + 1, sum = (l) => l.reduce((a, x) => a + x.d, 0);
+    if (!Array.isArray(b.notes) || b.notes.length > 5000 || !Array.isArray(b.contour?.midi) || b.contour.midi.length > 40000 || !b.notes.every((x) => n(x.t, 0, D) && n(x.d, 0.01, 60) && n(x.m, 20, 110))) return false;
+    const notes = b.notes.map((x) => ({ t: r(x.t), d: r(x.d), m: Math.round(x.m), ...(x.u ? { u: 1 } : {}) })).sort((x, y) => x.t - y.t); if (sum(notes) < 0.5 * sum((s.was || s.notes).filter((x) => !x.g))) return false; // hittades nästan ingen sång gäller det gamla
+    const { was, rhythm: _, ...keep } = s, file = this.path(id, 'song.json'); fs.writeFileSync(`${file}.part`, JSON.stringify({ ...keep, notes, contour: { hop: 0.02, midi: b.contour.midi.map((v) => (n(v, 10, 120) ? v : null)) }, lead: 1, v: Date.now() })); fs.renameSync(`${file}.part`, file); return true;
+  }
   async pcm(id, file) { const b = await fs.promises.readFile(this.path(id, file)); return new Int16Array(b.buffer.slice(b.byteOffset, b.byteOffset + (b.length & ~1))); }
 }

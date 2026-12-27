@@ -240,6 +240,10 @@ def beats_and_chords(harm, mix, notes):
     return bpm, [round(float(b), 3) for b in beats], {'name': f'{NAMES[root]} {mode}', 'pcs': [int(s) for s in scale]}, chords, chroma.mean(1), tuning, full
 
 
+def contour(midi):
+    return {'hop': 0.02, 'midi': [None if np.isnan(v) else round(float(v), 2) for v in midi[::2]]}
+
+
 def analyze(src, out, meta, progress=lambda step, pct: None):
     import librosa
     os.makedirs(out, exist_ok=True)
@@ -301,7 +305,19 @@ def analyze(src, out, meta, progress=lambda step, pct: None):
                 print('Kunde inte lyssna en gång till:', e)
     except Exception as e:  # nätet eller tjänsten nere: då gäller det vi hörde
         print('LRCLIB svarade inte:', e)
-    notes = clean(notes, midi, sure, fine, tuning, set(key['pcs']), heard, [(x['t'], x['d']) for x in text])
+    alone = False
+    try:  # följ huvudsångaren, inte kören. Utan grafikkort tar det för lång tid
+        import torch
+        if torch.cuda.is_available():
+            progress('Skiljer sångaren från kören', 89)
+            import lead
+            found, line = lead.melody(voc + back, voc, SR, (midi, sure, fine), tuning, set(key['pcs']), heard, text)
+            if sum(n['d'] for n in found) > 0.5 * sum(n['d'] for n in notes):
+                notes, midi, alone = found, line, True
+    except Exception as e:
+        print('Sångaren gick inte att skilja från kören:', e)
+    if not alone:
+        notes = clean(notes, midi, sure, fine, tuning, set(key['pcs']), heard, [(x['t'], x['d']) for x in text])
     print(f"Melodi: {len(notes)} toner, varav {sum('u' in n for n in notes)} osäkra")
     progress('Sparar', 90)
     encode(back, os.path.join(out, 'backing.ogg'))
@@ -309,7 +325,7 @@ def analyze(src, out, meta, progress=lambda step, pct: None):
     pcm16k(back, os.path.join(out, 'ref_b.pcm'))
     pcm16k(voc, os.path.join(out, 'ref_v.pcm'))
     song = {**meta, 'v': int(time.time()), 'lyrics': text, 'textSource': source, 'heard': heard, 'lang': lang, 'duration': round(dur, 3), 'bpm': round(bpm, 1), 'tuning': round(tuning, 3), 'key': key, 'beats': beats, 'chords': chords, 'notes': notes,
-            'contour': {'hop': 0.02, 'midi': [None if np.isnan(v) else round(float(v), 2) for v in midi[::2]]},
+            'contour': contour(midi), **({'lead': 1} if alone else {}),
             'files': {'backing': 'backing.ogg', 'vocals': 'vocals.ogg'}}
     with open(os.path.join(out, 'song.json'), 'w', encoding='utf8') as f:
         json.dump(song, f, ensure_ascii=False)

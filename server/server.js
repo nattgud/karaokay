@@ -126,6 +126,9 @@ w.put('/files/:op/:file', async (q, r) => { const o = store.op(q.params.op, who(
 // Lärandet: datorn hämtar programmet som lyssnar igenom inspelningarna, och skickar tillbaka siffrorna
 w.get('/learn', (q, r) => r.json(learn.prog));
 w.post('/learned', express.json({ limit: '1mb' }), (q, r) => { const b = q.body || {}; if (who(q) !== store.d.pc) return r.sendStatus(409); if (b.v !== learn.prog.v) return r.json({ again: true }); learn.add(b); r.json({ ok: true }); });
+// Gamla låtar får bättre toner när datorn är ledig. Inte medan någon sjunger.
+w.get('/retune', (q, r) => r.json(who(q) === store.d.pc && ![...lobby.rooms.values()].some((x) => ['load', 'play'].includes(x.phase)) ? lib.old() : null));
+w.post('/retuned', express.json({ limit: '3mb' }), (q, r) => { const b = q.body || {}; if (who(q) !== store.d.pc) return r.sendStatus(409); const ok = ID.test(b.id) && lib.retune(b.id, b); if (ok) { console.log(`Nya toner: ${lib.raw(b.id).title}`); lib.rhythm(b.id).catch(() => {}); io.emit('library', lib.list()); } r.json({ ok: !!ok }); });
 w.post('/leave', (q, r) => { if (!q.pc) return r.sendStatus(400); try { pcs.remove(q.pc.id); } catch {} jobs.drop(q.pc.id); r.json({ ok: true }); }); // avinstallerad dator
 w.get('/bundle', (q, r) => r.json(pcs.bundle()));
 w.get('/upload/:id', (q, r) => (/^up-[0-9a-f]{12}$/.test(q.params.id) ? r.sendFile(path.join(uploads, q.params.id), { dotfiles: 'allow' }, (e) => { if (e && !r.headersSent) r.sendStatus(404); }) : r.sendStatus(404)));
