@@ -69,7 +69,7 @@ export class Jobs {
   progress(id, by, step, pct) { if (!this.owns(id, by)) return false; const j = this.jobs.get(id); j.at = Date.now(); if (step) { if (j.step !== String(step).slice(0, 120) || j.pct !== (Number(pct) || 0)) j.moved = j.at; j.step = String(step).slice(0, 120); j.pct = Number(pct) || 0; this.changed(j); } return true; }
   finish(id, by, result, secs) {
     if (!this.owns(id, by)) return; const j = this.jobs.get(id); if (this.pcs.has(by)) this.pcs.get(by).asked = Date.now(); j.state = 'done'; j.pct = 100; j.step = 'Klar'; j.at = Date.now();
-    if (j.kind === 'song' && secs > 30) { const p = this.pcs.get(by), v = Math.max(0.05, ((Date.now() - j.start) / 1000 - 20) / secs), o = this.speeds.get(by); if (p && !(p.load > 0.5)) this.speeds.set(by, o ? o * 0.6 + v * 0.4 : v); } // lär sig hur snabb datorn är på riktigt
+    if (j.kind === 'song' && secs > 30) { const p = this.pcs.get(by), v = Math.max(0.05, ((Date.now() - j.start) / 1000 - 20) / secs), o = this.speeds.get(by); if (p && !(p.load > 0.5)) this.speeds.set(by, o ? o * 0.6 + Math.min(v, o * 3) * 0.4 : v); } // lär sig hur snabb datorn är på riktigt. En enda låt som stannat upp får inte väga för mycket.
     j.ok(result); this.changed(j); this.onPcs(); this.deal();
   }
   // Misslyckas en dator får en annan försöka, om det finns någon
