@@ -4,6 +4,7 @@ import crypto from 'crypto';
 import fs from 'fs';
 
 const rank = (j) => (j.data.group ? 2 : j.data.bulk ? 1 : 0);
+export const ROOM = 10; // så många valda låtar får vänta samtidigt. Mappimporten räknas inte.
 export class Jobs {
   constructor(speeds, file) { this.file = file; this.jobs = new Map(); this.pcs = new Map(); this.speeds = speeds || { get: () => null, set: () => {} }; this.onChange = () => {}; this.onPcs = () => {}; setInterval(() => this.sweep(), 1000).unref(); }
   // Kön sparas på disk, så att den överlever att servern startar om. En dator som är mitt i en låt fortsätter med samma jobb.
@@ -51,6 +52,7 @@ export class Jobs {
   }
   add(kind, data) {
     const same = kind === 'song' && [...this.jobs.values()].find((j) => j.data.songId === data.songId && ['queued', 'active'].includes(j.state)); if (same) return same;
+    if (kind === 'song') for (const j of this.jobs.values()) if (j.state === 'failed' && j.data.songId === data.songId) this.jobs.delete(j.id); // ett nytt försök ersätter felet
     const j = { id: crypto.randomUUID(), kind, data, state: 'queued', step: 'Väntar på en ledig dator', pct: 0, at: Date.now(), tried: new Set() };
     j.done = new Promise((ok, no) => { j.ok = ok; j.no = no; }); j.done.catch(() => {});
     this.jobs.set(j.id, j); this.deal(); this.changed(j); return j;
@@ -92,8 +94,9 @@ export class Jobs {
   }
   drop(id) { const p = this.pcs.get(id); if (!p) return; const j = this.active(p); p.wait.song?.(null); p.wait.search?.(null); this.pcs.delete(id); if (j) this.fail(j.id, null, 'Datorn kopplades bort'); this.onPcs(); }
   count(bulk) { return [...this.jobs.values()].filter((j) => j.kind === 'song' && !j.data.group && !!j.data.bulk === bulk && ['queued', 'active'].includes(j.state)).length; }
-  // Till skärmarna: det som pågår, felen och början av kön
-  brief() { const l = this.songs(), q = l.filter((j) => j.state === 'queued'), f = l.filter((j) => j.state === 'failed'); return { list: [...l.filter((j) => j.state === 'active'), ...f.slice(-20), ...q.slice(0, 5)], more: Math.max(0, q.length - 5) }; }
-  songs() { return [...this.jobs.values()].filter((j) => j.kind === 'song' && !j.data.group && (j.state !== 'done')).map((j) => ({ id: j.id, songId: j.data.songId, title: j.data.title, state: j.state, step: j.step, pct: j.pct, yt: j.data.yt, pc: j.pc })); }
+  get free() { return Math.max(0, ROOM - this.count(false)); }
+  // Till skärmarna: det som pågår, felen, alla låtar någon valt och början av mappimporten
+  brief() { const l = this.songs(), all = l.filter((j) => j.state === 'queued'), own = all.filter((j) => !j.bulk), q = [...own, ...all.filter((j) => j.bulk)], f = l.filter((j) => j.state === 'failed'); return { list: [...l.filter((j) => j.state === 'active'), ...f.slice(-20), ...q.slice(0, Math.max(5, own.length))], more: Math.max(0, q.length - Math.max(5, own.length)), left: this.free, room: ROOM }; }
+  songs() { return [...this.jobs.values()].filter((j) => j.kind === 'song' && !j.data.group && (j.state !== 'done')).map((j) => ({ id: j.id, songId: j.data.songId, title: j.data.title, state: j.state, step: j.step, pct: j.pct, yt: j.data.yt, pc: j.pc, bulk: !!j.data.bulk })); }
   state(id) { const p = this.pcs.get(id); if (!p || !this.up(p)) return { on: false }; const j = this.active(p); return { on: true, gpu: p.gpu, load: p.load, min: Math.max(1, Math.round((20 + 240 * this.speed(p)) / 60)), ...(j ? { song: j.data.group ? 'en låt åt gruppen' : j.data.title, pct: j.pct } : {}) }; }
 }

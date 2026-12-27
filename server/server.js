@@ -81,7 +81,7 @@ app.post('/ultrastar', express.text({ type: () => true, limit: '2mb' }), (q, r) 
 });
 app.post('/upload', async (q, r) => { // filen skickas rå i anropet
   if (!full(q.headers) && !lobby.keyOk(q.query.k)) return r.sendStatus(403); if (!full(q.headers) && !lobby.settings.d.guests) return r.status(403).json({ error: 'Gäster får inte lägga till låtar här' });
-  const bulk = q.query.bulk === '1' && full(q.headers); if (jobs.count(bulk) >= (bulk ? 1000 : 10)) return r.status(429).json({ error: 'Kön är full' });
+  const bulk = q.query.bulk === '1' && full(q.headers); if (bulk ? jobs.count(true) >= 1000 : !jobs.free) return r.status(429).json({ error: 'Kön är full. Välj fler när en låt är klar.' });
   const disk = await fs.promises.statfs(uploads).catch(() => null); if (disk && disk.bavail * disk.bsize < 3e9) return r.status(507).json({ error: 'Servern har för lite ledigt utrymme' });
   const tmp = path.join(uploads, `ny-${crypto.randomBytes(6).toString('hex')}.part`), sum = crypto.createHash('sha256'), title = String(q.query.name || 'Låt').replace(/\.\w{2,4}$/, '').replace(/[\u0000-\u001f<>]/g, '').slice(0, 100); let n = 0;
   try { await pipeline(q, async function* (src) { for await (const c of src) { n += c.length; if (n > 150e6) throw new Error('Filen är för stor (högst 150 MB)'); sum.update(c); yield c; } }, fs.createWriteStream(tmp)); } catch (e) { fs.rmSync(tmp, { force: true }); return r.status(400).json({ error: e.message }); }
