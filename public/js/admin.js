@@ -1,9 +1,10 @@
 // Adminpanelen
 import { Net, BASE } from './net.js';
 import { $, $$, esc, fmt } from './ui.js';
+import { toast } from './toast.js';
 const post = async (p, b) => { const r = await fetch(`${BASE}${p}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b || {}) }), j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'Det gick inte'); return j; };
-const gb = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(1).replace('.', ',')} GB` : `${Math.max(1, Math.round(n / 1e6))} MB`), err = (e) => { $('#msg').textContent = e?.message || e || ''; }, act = (f) => async (e) => { err(''); try { await f(e); } catch (x) { err(x); } };
-fetch(`${BASE}config.json`).then((r) => r.json()).then((c) => { if (c.login) return start(); $('#login').hidden = false; $('#login').onsubmit = async (e) => { e.preventDefault(); try { await post('login', { password: $('#pw').value }); location.reload(); } catch (x) { $('#login .err').textContent = x.message; } }; });
+const gb = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(1).replace('.', ',')} GB` : `${Math.max(1, Math.round(n / 1e6))} MB`), err = (e) => toast(e, { bad: true, key: 'err' }), ok = (t) => toast(t), act = (f) => async (e) => { err(''); try { await f(e); } catch (x) { err(x); } };
+fetch(`${BASE}config.json`).then((r) => r.json()).then((c) => { if (c.login) return start(); $('#login').hidden = false; $('#login').onsubmit = async (e) => { e.preventDefault(); try { await post('login', { password: $('#pw').value }); location.reload(); } catch (x) { toast(x, { bad: true, key: 'err' }); } }; });
 
 function start() {
   const net = new Net(''), marked = new Set(); let songs = [], a = null, tab = ''; $('#admin').hidden = false;
@@ -35,17 +36,17 @@ function start() {
   $('#l-del').onclick = act(async () => { const l = songs.filter((s) => marked.has(s.id)), n = l.slice(0, 5).map((s) => s.title).join(', '); if (!confirm(`Ta bort ${l.length} ${l.length === 1 ? 'låt' : 'låtar'} med topplistor?\n\n${n}${l.length > 5 ? ` och ${l.length - 5} till` : ''}\n\nDet går inte att ångra.`)) return; const r = await net.call('admin-delete', { ids: l.map((s) => s.id) }); marked.clear(); await getSongs(); await load(); if (r.bad.length) throw new Error(`Gick inte att ta bort: ${r.bad.join(', ')}`); });
 
   // Nya låtar, rum
-  $('#j-list').onclick = act(async (e) => { const b = e.target.closest('[data-job]'); if (b) { await net.call('admin-cancel', { id: b.dataset.job }); await load(); } });
-  $('#j-stop').onclick = act(async () => { if (confirm('Avbryta alla låtar som väntar? Uppladdade filer i kön tas bort.')) { await net.call('admin-cancel', { what: 'queued' }); await load(); } }); $('#j-hide').onclick = act(async () => { await net.call('admin-cancel', { what: 'failed' }); await load(); });
-  $('#p-list').onclick = act(async (e) => { const b = e.target.closest('[data-pl]'); if (b && confirm(`Ta bort spellistan ${b.dataset.name}? Låtarna i spelet blir kvar.`)) { await net.call('list-drop', { id: b.dataset.pl }); await load(); } });
-  $('#r-list').onclick = act(async (e) => { const b = e.target.closest('[data-room]'); if (b && confirm(`Stänga rum ${b.dataset.room}? Alla i rummet skickas ut.`)) { await net.call('admin-close', { code: b.dataset.room }); await load(); } });
+  $('#j-list').onclick = act(async (e) => { const b = e.target.closest('[data-job]'); if (b) { await net.call('admin-cancel', { id: b.dataset.job }); await load(); ok('Låten är borttagen ur kön.'); } });
+  $('#j-stop').onclick = act(async () => { if (confirm('Avbryta alla låtar som väntar? Uppladdade filer i kön tas bort.')) { await net.call('admin-cancel', { what: 'queued' }); await load(); ok('Kön är tömd.'); } }); $('#j-hide').onclick = act(async () => { await net.call('admin-cancel', { what: 'failed' }); await load(); });
+  $('#p-list').onclick = act(async (e) => { const b = e.target.closest('[data-pl]'); if (b && confirm(`Ta bort spellistan ${b.dataset.name}? Låtarna i spelet blir kvar.`)) { await net.call('list-drop', { id: b.dataset.pl }); await load(); ok('Spellistan är borttagen.'); } });
+  $('#r-list').onclick = act(async (e) => { const b = e.target.closest('[data-room]'); if (b && confirm(`Stänga rum ${b.dataset.room}? Alla i rummet skickas ut.`)) { await net.call('admin-close', { code: b.dataset.room }); await load(); ok('Rummet är stängt.'); } });
 
   // Analysdatorer
   async function pcs() {
     const { list, group: g } = await net.call('computers'); $('#g-on').checked = g.on; $('#g-info').textContent = `Servrar i gruppen hjälper varandra att göra i ordning låtar från YouTube. Dina uppladdade filer skickas aldrig. ${g.on ? (g.n ? `Just nu kan ${g.n} datorer hjälpa till.` : 'Ingen annan dator är ledig just nu.') : ''}`;
     $('#c-list').innerHTML = list.map((c) => `<li><span><b>${esc(c.name)}</b><small>${esc(!c.on ? 'Avstängd' : [c.song ? `Gör ${c.song}, ${Math.round(c.pct)} %` : c.load > 0.5 ? 'Används till annat' : 'Ledig', c.gpu || 'utan grafikkort', `ca ${c.min} min per låt`].join(' · '))}</small></span>${g.on ? `<label class="mini"><input type="checkbox" data-share="${esc(c.id)}" ${c.share ? 'checked' : ''}> Hjälper gruppen</label>` : ''}${c.fixed ? '' : `<button data-pc="${esc(c.id)}" data-name="${esc(c.name)}" aria-label="Koppla bort ${esc(c.name)}">✕</button>`}</li>`).join('') || '<li><small>Ingen dator är kopplad än.</small></li>';
   }
-  $('#c-list').onclick = act(async (e) => { const b = e.target.closest('[data-pc]'); if (b && confirm(`Koppla bort ${b.dataset.name}? Programmet på datorn stängs av.`)) { await net.call('unpair', { id: b.dataset.pc }); await load(); } }); $('#c-list').onchange = act((e) => e.target.dataset.share && net.call('share', { id: e.target.dataset.share, on: e.target.checked }));
+  $('#c-list').onclick = act(async (e) => { const b = e.target.closest('[data-pc]'); if (b && confirm(`Koppla bort ${b.dataset.name}? Programmet på datorn stängs av.`)) { await net.call('unpair', { id: b.dataset.pc }); await load(); ok('Datorn är bortkopplad.'); } }); $('#c-list').onchange = act((e) => e.target.dataset.share && net.call('share', { id: e.target.dataset.share, on: e.target.checked }));
   $('#g-on').onchange = act(async (e) => { const on = e.target.checked; try { await net.call('group', { on }); } catch (x) { e.target.checked = !on; throw x; } await pcs(); });
   $('#c-add').onclick = act(async () => { const { code } = await net.call('pair'); $('#c-cmd').textContent = `irm ${location.origin}${BASE}dator/${code} | iex`; $('#c-how').hidden = false; $('#c-copy').textContent = 'Kopiera raden'; });
   $('#c-copy').onclick = async () => { try { await navigator.clipboard.writeText($('#c-cmd').textContent); $('#c-copy').textContent = 'Kopierad'; } catch { getSelection().selectAllChildren($('#c-cmd')); } };
@@ -63,16 +64,16 @@ function start() {
     const e = st.pc && !st.on ? `${st.name} är avstängd. ${st.off ? `${st.off} låtar går inte att spela förrän den är på.` : ''}` : st.error || (st.off ? `${st.off} låtar går inte att nå just nu.` : ''); $('#b-err').textContent = e; $('#b-err').hidden = !e;
   }
   $('#b-form').oninput = () => { edited = true; }; $('#b-pc').onchange = () => { const c = a.store.choices.find((x) => x.id === picked()); $('#b-more').hidden = !picked(); if (c) $('#b-place').value = c.id === a.store.pc && a.store.want ? a.store.want : c.place; };
-  $('#b-form').onsubmit = act(async (e) => { e.preventDefault(); const c = a.store.choices.find((x) => x.id === picked()), place = $('#b-place').value.trim(); await net.call('admin-store', { pc: picked() || null, place: c && place === c.place && !(c.id === a.store.pc && a.store.want) ? '' : place, limit: $('#b-limit').value }); edited = false; document.activeElement?.blur(); await load(); });
+  $('#b-form').onsubmit = act(async (e) => { e.preventDefault(); const c = a.store.choices.find((x) => x.id === picked()), place = $('#b-place').value.trim(); await net.call('admin-store', { pc: picked() || null, place: c && place === c.place && !(c.id === a.store.pc && a.store.want) ? '' : place, limit: $('#b-limit').value }); edited = false; document.activeElement?.blur(); await load(); ok('Sparat.'); });
 
   // Inställningar
   $('#s-show').onchange = (e) => { $('#s-new').type = e.target.checked ? 'text' : 'password'; };
-  $('#s-pw').onsubmit = act(async (e) => { e.preventDefault(); $('#s-ok').textContent = ''; await post('password', { password: $('#s-new').value }); $('#s-new').value = ''; $('#s-ok').textContent = 'Lösenordet är bytt. Du är fortfarande inloggad här.'; });
-  $('#s-guests').onchange = act(async (e) => { const on = e.target.checked; try { await net.call('admin-guests', { on }); } catch (x) { e.target.checked = !on; throw x; } });
-  $('#s-rec').onchange = act(async (e) => { const on = e.target.checked; try { await net.call('admin-rec', { on }); } catch (x) { e.target.checked = !on; throw x; } await load(); }); $('#s-unlearn').onclick = act(async () => { if (confirm('Glömma allt spelet har lärt sig? Tonerna blir som från början.')) { await net.call('admin-unlearn'); await load(); } });
-  $('#s-scores').onclick = act(async () => { if (confirm('Nollställa topplistorna för alla låtar? Det går inte att ångra.')) { await net.call('admin-scores'); await getSongs(); } }); $('#s-takes').onclick = act(async () => { if (confirm('Ta bort alla sparade inspelningar? Det går inte att ångra.')) { await net.call('admin-takes'); await load(); } });
+  $('#s-pw').onsubmit = act(async (e) => { e.preventDefault(); await post('password', { password: $('#s-new').value }); $('#s-new').value = ''; ok('Lösenordet är bytt. Du är fortfarande inloggad här.'); });
+  $('#s-guests').onchange = act(async (e) => { const on = e.target.checked; try { await net.call('admin-guests', { on }); ok('Sparat.'); } catch (x) { e.target.checked = !on; throw x; } });
+  $('#s-rec').onchange = act(async (e) => { const on = e.target.checked; try { await net.call('admin-rec', { on }); ok('Sparat.'); } catch (x) { e.target.checked = !on; throw x; } await load(); }); $('#s-unlearn').onclick = act(async () => { if (confirm('Glömma allt spelet har lärt sig? Tonerna blir som från början.')) { await net.call('admin-unlearn'); await load(); ok('Det inlärda är glömt.'); } });
+  $('#s-scores').onclick = act(async () => { if (confirm('Nollställa topplistorna för alla låtar? Det går inte att ångra.')) { await net.call('admin-scores'); await getSongs(); ok('Topplistorna är nollställda.'); } }); $('#s-takes').onclick = act(async () => { if (confirm('Ta bort alla sparade inspelningar? Det går inte att ångra.')) { await net.call('admin-takes'); await load(); ok('Inspelningarna är borttagna.'); } });
   $('#s-out').onclick = act(async () => { await post('logout'); location.reload(); });
 
-  net.sock.on('connect', () => { err(''); getSongs().then(load).catch(err); }); net.sock.on('disconnect', () => err('Tappade kontakten. Försöker igen …')); net.sock.on('library', () => net.sock.connected && a && getSongs().catch(() => {}));
+  net.sock.on('connect', () => { err(''); getSongs().then(load).catch(err); }); net.sock.on('disconnect', () => toast('Tappade kontakten. Försöker igen …', { key: 'net' })); net.sock.on('library', () => net.sock.connected && a && getSongs().catch(() => {}));
   setInterval(() => { if (!document.hidden && net.sock.connected) load().catch(() => {}); }, 4000); go(['songs', 'jobs', 'pcs', 'rooms', 'set'].find((t) => `#${t}` === location.hash) || 'songs');
 }

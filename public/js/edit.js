@@ -1,6 +1,7 @@
 // Redigeraren: rätta melodi, ackord och sångtext i en analyserad låt.
 import { chordTones, keyOf, NAMES } from './chords.js';
 import { $, $$, esc, fmt } from './ui.js';
+import { toast } from './toast.js';
 import { lineParts } from './parts.js';
 import { Net } from './net.js';
 import { place } from './align.js';
@@ -11,7 +12,7 @@ const BASE = new URL('.', location.href.split(/[?#]/)[0]).pathname, id = new URL
 const KEYS = 46, CH = 26, TOP = 48, FOOT = 26; // pianot till vänster, ackord och tid högst upp, texten längst ner
 let loose = new Set(), s = null, grid = null, edgesOf = null, t = 0, sel = new Set(), undo = [], redo = [], dirty = false, ac = null, ready = null, buf = {}, src = [], gain = {}, playing = false, from = 0, at0 = 0, stopAt = null, loop = null, sung = 0;
 let view = -0.3, top = 72, px = 140, rh = 22, lo = 48, hi = 72, drag = null, follow = true, draw2 = false, clip = null, found = [], ignored = new Set(), cur = -1, over = null, hint = '', touches = new Map(), pinch = null, mapDirty = true, tap = { at: 0 };
-const msg = (m) => { $('#msg').textContent = m; clearTimeout(msg.t); if (m && !m.endsWith('…')) msg.t = setTimeout(() => msg(''), 4000 + m.length * 60); }, mode = () => $('#snap').value, div = () => +mode() || 0, end = (n) => n.t + n.d, clampM = (m) => Math.max(24, Math.min(100, m)), mid = (a) => [...a].sort((x, y) => x - y)[a.length >> 1];
+const msg = (m, bad) => toast(m, { bad, key: 'msg' }), mode = () => $('#snap').value, div = () => +mode() || 0, end = (n) => n.t + n.d, clampM = (m) => Math.max(24, Math.min(100, m)), mid = (a) => [...a].sort((x, y) => x - y)[a.length >> 1];
 const state = () => JSON.stringify([s.notes, s.chords, s.lyrics]), change = () => { dirty = true; $('#save').disabled = false; buttons(); };
 const snap = () => { undo.push(state()); if (undo.length > 200) undo.shift(); redo = []; change(); };
 const restore = (a, b) => { const u = a.pop(); if (!u) return; b.push(state()); [s.notes, s.chords, s.lyrics] = JSON.parse(u); sel.clear(); change(); lines(); changed(); };
@@ -27,14 +28,14 @@ const nextUnsure = () => { const l = s.notes.filter((n) => trust(n).v === 1 && !
 const info = (n) => `${n.g ? 'Rytm (growl eller rap)' : name(n.m)} · ${grid.place(n.t)} · ${n.d.toFixed(2).replace('.', ',')} s${trust(n).v ? ` · ${SURE[trust(n).v]}: ${trust(n).why}` : ''}`;
 
 async function load() {
-  const r = await fetch(`${BASE}songs/${encodeURIComponent(id)}/song.json`, { cache: 'no-store' }); if (!r.ok) return msg(r.status === 403 ? 'Logga in på startsidan först.' : 'Låten finns inte.');
+  const r = await fetch(`${BASE}songs/${encodeURIComponent(id)}/song.json`, { cache: 'no-store' }); if (!r.ok) return msg(r.status === 403 ? 'Logga in på startsidan först.' : 'Låten finns inte.', true);
   s = await r.json(); s.lyrics ||= []; $('#title').value = s.title; $('#artist').value = s.artist || ''; document.title = `${s.title} – Karaokay`; grid = new T.Grid(s);
   $('#key').innerHTML = [0, 1].map((m) => NAMES.map((n, i) => `<option value="${i}:${m}">${n} ${m ? 'moll' : 'dur'}</option>`).join('')).join(''); const [n, m] = s.key.name.split(' '); $('#key').value = `${NAMES.indexOf(n)}:${m === 'moll' ? 1 : 0}`;
   $('#tools').hidden = $('#rev').hidden = false; for (const k of ['#w-pitch', '#w-time', '#w-make']) $(k).disabled = !s.contour; range(); px = Math.max(60, Math.min(160, cv.clientWidth / 7)); if (s.notes.length) { t = Math.max(0, s.notes[0].t - 1); center(s.notes[0].t); } lines(); changed(); requestAnimationFrame(draw);
 }
 // ---------- Ljud ----------
 const ctx = () => { if (!ac) { ac = new AudioContext(); for (const k of ['backing', 'vocals', 'mel']) { gain[k] = ac.createGain(); gain[k].connect(ac.destination); } vol(); } ac.resume(); return ac; };
-const audio = () => (ready ||= (async () => { ctx(); msg('Laddar ljudet …'); await Promise.all(['backing', 'vocals'].map(async (k) => { const r = await fetch(`${BASE}songs/${id}/${s.files[k]}?v=${s.v || 1}`); if (!r.ok) throw new Error((await r.json().catch(() => null))?.error || 'Ljudet gick inte att hämta'); buf[k] = await ac.decodeAudioData(await r.arrayBuffer()); })); msg(''); })().catch((e) => { ready = null; msg(e.message); throw e; }));
+const audio = () => (ready ||= (async () => { ctx(); msg('Laddar ljudet …'); await Promise.all(['backing', 'vocals'].map(async (k) => { const r = await fetch(`${BASE}songs/${id}/${s.files[k]}?v=${s.v || 1}`); if (!r.ok) throw new Error((await r.json().catch(() => null))?.error || 'Ljudet gick inte att hämta'); buf[k] = await ac.decodeAudioData(await r.arrayBuffer()); })); msg(''); })().catch((e) => { ready = null; msg(e.message, true); throw e; }));
 const vol = () => { if (!gain.mel) return; gain.vocals.gain.value = +$('#vv').value; gain.backing.gain.value = +$('#vb').value; gain.mel.gain.value = +$('#vm').value; };
 async function play(a = null, z = null, again = false) { // a–z: spela bara en bit
   stop(); await audio(); await ac.resume(); if (playing) return; if (a !== null) t = Math.max(0, a); if (t >= s.duration - 0.1) t = 0; from = t; stopAt = z; loop = again ? [t, z] : null; at0 = ac.currentTime + 0.05; src = ['backing', 'vocals'].map((k) => { const n = ac.createBufferSource(); n.buffer = buf[k]; n.connect(gain[k]); n.start(at0, from); return n; }); sung = t - 1e-3; playing = true; follow = true; $('#play').textContent = 'Pausa';
@@ -142,7 +143,7 @@ const lift = (e) => {
 };
 cv.onpointerup = lift; cv.onpointercancel = (e) => { if (drag?.moved && drag.kind === 'notes') settle(picked()); drag = null; touches.delete(e.pointerId); if (!touches.size) pinch = null; }; cv.onpointerleave = () => { if (!drag) { over = null; hint = ''; if (s) buttons(); } };
 cv.addEventListener('wheel', (e) => { if (!s) return; e.preventDefault(); const [x, y] = pos(e), dy = e.deltaMode ? e.deltaY * 30 : e.deltaY, dx = e.deltaMode ? e.deltaX * 30 : e.deltaX; if ((e.ctrlKey || e.metaKey) && e.shiftKey) zoomY(1.0018 ** -(dy || dx), y); else if (e.ctrlKey || e.metaKey) zoomX(1.0018 ** -dy, x); else { follow = false; if (e.shiftKey) view += (dy || dx) / px; else { view += dx / px; top -= dy / rh / 2; } hold(); } }, { passive: false });
-function chord(c) { const n = prompt('Ackord, till exempel C, Am, G7 eller Fmaj7:', c.name)?.trim(); if (!n || n === c.name) return; if (!chordTones(n)) return msg(`Känner inte till ackordet ${n}.`); msg(''); snap(); c.name = n; c.pcs = chordTones(n); }
+function chord(c) { const n = prompt('Ackord, till exempel C, Am, G7 eller Fmaj7:', c.name)?.trim(); if (!n || n === c.name) return; if (!chordTones(n)) return msg(`Känner inte till ackordet ${n}.`, true); msg(''); snap(); c.name = n; c.pcs = chordTones(n); }
 // ---------- Knappar ----------
 const on = (k, f) => { $(k).onclick = (e) => { if (s) f(e); }; }, whole = () => (sel.size ? picked() : [...s.notes]), say = (n, one, many, none) => msg(n ? `${n} ${n === 1 ? one : many}. Du kan ångra.` : none);
 const del = () => { if (!sel.size) return; snap(); s.notes = s.notes.filter((n) => !sel.has(n)); sel.clear(); changed(); };
@@ -158,8 +159,8 @@ try { const v = localStorage.getItem('kk-snap'); if (v && [...$('#snap').options
 const run = (f, ...w) => { snap(); const n = f(whole()); if (!n) undo.pop(); for (const x of [...sel]) if (!s.notes.includes(x)) sel.delete(x); say(n, ...w); changed(); };
 on('#w-pitch', () => run((L) => T.pitch(s, L), 'ton rättad efter sången', 'toner rättade efter sången', 'Alla toner stämmer redan med sången.')); on('#w-time', () => run((L) => T.timing(s, L), 'ton börjar och slutar nu med rösten', 'toner börjar och slutar nu med rösten', 'Alla toner följer redan rösten.'));
 on('#w-grid', () => { const d = div() || 4; run((L) => T.quantize(s, L, grid, d), 'ton passades in i takten', 'toner passades in i takten', 'Alla toner ligger redan i takt.'); }); on('#w-key', () => run((L) => T.toKey(s, L), 'ton flyttades till tonarten', 'toner flyttades till tonarten', 'Alla toner finns redan i tonarten.')); on('#w-smooth', () => run((L) => T.smooth(s, L), 'onödig bit togs bort', 'onödiga bitar togs bort', 'Det finns inga spillror att städa.'));
-on('#w-make', () => { const l = picked(), a = l.length ? l[0].t - 0.05 : Math.max(0, view), z = l.length ? Math.max(...l.map(end)) + 0.05 : Math.min(s.duration, view + wide()), N = T.transcribe(s, a, z); if (!N.length) return msg('Där hörs ingen sång att göra toner av.'); snap(); s.notes = s.notes.filter((n) => n.g || n.t + n.d / 2 < a || n.t + n.d / 2 > z); s.notes.push(...N); T.tidy(s); pick(N.filter((n) => s.notes.includes(n))); changed(); msg(`${N.length} ${N.length === 1 ? 'ton gjord' : 'toner gjorda'} av sången ${l.length ? 'i markeringen' : 'i det som syns'}. Du kan ångra.`); });
-on('#w-same', () => { const L = picked(), R = T.repeats(s, L); if (!R.length) return msg('Hittar inget annat ställe med samma text.'); if (!confirm(`Samma text sjungs på ${R.length} ${R.length === 1 ? 'ställe' : 'ställen'} till (${R.map((r) => fmt(r.a)).join(', ')}). Lägga samma toner där?`)) return; snap(); T.spread(s, L, R); changed(); msg(`Tonerna är kopierade till ${R.length} ${R.length === 1 ? 'ställe' : 'ställen'}. Du kan ångra.`); });
+on('#w-make', () => { const l = picked(), a = l.length ? l[0].t - 0.05 : Math.max(0, view), z = l.length ? Math.max(...l.map(end)) + 0.05 : Math.min(s.duration, view + wide()), N = T.transcribe(s, a, z); if (!N.length) return msg('Där hörs ingen sång att göra toner av.', true); snap(); s.notes = s.notes.filter((n) => n.g || n.t + n.d / 2 < a || n.t + n.d / 2 > z); s.notes.push(...N); T.tidy(s); pick(N.filter((n) => s.notes.includes(n))); changed(); msg(`${N.length} ${N.length === 1 ? 'ton gjord' : 'toner gjorda'} av sången ${l.length ? 'i markeringen' : 'i det som syns'}. Du kan ångra.`); });
+on('#w-same', () => { const L = picked(), R = T.repeats(s, L); if (!R.length) return msg('Hittar inget annat ställe med samma text.', true); if (!confirm(`Samma text sjungs på ${R.length} ${R.length === 1 ? 'ställe' : 'ställen'} till (${R.map((r) => fmt(r.a)).join(', ')}). Lägga samma toner där?`)) return; snap(); T.spread(s, L, R); changed(); msg(`Tonerna är kopierade till ${R.length} ${R.length === 1 ? 'ställe' : 'ställen'}. Du kan ångra.`); });
 // Troliga fel: ett i taget
 function showFound() { const f = found[cur], n = found.length, sure = found.filter((x) => x.sure).length; $('#f-n').textContent = !s.contour ? 'Låten är gjord med en äldre version och går inte att granska.' : n ? (f ? `${cur + 1} av ${n}` : `${n} ${n === 1 ? 'ställe' : 'ställen'} att titta på`) : 'Inga troliga fel kvar.'; $('#f-text').textContent = f ? f.text : n ? 'Rödmarkerade i bilden. Gå igenom dem ett i taget.' : ''; $('#f-one').hidden = !f; $('#f-prev').disabled = $('#f-next').disabled = !n; $('#f-next').textContent = f ? 'Nästa' : 'Börja granska'; $('#f-prev').hidden = !f; $('#f-sure').hidden = !sure; $('#f-sure').textContent = `Rätta ${sure} säkra`; }
 function step(d, u = null) { if (!found.length) return; if (cur < 0) { u ??= view + wide() * 0.2; cur = found.findIndex((f) => f.t >= u); if (cur < 0) cur = 0; } else cur = (cur + d + found.length) % found.length; const f = found[cur]; pick(f.n ? [f.n] : []); if (px < 70) px = 140; if (rh < 16) rh = 20; show(f.t, f.t + f.d, f.n?.m ?? mid(T.sung(s, f.t, f.t + f.d)) ?? null); if (!playing) t = Math.max(0, f.t - 0.4); showFound(); }
@@ -193,7 +194,7 @@ $('#add').onclick = () => { const w = prompt('Text på raden:')?.trim(); if (!w)
 let net = null;
 $('#fetch').onclick = async () => {
   if (s.lyrics.length && !confirm('Ersätta texten med den från LRCLIB? Du kan ångra.')) return; const b = $('#fetch'); b.disabled = true; msg('Söker efter texten …');
-  try { net ||= new Net(''); const r = await net.call('lyrics', { id, title: $('#title').value, artist: $('#artist').value }); if (!r.lines) throw new Error('Hittade ingen text som stämmer. Kontrollera artist och titel.'); snap(); s.lyrics = r.lines; lines(); msg('Texten är hämtad. Tryck på Spara för att behålla den.'); } catch (e) { msg(e.message); }
+  try { net ||= new Net(''); const r = await net.call('lyrics', { id, title: $('#title').value, artist: $('#artist').value }); if (!r.lines) throw new Error('Hittade ingen text som stämmer. Kontrollera artist och titel.'); snap(); s.lyrics = r.lines; lines(); msg('Texten är hämtad. Tryck på Spara för att behålla den.'); } catch (e) { msg(e.message, true); }
   b.disabled = false;
 };
 // Hela texten på en gång: varje ord får sin tid av det som hördes i sången. Rader som inte hördes märks ut.
@@ -202,20 +203,20 @@ $('#paste').onclick = () => { const b = $('#pbox'); b.hidden = !b.hidden; if (!b
 $('#psync').onclick = () => {
   try { const r = place(s, $('#ptext').value); if (!r.lines.length) throw new Error('Klistra in låttexten först'); const p = Math.round(r.heard * 100); if (r.heard < 0.2 && !confirm(`Bara ${p} % av orden hördes i låten. Är det rätt text? Tryck på OK för att lägga in den ändå.`)) return;
     snap(); s.lyrics = r.lines; loose = new Set(r.loose.map((i) => r.lines[i])); $('#pbox').hidden = true; lines(); msg(`${p} % av orden hördes i sången. ${r.loose.length ? `${r.loose.length === 1 ? 'En rad' : `${r.loose.length} rader`} med gul kant hördes inte: lyssna och flytta vid behov.` : ''} ${r.lost ? `${r.lost === 1 ? 'En rad' : `${r.lost} rader`} togs bort, för de hinner inte sjungas i den här inspelningen. ` : ''}Tryck på Spara för att behålla texten.`);
-  } catch (e) { msg(e.message); }
+  } catch (e) { msg(e.message, true); }
 };
 // UltraStar-fil: någon har redan skrivit ner melodi och text för hand
 $('#us').onclick = () => $('#usf').click();
 $('#usf').onchange = async (e) => {
-  const f = e.target.files[0]; e.target.value = ''; if (!f || !s) return; if (f.size > 2e6) return msg('Filen är för stor.');
+  const f = e.target.files[0]; e.target.value = ''; if (!f || !s) return; if (f.size > 2e6) return msg('Filen är för stor.', true);
   try {
-    const u = parse(decode(await f.arrayBuffer())), r = fit(s, u), p = Math.round(r.match * 100); if (r.match < 0.35 || !r.notes.length) return msg(`Filen stämmer bara med ${p} % av sången. Den är nog gjord för en annan låt eller version.`);
+    const u = parse(decode(await f.arrayBuffer())), r = fit(s, u), p = Math.round(r.match * 100); if (r.match < 0.35 || !r.notes.length) return msg(`Filen stämmer bara med ${p} % av sången. Den är nog gjord för en annan låt eller version.`, true);
     if (!confirm(`${[u.artist, u.title].filter(Boolean).join(' – ') || 'Filen'} stämmer med ${p} % av sången. Ersätta melodin${r.lyrics.length ? ' och texten' : ''}? Du kan ångra.`)) return;
     snap(); s.notes = r.notes; if (r.lyrics.length) s.lyrics = r.lyrics; sel.clear(); fitAll(); lines(); changed(); msg('Melodin är inläst. Provlyssna och tryck på Spara för att behålla den.');
-  } catch (x) { msg(x.message); }
+  } catch (x) { msg(x.message, true); }
 };
 // ---------- Spara ----------
 for (const k of ['#title', '#artist', '#key']) $(k).oninput = change; $('#key').onchange = () => { const [root, minor] = $('#key').value.split(':').map(Number); s.key = keyOf(root, !!minor); changed(); };
-async function save() { const [root, minor] = $('#key').value.split(':').map(Number); $('#save').disabled = true; const r = await fetch(`${BASE}songs/${encodeURIComponent(id)}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: $('#title').value, artist: $('#artist').value, key: { root, minor: !!minor }, notes: s.notes, chords: s.chords, lyrics: s.lyrics }) }).catch(() => null); if (!r?.ok) { $('#save').disabled = false; return msg((await r?.json().catch(() => null))?.error || 'Det gick inte att spara.'); } dirty = false; msg('Sparat.'); }
+async function save() { const [root, minor] = $('#key').value.split(':').map(Number); $('#save').disabled = true; const r = await fetch(`${BASE}songs/${encodeURIComponent(id)}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: $('#title').value, artist: $('#artist').value, key: { root, minor: !!minor }, notes: s.notes, chords: s.chords, lyrics: s.lyrics }) }).catch(() => null); if (!r?.ok) { $('#save').disabled = false; return msg((await r?.json().catch(() => null))?.error || 'Det gick inte att spara.', true); } dirty = false; msg('Sparat.'); }
 $('#save').onclick = save; addEventListener('beforeunload', (e) => { if (dirty) e.preventDefault(); });
 load();

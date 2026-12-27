@@ -10,7 +10,6 @@
 
 #pbox { display: grid; gap: .6rem; margin: .6rem 0; } #pbox[hidden] { display: none; } .line.loose .tm, .line.loose .txt { border-color: #ffd23f !important; }
 #sure[hidden] { display: none; } .meter { display: flex; flex: 1 1 120px; max-width: 260px; height: 12px; border-radius: 6px; overflow: hidden; background: var(--line); }
-#msg { position: fixed; z-index: 5; left: 50%; bottom: 1rem; transform: translateX(-50%); width: max-content; max-width: min(40rem, calc(100vw - 2rem)); margin: 0; padding: .8em 1.2em; border-radius: 14px; background: #fff; color: #1b1035; font-weight: 700; box-shadow: 0 6px 30px rgba(0,0,0,.5); } #msg:empty { display: none; }
 @media (max-width: 600px) {
   .edit { padding: .7rem; gap: .5rem; } #roll { height: 54vh; } .edit header { gap: .4rem; } .edit header #title, .edit header #artist { flex: 1 1 40%; min-width: 0; } .edit header #back { order: -2; } .edit header #save { order: -1; margin-left: auto; }
   .edit > .bar { flex-wrap: nowrap; overflow-x: auto; margin-right: -.7rem; padding-right: .7rem; scrollbar-width: none; } .edit > .bar > * { flex: none; white-space: nowrap; } .bar input[type=range] { width: 80px; } .edit > .bar .legend { flex-wrap: nowrap; font-size: .9em; } .edit > .bar .meter { width: 90px; }
