@@ -105,7 +105,7 @@ export class Lobby {
     const full = () => { if (!s.data.full) throw new Error('Det kräver att du är inloggad'); };
     const free = (id) => { for (const r of this.rooms.values()) if (r.song?.id === id && ['load', 'play'].includes(r.phase)) throw new Error('Låten spelas just nu'); };
     on('delete', (d) => { full(); this.removeSong(String(d.id)); this.io.emit('library', this.lib.list()); });
-    on('again-analyze', (d) => { full(); free(d.id); const m = /^yt-([\w-]{11})$/.exec(d.id || ''), x = this.lib.get(d.id); if (!m || !x) throw new Error('Bara låtar från YouTube kan analyseras om'); this.jobs.add('song', { songId: d.id, yt: m[1], title: x.title }); });
+    on('again-analyze', (d) => { full(); free(d.id); const m = /^yt-([\w-]{11})$/.exec(d.id || ''), x = this.lib.get(d.id); if (!m || !x) throw new Error('Bara låtar från YouTube kan analyseras om'); this.jobs.add('song', { songId: d.id, yt: m[1], title: x.title, again: true }); });
     on('words', async (d) => { // en inklistrad låttext synkas med sången och sparas
       if (!s.data.full) throw new Error('Det kräver att du är inloggad'); const id = String(d.id), t = String(d.text ?? ''); if (!this.lib.has(id)) throw new Error('Låten finns inte'); if (t.length > 30000) throw new Error('Texten är för lång'); await this.lib.rhythm(id).catch(() => {});
       const x = this.lib.get(id), r = place(x, t); if (!r.lines.length) throw new Error('Klistra in låttexten först'); if (r.heard < 0.2 && !d.force) return { ask: Math.round(r.heard * 100) };
@@ -134,7 +134,7 @@ export class Lobby {
     on('track', async (d) => {
       may(); const t = this.lists.track(String(d.id)); if (!t) throw new Error('Låten finns inte i spellistan'); if (!this.jobs.online) throw new Error('Analysdatorn är inte igång'); space();
       let yt = /^[\w-]{11}$/.test(d.yt || '') ? d.yt : null; if (!yt) { if (s.data.searching) throw new Error('Vänta på förra sökningen'); s.data.searching = true; try { const { hits, best } = rank(t, await this.jobs.add('search', { q: query(t) }).done); if (!best) return { hits: hits.filter((h) => h.p > 0).slice(0, 5) }; yt = best.yt; } finally { s.data.searching = false; } space(); }
-      const songId = `yt-${yt}`; this.lists.set(t.id, songId); if (this.lib.has(songId)) return { songId }; this.jobs.add('song', { songId, yt, title: `${t.artist.split(',')[0]} - ${t.title}`.slice(0, 100), list: true }); return { songId, queued: true };
+      const songId = `yt-${yt}`; this.lists.set(t.id, songId); if (this.lib.has(songId)) return { songId }; this.jobs.add('song', { songId, yt, title: `${t.artist.split(',')[0]} - ${t.title}`.slice(0, 100), list: true, us: t.ready ? t.id : this.lists.ready?.find(t.artist, t.title)?.id }); return { songId, queued: true };
     });
     on('import', (d) => { may(); if (!/^[\w-]{11}$/.test(d.yt || '')) throw new Error('Ogiltig låt'); const songId = `yt-${d.yt}`; if (this.lib.has(songId)) return { songId }; space(); this.jobs.add('song', { songId, yt: d.yt, title: text(d.title, 100) }); return { songId, queued: true }; });
     // Låtkön: alla får lägga till, även medan någon sjunger

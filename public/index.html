@@ -60,9 +60,9 @@
         <form id="p-search" class="row"><input id="p-q" type="search" placeholder="Artist och låt" aria-label="Sök på YouTube" required><button class="btn main">Sök</button></form>
         <p class="note">Välj en version med sång. Spelet tar bort sången själv.</p>
         <div id="p-hits"></div>
-        <details id="s-box" class="box"><summary>Spotify-spellista</summary>
+        <details id="s-box" class="box"><summary>Färdiga låtar och Spotify-listor</summary>
           <form id="s-add" class="row"><input id="s-url" type="url" placeholder="Länk till spellistan" aria-label="Länk till Spotify-spellista" required><button class="btn main">Hämta</button></form>
-          <p class="note">Spellistan måste vara offentlig. Tryck på en låt när någon vill sjunga den, så hittar spelet rätt version.</p>
+          <p class="note">Tryck på en låt när någon vill sjunga den, så hittar spelet rätt version på YouTube. I listan Färdiga toner är melodi och text redan skrivna för hand. En Spotify-lista måste vara offentlig.</p>
           <div id="s-row" class="row" hidden><select id="s-pick" aria-label="Spellista"></select><button id="s-drop" class="btn sm" type="button">Ta bort</button></div>
           <input id="s-filter" type="search" placeholder="Filtrera spellistan" aria-label="Filtrera spellistan" hidden><p id="s-info" class="note" role="status"></p><div id="s-more" class="maybe" hidden><p><b>Listan kan vara längre.</b> Spotify visar bara de första 100 låtarna. Så får du med alla:</p><ol><li>Öppna spellistan i Spotify på en dator.</li><li>Klicka på en låt och tryck Ctrl+A och sedan Ctrl+C.</li><li>Klistra in här:</li></ol><textarea id="s-paste" rows="2" placeholder="Klistra in låtarna här" aria-label="Klistra in låtarna från Spotify"></textarea></div><div id="s-list"></div><nav id="s-pages" class="pages" aria-label="Sidor i spellistan" hidden><button id="s-prev" class="btn sm" type="button">Förra</button><span id="s-page"></span><button id="s-next" class="btn sm" type="button">Nästa</button></nav></details>
         <label class="btn file"><span id="p-up">Ladda upp en ljudfil</span><input id="p-file" type="file" accept="audio/*,video/mp4"></label>

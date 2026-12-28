@@ -16,6 +16,7 @@ import { Computers } from './computers.js';
 import { MAX, Member, cap, hub } from './group.js';
 import { Jobs } from './jobs.js';
 import { Learn } from './learn.js';
+import { Ready } from './ready.js';
 import { Lobby } from './rooms.js';
 import { Scores } from './scores.js';
 import { Store } from './store.js';
@@ -73,7 +74,13 @@ function queue(id, u) {
   const to = path.join(uploads, id), clean = () => { fs.rmSync(to, { force: true }); fs.rmSync(`${to}.json`, { force: true }); };
   jobs.add('song', { songId: id, upload: id, title: u.title, bulk: !!u.bulk }).done.then(() => { if (u.us) try { const m = lay(id, u.us); console.log(`UltraStar ${Math.round(m * 100)} %: ${u.title}`); } catch (e) { console.log(`UltraStar passade inte: ${u.title}. ${e.message}`); } io.emit('library', lib.list()); }, () => {}).finally(clean);
 }
-function lay(id, text) { const s = lib.get(id); if (!s) throw new Error('Låten finns inte'); const x = parse(text), f = fit(s, x); if (f.match < 0.35 || !f.notes.length) throw new Error(`Filen stämmer bara med ${Math.round(f.match * 100)} % av sången`); const root = s.key.pcs[0]; lib.edit(id, { title: x.title || s.title, artist: x.artist || s.artist, key: { root, minor: / moll$/.test(s.key.name) }, notes: f.notes, chords: s.chords, lyrics: f.lyrics.length ? f.lyrics : s.lyrics || [] }); return f.match; }
+// Finns låten med färdiga toner och text används de, om de stämmer med sången i videon. Annars gäller analysens egna.
+const ready = new Ready(path.join(DATA, 'ready')); if (!process.env.DEMO) ready.start();
+jobs.onDone = ({ data: d }) => {
+  if (d.upload || d.again) return; const s = lib.get(d.songId), pick = ready.track(d.us), x = pick || (s && ready.find(s.artist, s.title)); if (!s || !x) return;
+  try { const m = lay(d.songId, ready.text(x.id), pick ? 0.35 : 0.5); console.log(`Färdiga toner ${Math.round(m * 100)} %: ${x.artist} - ${x.title}`); } catch (e) { console.log(`Färdiga toner passade inte: ${x.artist} - ${x.title}. ${e.message}`); }
+};
+function lay(id, text, least = 0.35) { const s = lib.get(id); if (!s) throw new Error('Låten finns inte'); const x = parse(text), f = fit(s, x); if (f.match < least || !f.notes.length) throw new Error(`Filen stämmer bara med ${Math.round(f.match * 100)} % av sången`); const root = s.key.pcs[0]; lib.edit(id, { title: x.title || s.title, artist: x.artist || s.artist, key: { root, minor: / moll$/.test(s.key.name) }, notes: f.notes, chords: s.chords, lyrics: f.lyrics.length ? f.lyrics : s.lyrics || [] }); return f.match; }
 app.post('/ultrastar', express.text({ type: () => true, limit: '2mb' }), (q, r) => {
   if (!full(q.headers)) return r.sendStatus(403); const text = String(q.body || ''); try { parse(text); } catch (e) { return r.status(400).json({ error: e.message }); }
   if (q.query.id) { try { const m = lay(String(q.query.id), text); io.emit('library', lib.list()); return r.json({ ok: true, match: m }); } catch (e) { return r.status(400).json({ error: e.message }); } }
@@ -145,7 +152,7 @@ const server = http.createServer(app), io = new Server({ serveClient: false, pin
   allowRequest: (q, cb) => { const o = q.headers.origin; let ok = !o; try { ok ||= new URL(o).host === q.headers.host; } catch {} cb(null, ok); } });
 io.attach(server);
 io.use((s, next) => { s.data.full = full(s.handshake.headers); s.data.key = s.handshake.auth?.k; next(s.data.full || lobby.keyOk(s.data.key) ? undefined : new Error('login')); });
-const lobby = new Lobby(io, lib, jobs, new Scores(path.join(DATA, 'scores.json')), DATA, pcs, group, auth, store, learn);
+const lobby = new Lobby(io, lib, jobs, new Scores(path.join(DATA, 'scores.json')), DATA, pcs, group, auth, store, learn); lobby.lists.ready = ready;
 jobs.restore((d) => ID.test(d.songId) && (!d.upload || fs.existsSync(path.join(uploads, d.upload))));
 for (const f of fs.readdirSync(uploads)) { const m = /^(up-[0-9a-f]{12})\.json$/.exec(f); if (m && fs.existsSync(path.join(uploads, m[1])) && !lib.has(m[1])) try { queue(m[1], JSON.parse(fs.readFileSync(path.join(uploads, f), 'utf8'))); } catch {} else if (f.endsWith('.part')) fs.rmSync(path.join(uploads, f), { force: true }); }
 server.listen(PORT, () => console.log(`Karaokay: http://localhost:${PORT}   TV: http://localhost:${PORT}/?tv`));

@@ -9,7 +9,7 @@ export const ROOM = 10; // så många valda låtar får vänta samtidigt. Mappim
 const NO = /not a bot|HTTP Error 429|Too Many Requests/i, PAUSE = [5, 20, 60, 180]; // minuter
 const plain = (m) => (NO.test(m) ? 'YouTube lämnar inte ut låten just nu. Försök igen senare eller välj en annan video.' : /confirm your age|age.restricted/i.test(m) ? 'Videon har åldersgräns på YouTube. Välj en annan video av låten.' : /video unavailable|private video|video is not available|been removed|not made this video available/i.test(m) ? 'Videon går inte att hämta från YouTube. Välj en annan video av låten.' : String(m));
 export class Jobs {
-  constructor(speeds, file) { this.file = file; this.jobs = new Map(); this.pcs = new Map(); this.speeds = speeds || { get: () => null, set: () => {} }; this.onChange = () => {}; this.onPcs = () => {}; setInterval(() => this.sweep(), 1000).unref(); }
+  constructor(speeds, file) { this.file = file; this.jobs = new Map(); this.pcs = new Map(); this.speeds = speeds || { get: () => null, set: () => {} }; this.onChange = () => {}; this.onDone = () => {}; this.onPcs = () => {}; setInterval(() => this.sweep(), 1000).unref(); }
   // Kön sparas på disk, så att den överlever att servern startar om. En dator som är mitt i en låt fortsätter med samma jobb.
   restore(ok) {
     let l = []; try { l = JSON.parse(fs.readFileSync(this.file, 'utf8')); } catch (e) { if (e.code !== 'ENOENT') console.log(`Kön gick inte att läsa: ${e.message}`); }
@@ -76,6 +76,7 @@ export class Jobs {
   finish(id, by, result, secs) {
     if (!this.owns(id, by)) return; const j = this.jobs.get(id); if (this.pcs.has(by)) this.pcs.get(by).asked = Date.now(); j.state = 'done'; j.pct = 100; j.step = 'Klar'; j.at = Date.now();
     if (j.kind === 'song' && secs > 30) { const p = this.pcs.get(by), v = Math.max(0.05, ((Date.now() - j.start) / 1000 - 20) / secs), o = this.speeds.get(by); if (p && !(p.load > 0.5)) this.speeds.set(by, o ? o * 0.6 + Math.min(v, o * 3) * 0.4 : v); } // lär sig hur snabb datorn är på riktigt. En enda låt som stannat upp får inte väga för mycket.
+    if (j.kind === 'song' && !j.data.group) try { this.onDone(j); } catch (e) { console.log(`Efterarbete: ${j.data.title}: ${e.message}`); }
     j.ok(result); this.changed(j); this.onPcs(); this.deal();
   }
   // Misslyckas en dator får en annan försöka, om det finns någon

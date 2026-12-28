@@ -1,7 +1,7 @@
 // Spotify-spellistor: läser den öppna spellistesidan (ingen nyckel) och hittar samma version av en låt på YouTube.
 import fs from 'fs';
 
-const fold = (x) => String(x || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/&/g, ' and ').replace(/['’´`]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+export const fold = (x) => String(x || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/&/g, ' and ').replace(/['’´`]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 const KINDS = { live: /\b(live|konsert|concert|unplugged|mtv unplugged)\b/, acoustic: /\b(acoustic|akustisk|unplugged|stripped)\b/, remix: /\b(remix|mashup|bootleg|club mix|extended|rework)\b/, demo: /\bdemo\b/, cover: /\b(cover|covered|tribute|in the style of)\b/, karaoke: /\b(karaoke|instrumental|backing track|minus one|playback|sing along|singback|sing king)\b/, odd: /\b(sped up|speed up|slowed|reverb|nightcore|8d|reaction|tutorial|lesson|how to play|guitar tab|drum cam|bass boosted|loop|1 hour|10 hours|teaser|trailer|snippet|parody|isolated|acapella|a cappella)\b/ };
 const kinds = (t) => Object.keys(KINDS).filter((k) => KINDS[k].test(t));
 
@@ -16,7 +16,7 @@ export function score(t, h) {
   const s = split(t.title), core = fold(s.core), title = fold(h.title), chan = fold(h.channel), artists = t.artist.split(',').map(fold).filter(Boolean); if (!h.duration || h.duration > 600) return 0;
   const words = core.split(' '), has = new Set(title.split(' ')), cover = words.filter((w) => has.has(w)).length / words.length, tight = (x) => x.replace(/ /g, ''), who = artists.some((a) => ` ${title} `.includes(` ${a} `) || tight(chan).includes(tight(a))); if (cover < 0.6) return 0;
   let rest = ` ${title} `.replace(` ${core} `, ' '); for (const a of artists) rest = rest.replace(` ${a} `, ' '); const got = kinds(rest), odd = [...got.filter((k) => !s.kinds.includes(k)), ...s.kinds.filter((k) => !got.includes(k))];
-  const d = Math.abs(h.duration - t.duration), near = d <= 4 ? 1 - d * 0.01 : d <= 12 ? 0.85 : d <= 30 ? 0.55 : d <= 60 ? 0.25 : 0; let p = 0.35 * cover + (who ? 0.3 : 0) + 0.35 * near;
+  const d = Math.abs(h.duration - t.duration), over = h.duration - t.duration, near = t.ready ? (over < -5 ? 0 : over <= 60 ? 1 : over <= 120 ? 0.5 : 0.1) : d <= 4 ? 1 - d * 0.01 : d <= 12 ? 0.85 : d <= 30 ? 0.55 : d <= 60 ? 0.25 : 0; let p = 0.35 * cover + (who ? 0.3 : 0) + 0.35 * near;
   const place = s.kinds.length ? fold(s.tail).split(' ').filter((w) => !/^(live|at|in|on|from|the|and|version|session|acoustic|remix|remaster|remastered|mix|edit|på|från|i|\d{4})$/.test(w)) : [], where = place.length ? place.filter((w) => has.has(w)).length / place.length : 1; if (where < 0.5) p *= 0.75; else p += place.length ? 0.05 : 0; // rätt konsert, annars får spelaren välja
   if (/ topic$/.test(chan)) p += 0.08; else if (/vevo$/.test(chan)) p += 0.04; for (const k of odd) p *= ['cover', 'karaoke', 'odd'].includes(k) ? 0.3 : 0.5; return p;
 }
@@ -59,11 +59,12 @@ export class Playlists {
     Object.assign(l, { tracks, whole: true }); this.save(); this.known.clear(); return { left: 0, total: ids.length, added: tracks.length, lost: ids.length - tracks.length, open: l.id };
   }
   drop(id) { this.d.lists = this.d.lists.filter((x) => x.id !== id); this.save(); }
-  track(id) { return this.d.lists.flatMap((l) => l.tracks).find((t) => t.id === id); }
+  track(id) { return this.ready?.track(id) || this.d.lists.flatMap((l) => l.tracks).find((t) => t.id === id); }
   set(id, song) { this.d.map[id] = song; this.save(); }
   // Vad finns redan: antingen vald härifrån, eller samma artist och titel i biblioteket
   view(songs) {
     const ids = new Set(songs.map((s) => s.id)), by = new Map(songs.map((s) => [fold(`${s.artist} ${s.title}`), s.id]));
-    return this.d.lists.map((l) => ({ id: l.id, name: l.name, cut: !l.whole && l.tracks.length === 100, tracks: l.tracks.map((t) => { const m = this.d.map[t.id], live = split(t.title).kinds.length; return { ...t, song: ids.has(m) ? m : by.get(fold(`${t.artist.split(',')[0]} ${t.title}`)) || (!live && by.get(fold(`${t.artist.split(',')[0]} ${split(t.title).core}`))) || null, wait: ids.has(m) ? null : m || null }; }) }));
+    const mine = this.ready?.list.length ? [{ id: 'ready', name: `Färdiga toner (${this.ready.list.length} låtar)`, whole: true, fixed: true, tracks: this.ready.list }] : [];
+    return [...mine, ...this.d.lists].map((l) => ({ id: l.id, name: l.name, fixed: l.fixed, cut: !l.whole && l.tracks.length === 100, tracks: l.tracks.map((t) => { const m = this.d.map[t.id], live = split(t.title).kinds.length; return { ...t, song: ids.has(m) ? m : by.get(fold(`${t.artist.split(',')[0]} ${t.title}`)) || (!live && by.get(fold(`${t.artist.split(',')[0]} ${split(t.title).core}`))) || null, wait: ids.has(m) ? null : m || null }; }) }));
   }
 }
