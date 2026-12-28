@@ -2,7 +2,7 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { Jobs } from '../server/jobs.js';
+import { Jobs, ROOM } from '../server/jobs.js';
 let bad = 0; const check = (ok, m) => { if (!ok) bad++; console.log(ok ? '  ok ' : ' FEL ', m); }, tick = () => new Promise((r) => setTimeout(r, 5));
 const FAST = { name: 'Snabb', speed: 0.3 }, SLOW = { name: 'Långsam', speed: 3 }, MID = { name: 'Mellan', speed: 0.5 };
 const setup = (l, speeds) => { const j = new Jobs(speeds), got = {}; for (const [id, i] of Object.entries(l)) { j.hello(id, { load: 0, ...i }); poll(j, got, id); } return { j, got }; };
@@ -26,7 +26,7 @@ const poll = (j, got, id) => { j.next('song', j.pcs.get(id), 1e6, () => {}).then
 { const { j, got } = setup({ a: FAST }), x = j.add('song', song('1')), p = j.pcs.get('a'); await tick(); x.moved -= 1e8; j.sweep(); check(x.state === 'queued', 'med en enda dator försöks låten igen'); p.asked -= 700e3; check(j.hangs(p) && !j.plan().size, 'en dator som hängt sig får inga låtar men startas om'); poll(j, got, 'a'); await tick(); check(got.a.length === 2 && !j.hangs(p), 'efter omstarten får den låten igen'); }
 { const { j } = setup({ a: SLOW }), x = j.add('song', { ...song('1'), duration: 600 }); await tick(); x.moved -= 5000e3; x.start -= 5000e3; j.sweep(); check(x.by === 'a', 'en långsam dator får mer tid på en lång låt'); x.start -= 1e8; j.sweep(); check(x.state === 'queued', 'men inte hur länge som helst'); }
 { const m = new Map([['a', 0.5]]), { j } = setup({ a: FAST }, { get: (i) => m.get(i), set: (i, v) => m.set(i, v) }), x = j.add('song', song('1')); await tick(); x.start -= 4800e3; j.finish(x.id, 'a', null, 267); check(m.get('a') < 1, 'en låt som stannat upp gör inte datorn långsam för alltid'); }
-{ const { j } = setup({ a: FAST }); for (let i = 0; i < 9; i++) j.add('song', song(`v${i}`)); for (let i = 0; i < 20; i++) j.add('song', { ...song(`m${i}`), bulk: true }); await tick(); let b = j.brief(); check(b.list.filter((x) => !x.bulk).length === 9 && b.left === 1, 'alla valda låtar visas i kön'); j.add('song', song('v9')); check(!j.brief().left, 'kön är full vid tio, och mappimporten räknas inte');
+{ const { j } = setup({ a: FAST }); for (let i = 0; i < ROOM - 1; i++) j.add('song', song(`v${i}`)); for (let i = 0; i < 20; i++) j.add('song', { ...song(`m${i}`), bulk: true }); await tick(); let b = j.brief(); check(b.list.filter((x) => !x.bulk).length === ROOM - 1 && b.left === 1, 'alla valda låtar visas i kön'); j.add('song', song('sista')); check(!j.brief().left, 'kön tar slut vid gränsen, och mappimporten räknas inte');
   const x = [...j.jobs.values()][0]; j.finish(x.id, 'a', null, 200); check(j.brief().left === 1, 'en plats blir ledig när en låt är klar'); const y = [...j.jobs.values()][1]; y.state = 'failed'; const z = j.add('song', song('v1')); check(z.state !== 'failed' && !j.jobs.has(y.id), 'ett nytt försök ersätter felet'); }
 { const NEJ = 'ERROR: [youtube] x: Sign in to confirm you’re not a bot. This helps protect our community.', f = path.join(os.tmpdir(), `ko-nej-${process.pid}.json`), { j, got } = setup({ a: FAST, b: SLOW }); j.file = f; const x = j.add('song', song('1')); await tick(); j.fail(x.id, 'a', NEJ); await tick();
   check(x.state === 'queued' && /av sig själv/.test(x.step) && !got.b, 'säger YouTube nej väntar låten, utan att någon annan dator tjatar'); poll(j, got, 'a'); j.add('song', song('2')); await tick(); check(got.a.at(-1).songId === '2', 'nästa låt går före så länge');

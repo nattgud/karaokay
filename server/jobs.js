@@ -4,7 +4,7 @@ import crypto from 'crypto';
 import fs from 'fs';
 
 const rank = (j) => (j.data.group ? 2 : j.data.bulk ? 1 : 0);
-export const ROOM = 10; // så många valda låtar får vänta samtidigt. Mappimporten räknas inte.
+export const ROOM = 50; // så många valda låtar får vänta samtidigt. Mappimporten räknas inte.
 // YouTube säger ibland nej en stund. Då väntar låten och försöker igen, i stället för att tjata eller ge upp.
 const NO = /not a bot|HTTP Error 429|Too Many Requests/i, PAUSE = [5, 20, 60, 180]; // minuter
 const plain = (m) => (NO.test(m) ? 'YouTube lämnar inte ut låten just nu. Försök igen senare eller välj en annan video.' : /confirm your age|age.restricted/i.test(m) ? 'Videon har åldersgräns på YouTube. Välj en annan video av låten.' : /video unavailable|private video|video is not available|been removed|not made this video available/i.test(m) ? 'Videon går inte att hämta från YouTube. Välj en annan video av låten.' : String(m));
