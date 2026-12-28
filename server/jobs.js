@@ -5,15 +5,19 @@ import fs from 'fs';
 
 const rank = (j) => (j.data.group ? 2 : j.data.bulk ? 1 : 0);
 export const ROOM = 10; // så många valda låtar får vänta samtidigt. Mappimporten räknas inte.
+// YouTube säger ibland nej en stund. Då väntar låten och försöker igen, i stället för att tjata eller ge upp.
+const NO = /not a bot|HTTP Error 429|Too Many Requests/i, PAUSE = [5, 20, 60, 180]; // minuter
+const plain = (m) => (NO.test(m) ? 'YouTube lämnar inte ut låten just nu. Försök igen senare eller välj en annan video.' : /confirm your age|age.restricted/i.test(m) ? 'Videon har åldersgräns på YouTube. Välj en annan video av låten.' : /video unavailable|private video|video is not available|been removed|not made this video available/i.test(m) ? 'Videon går inte att hämta från YouTube. Välj en annan video av låten.' : String(m));
 export class Jobs {
   constructor(speeds, file) { this.file = file; this.jobs = new Map(); this.pcs = new Map(); this.speeds = speeds || { get: () => null, set: () => {} }; this.onChange = () => {}; this.onPcs = () => {}; setInterval(() => this.sweep(), 1000).unref(); }
   // Kön sparas på disk, så att den överlever att servern startar om. En dator som är mitt i en låt fortsätter med samma jobb.
   restore(ok) {
     let l = []; try { l = JSON.parse(fs.readFileSync(this.file, 'utf8')); } catch (e) { if (e.code !== 'ENOENT') console.log(`Kön gick inte att läsa: ${e.message}`); }
-    for (const x of l) if (ok(x.data)) { const j = { ...x, at: x.state === 'failed' ? x.at : Date.now(), moved: Date.now(), tried: new Set(x.tried) }; j.done = new Promise((y, n) => { j.ok = y; j.no = n; }); j.done.catch(() => {}); if (j.state === 'failed') j.no(new Error(j.step)); this.jobs.set(j.id, j); }
+    for (const x of l) if (ok(x.data)) { const j = { ...x, at: x.state === 'failed' ? x.at : Date.now(), moved: Date.now(), tried: new Set(x.tried) }; j.done = new Promise((y, n) => { j.ok = y; j.no = n; }); j.done.catch(() => {}); if (j.state === 'failed' && NO.test(j.step)) this.pause(j); if (j.state === 'failed') j.no(new Error(j.step)); this.jobs.set(j.id, j); }
   }
+  pause(j) { const n = j.noes || 0; if (n >= PAUSE.length) return false; Object.assign(j, { state: 'queued', by: null, pc: null, pct: 0, noes: n + 1, until: Date.now() + PAUSE[n] * 60000, step: 'YouTube sa nej just nu. Försöker igen av sig själv.', at: Date.now() }); return true; }
   changed(j) {
-    if (this.file) { const l = [...this.jobs.values()].filter((x) => x.kind === 'song' && !x.data.group && x.state !== 'done'), v = l.map((x) => `${x.id}${x.state}${x.by}`).join(); if (v !== this.saved) try { fs.writeFileSync(`${this.file}.part`, JSON.stringify(l.map(({ id, kind, data, state, step, pct, at, start, by, pc, tried, lost, hung }) => ({ id, kind, data, state, step, pct, at, start, by, pc, lost, hung, tried: [...tried] })))); fs.renameSync(`${this.file}.part`, this.file); this.saved = v; } catch (e) { console.log(`Kön gick inte att spara: ${e.message}`); } }
+    if (this.file) { const l = [...this.jobs.values()].filter((x) => x.kind === 'song' && !x.data.group && x.state !== 'done'), v = l.map((x) => `${x.id}${x.state}${x.by}`).join(); if (v !== this.saved) try { fs.writeFileSync(`${this.file}.part`, JSON.stringify(l.map(({ id, kind, data, state, step, pct, at, start, by, pc, tried, lost, hung, noes, until }) => ({ id, kind, data, state, step, pct, at, start, by, pc, lost, hung, noes, until, tried: [...tried] })))); fs.renameSync(`${this.file}.part`, this.file); this.saved = v; } catch (e) { console.log(`Kön gick inte att spara: ${e.message}`); } }
     this.onChange(j);
   }
   get online() { return [...this.pcs.values()].some((p) => this.up(p)); }
@@ -35,13 +39,13 @@ export class Jobs {
   // Egna låtar görs av egna datorer. Gruppens datorer tar dem bara när ingen egen är igång, och aldrig uppladdade filer.
   can(p, j) { if (p.away && (j.data.upload || p.id === `grupp-${j.data.group}` || (p.id === 'gruppen' && j.data.group))) return false; if (j.data.group) return p.away || this.speeds.share?.(p.id); return !p.away || ![...this.pcs.values()].some((x) => !x.away && x.name !== undefined && this.up(x)); }
   helpers(but) { return [...this.pcs.values()].filter((p) => p.id !== but && p.id !== 'gruppen' && this.up(p) && (p.away || this.speeds.share?.(p.id))).length; }
-  spare() { if ([...this.jobs.values()].some((j) => j.kind === 'song' && j.state === 'queued')) return null; return [...this.pcs.values()].filter((p) => !p.away && p.wait.song && this.speeds.share?.(p.id) && !(p.load > 0.5) && !p.cramped).sort((a, b) => this.speed(a) - this.speed(b))[0] || null; }
+  spare() { if ([...this.jobs.values()].some((j) => j.kind === 'song' && j.state === 'queued' && !(j.until > Date.now()))) return null; return [...this.pcs.values()].filter((p) => !p.away && p.wait.song && this.speeds.share?.(p.id) && !(p.load > 0.5) && !p.cramped).sort((a, b) => this.speed(a) - this.speed(b))[0] || null; }
   cancel(id) { const j = this.jobs.get(id); if (!j) return; if (['queued', 'active'].includes(j.state)) { j.state = 'failed'; j.no(new Error('Avbruten')); } this.jobs.delete(id); this.changed(j); }
   // Planerar kön: varje låt till den som blir klar först. Ger ut dem vars dator väntar just nu.
   plan() {
     const on = [...this.pcs.values()].filter((p) => p.name !== undefined && this.up(p) && this.ready(p)), at = new Map(on.map((p) => [p.id, this.left(p)])), out = new Map();
     for (const j of [...this.jobs.values()].sort((a, b) => rank(a) - rank(b))) { // önskade låtar först, sedan mappimporten och sist gruppens
-      if (j.kind !== 'song' || j.state !== 'queued') continue; const ok = on.filter((p) => this.can(p, j)); let l = ok.filter((p) => !j.tried.has(p.id)); if (!l.length) l = ok; if (!l.length) continue;
+      if (j.kind !== 'song' || j.state !== 'queued' || j.until > Date.now()) continue; const ok = on.filter((p) => this.can(p, j)); let l = ok.filter((p) => !j.tried.has(p.id)); if (!l.length) l = ok; if (!l.length) continue;
       const best = l.reduce((a, b) => (at.get(b.id) + this.need(b, j) < at.get(a.id) + this.need(a, j) ? b : a)); if (!at.get(best.id) && !out.has(best.id)) out.set(best.id, j); at.set(best.id, at.get(best.id) + this.need(best, j)); j.plan = best.id;
     }
     return out;
@@ -76,11 +80,13 @@ export class Jobs {
   }
   // Misslyckas en dator får en annan försöka, om det finns någon
   fail(id, by, msg) {
-    const j = this.jobs.get(id); if (!j || !['queued', 'active'].includes(j.state) || (by && !this.owns(id, by))) return; if (j.by) j.tried.add(j.by);
-    if (j.kind === 'song' && j.by && j.tried.size < 3 && [...this.pcs.values()].some((p) => p.name !== undefined && this.up(p) && this.can(p, j) && !j.tried.has(p.id))) { Object.assign(j, { state: 'queued', by: null, pc: null, pct: 0, step: 'Försöker på en annan dator', at: Date.now() }); this.changed(j); this.onPcs(); return this.deal(); }
+    const j = this.jobs.get(id); if (!j || !['queued', 'active'].includes(j.state) || (by && !this.owns(id, by))) return;
+    if (j.kind === 'song' && !j.data.group && NO.test(msg)) { console.log(`YouTube sa nej: ${j.data.title}`); if (this.pcs.has(by)) this.pcs.get(by).asked = Date.now(); if (this.pause(j)) { this.changed(j); this.onPcs(); return this.deal(); } }
+    if (j.by) j.tried.add(j.by);
+    if (j.kind === 'song' && j.by && !NO.test(msg) && j.tried.size < 3 && [...this.pcs.values()].some((p) => p.name !== undefined && this.up(p) && this.can(p, j) && !j.tried.has(p.id))) { Object.assign(j, { state: 'queued', by: null, pc: null, pct: 0, step: 'Försöker på en annan dator', at: Date.now() }); this.changed(j); this.onPcs(); return this.deal(); }
     if (by && this.pcs.has(by)) this.pcs.get(by).asked = Date.now();
     if (j.kind === 'song' && !j.data.group && j.by && !(j.hung > 1) && (!by || /tappade kontakten/.test(msg)) && (j.lost = (j.lost || 0) + 1) < 5) { Object.assign(j, { state: 'queued', by: null, pc: null, pct: 0, step: 'Väntar på en ledig dator', at: Date.now() }); this.changed(j); this.onPcs(); return this.deal(); } // datorn stängdes av eller somnade: försök igen när någon dator är tillbaka
-    j.state = 'failed'; j.step = String(msg).slice(0, 300); j.at = Date.now(); j.no(new Error(j.step)); this.changed(j); this.onPcs();
+    j.state = 'failed'; j.step = plain(msg).slice(0, 300); j.at = Date.now(); j.no(new Error(j.step)); this.changed(j); this.onPcs();
   }
   sweep() {
     const now = Date.now(), was = this.was, on = [...this.pcs.values()].filter((p) => this.up(p)).map((p) => p.id).join(); this.was = on; if (was !== undefined && was !== on) this.onPcs();
