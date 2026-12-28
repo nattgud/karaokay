@@ -11,8 +11,25 @@ API = 'https://lrclib.net/api'
 HEAD = {'User-Agent': 'lyrics-client/1.0'}
 JUNK = re.compile(r'[(\[][^)\]]*(official|video|audio|lyrics?|visuali[sz]er|remaster|musikvideo|h\.?q|hd|4k|live|karaoke|text)[^)\]]*[)\]]', re.I)
 
+KIND = r"\b(live|acoustic|akustisk|unplugged|choir|choral|gospel|k[öo]r(?:version)?|orchestral?|symphonic|orkester|piano|remix|\w+'?s version)\b"
+
+
+def extra(title, name):
+    """Versionen som annars försvinner ur titeln: ('Artist - Låt | Live at Wembley', 'Låt') -> ' (Live at Wembley)'"""
+    if re.search(KIND, ' '.join(re.findall(r'[(\[][^)\]]*[)\]]?', name)), re.I):
+        return ''
+    parts = re.findall(r'[(\[]([^)\]]*)[)\]]', title) + re.split(r'\s+[-–—]\s+|\s*[|•]\s*', re.sub(r'[(\[][^)\]]*[)\]]', '', title))[2:]
+    hit = next((p for p in parts if re.search(KIND, p, re.I)), '')
+    hit = re.sub(r'\b(official|music|video|audio|lyrics?|hd|hq|4k)\b', '', hit, flags=re.I)
+    return f" ({' '.join(hit.split())[:40]})" if hit.strip() else ''
+
 
 def split_title(title, channel=''):
+    artist, name = _split(title, channel)
+    return artist, name + extra(title, name)
+
+
+def _split(title, channel=''):
     """'Artist - Låt (Official Video) | Winner 1991' -> ('Artist', 'Låt')"""
     t = re.sub(r'\s+', ' ', JUNK.sub('', title)).strip(' -|')
     parts = [p.strip(' "\'') for p in re.split(r'\s+[-–—]\s+|\s*[|•]\s*', t) if p.strip(' "\'')]
@@ -199,7 +216,9 @@ def grade(lines, heard, sung):
 def fetch(artist, title, duration, heard, sung=()):
     """Bästa texten som (färdiga rader, träffsäkerhet), eller (None, 0). Flera texter jämförs: många saknar slutet eller upprepade refränger."""
     found = {}
-    for params in ({'track_name': title, 'artist_name': artist} if artist else None, {'q': f'{artist} {title}'.strip()}, {'q': title} if artist else None):
+    plain = re.sub(r'\s*[(\[][^)\]]*' + KIND + r'[^)\]]*[)\]]', '', title, flags=re.I).strip() or title  # texten är oftast densamma i alla versioner
+    names = [title] if plain == title else [title, plain]
+    for params in [p for n in names for p in ({'track_name': n, 'artist_name': artist} if artist else None, {'q': f'{artist} {n}'.strip()}, {'q': n} if artist else None)]:
         if not params or len(found) >= 5:
             continue
         for x in ask(params):

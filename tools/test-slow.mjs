@@ -1,0 +1,10 @@
+// Prövar långsam uppspelning: rätt längd, samma tonhöjd, inga hack och spåren i takt: node tools/test-slow.mjs
+import { Slow } from '../public/js/slow.js';
+let bad = 0; const check = (ok, m) => { if (!ok) bad++; console.log(ok ? '  ok ' : ' FEL ', m); }, SR = 48000, D = 6, N = SR * D, tone = (f) => Float32Array.from({ length: N }, (_, i) => 0.5 * Math.sin((2 * Math.PI * f * i) / SR));
+const run = (tracks, rate, pos = 0) => { const s = new Slow(tracks, SR, rate, pos), out = tracks.map((t) => t.map(() => [])); for (let b; (b = s.next(1)); ) b.forEach((t, i) => t.forEach((c, h) => out[i][h].push(...c))); return out; };
+const pitch = (x) => { let n = 0, a = null, z = 0; for (let i = SR; i < 3 * SR; i++) if (x[i - 1] < 0 && x[i] >= 0) { if (a === null) a = i; else n++; z = i; } return (n * SR) / (z - a); };
+for (const rate of [0.5, 0.75]) { const [[x]] = run([[tone(220)]], rate); check(Math.abs(pitch(x) - 220) < 1, `tonhöjden är densamma i ${rate * 100} %`); check(Math.abs(x.length / SR - D / rate) < 1.1, 'och längden stämmer'); let jump = 0; for (let i = 1; i < 4 * SR; i++) jump = Math.max(jump, Math.abs(x[i] - x[i - 1])); check(jump < 0.03, 'utan hack'); }
+{ const click = new Float32Array(N); for (let k = 1; k < D; k++) for (let i = 0; i < 200; i++) click[k * SR + i] = Math.sin(i / 3) * (1 - i / 200); const [[a], [b]] = run([[click], [click.slice()]], 0.5), on = (x, t) => { let m = 0, p = 0; for (let i = Math.round((t - 0.2) * SR); i < (t + 0.2) * SR; i++) if (Math.abs(x[i]) > m) { m = Math.abs(x[i]); p = i; } return p / SR; };
+  check([1, 2, 3, 4].every((k) => Math.abs(on(a, k / 0.5) - k / 0.5) < 0.05), 'slagen kommer på rätt ställe'); check(a.every((v, i) => v === b[i]), 'och båda spåren är helt i takt'); const [[c]] = run([[click]], 0.5, 1.5); check(Math.abs(on(c, 1) - 1) < 0.05, 'även när man börjar mitt i'); }
+{ const t = performance.now(); new Slow([[tone(220), tone(220)], [tone(330), tone(330)]], SR, 0.5).next(2); const ms = performance.now() - t; check(ms < 500, `två sekunder ljud tar ${ms.toFixed(0)} ms att räkna fram`); }
+console.log(bad ? `${bad} fel` : 'Allt stämmer'); process.exit(bad ? 1 : 0);

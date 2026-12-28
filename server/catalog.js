@@ -1,5 +1,6 @@
 // Genre, årtal, teman och popularitet för låtarna. Deezer och iTunes: gratis, utan nyckel. Bara artist och titel skickas.
 import fs from 'fs';
+import { named, version } from './versions.js';
 
 const DAY = 864e5, wait = (ms) => new Promise((r) => setTimeout(r, ms));
 // Ett tema är låtar som flera olika spellistor med det namnet är överens om
@@ -29,7 +30,7 @@ export class Catalog {
   }
   save() { fs.writeFileSync(`${this.file}.part`, JSON.stringify(this.d)); fs.renameSync(`${this.file}.part`, this.file); }
   // Rätt namn på låten. Det som någon själv har ändrat i redigeraren rörs inte.
-  names(id, s) { const c = this.d.songs[id]; return c?.name && c.src === `${s.artist}|${s.title}` && !this.lib.edited(id) ? c.name : null; }
+  names(id, s) { const c = this.d.songs[id]; return c?.name && c.src === `${s.artist}|${s.title}` && !this.lib.edited(id) ? { ...c.name, title: named(c.name.title, version(s.title)) } : null; } // en körversion ska inte se ut som originalet
   row(r) {
     const c = this.d.songs[r.id] || {}, th = []; if (c.key) for (const k in THEMES) if (this.d.themes[k]?.keys?.includes(c.key)) th.push(THEMES[k][0]);
     if (c.year) th.push(c.year < 1960 ? 'Före 60-talet' : c.year < 2000 ? `${Math.floor(c.year / 10) * 10 - 1900}-tal` : `${Math.floor(c.year / 10) * 10}-tal`); if (r.lang === 'sv') th.push('Svenska låtar');

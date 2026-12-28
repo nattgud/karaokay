@@ -5,7 +5,7 @@ import fs from 'fs';
 import path from 'path';
 import { gunzipSync } from 'zlib';
 import { decode, parse } from '../public/js/ultrastar.js';
-import { fold, split } from './playlist.js';
+import { fold, split, version } from './versions.js';
 
 const PACKS = ['razzertronic/usdx-songs', 'derco0n/UltrastarSongs'], SINGLE = ['Vasil-Pahomov/UltraStarSongs']; // den sista har även ljud och är stor, så där hämtas bara textfilerna
 const get = async (u, max) => { const r = await fetch(u, { headers: { 'user-agent': 'karaokay' }, signal: AbortSignal.timeout(60000) }); if (!r.ok) throw new Error(`${r.status} från ${new URL(u).host}`); const b = Buffer.from(await r.arrayBuffer()); if (b.length > max) throw new Error('Filen är för stor'); return b; };
@@ -36,6 +36,6 @@ export class Ready {
     if (!l.size) throw new Error('Samlingarna var tomma'); const s = [...l.values()].sort((a, b) => a.artist.localeCompare(b.artist, 'sv', { sensitivity: 'base' }) || a.title.localeCompare(b.title, 'sv')), f = path.join(this.dir, 'index.json'); fs.writeFileSync(`${f}.part`, JSON.stringify(s)); fs.renameSync(`${f}.part`, f); this.set(s); return s.length;
   }
   track(id) { return this.by.get(id); }
-  find(artist, title) { return this.keys.get(`${who(artist)}|${main(title)}`) || null; }
+  find(artist, title) { if (version(title)) return null; /* tonerna är originalets */ return this.keys.get(`${who(artist)}|${main(title)}`) || null; }
   text(id) { return this.by.has(id) ? fs.readFileSync(path.join(this.dir, `${id}.txt`), 'utf8') : null; }
 }

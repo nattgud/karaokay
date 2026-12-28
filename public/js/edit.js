@@ -6,11 +6,12 @@ import { lineParts } from './parts.js';
 import { Net } from './net.js';
 import { place } from './align.js';
 import { parse, fit, decode } from './ultrastar.js';
+import { Slow } from './slow.js';
 import * as T from './notes.js';
 const { r3, name } = T;
 const BASE = new URL('.', location.href.split(/[?#]/)[0]).pathname, id = new URLSearchParams(location.search).get('id') || '', cv = $('#roll'), g = cv.getContext('2d'), mp = $('#map'), mg = mp.getContext('2d');
 const KEYS = 46, CH = 26, TOP = 48, FOOT = 26; // pianot till vänster, ackord och tid högst upp, texten längst ner
-let loose = new Set(), s = null, grid = null, edgesOf = null, t = 0, sel = new Set(), undo = [], redo = [], dirty = false, ac = null, ready = null, buf = {}, src = [], gain = {}, playing = false, from = 0, at0 = 0, stopAt = null, loop = null, sung = 0;
+let loose = new Set(), s = null, grid = null, edgesOf = null, t = 0, sel = new Set(), undo = [], redo = [], dirty = false, ac = null, ready = null, buf = {}, src = [], gain = {}, playing = false, from = 0, at0 = 0, stopAt = null, loop = null, sung = 0, rate = 1, slow = null, fed = 0;
 let view = -0.3, top = 72, px = 140, rh = 22, lo = 48, hi = 72, drag = null, follow = true, draw2 = false, clip = null, found = [], ignored = new Set(), cur = -1, over = null, hint = '', touches = new Map(), pinch = null, mapDirty = true, tap = { at: 0 };
 const msg = (m, bad) => toast(m, { bad, key: 'msg' }), mode = () => $('#snap').value, div = () => +mode() || 0, end = (n) => n.t + n.d, clampM = (m) => Math.max(24, Math.min(100, m)), mid = (a) => [...a].sort((x, y) => x - y)[a.length >> 1];
 const state = () => JSON.stringify([s.notes, s.chords, s.lyrics]), change = () => { dirty = true; $('#save').disabled = false; buttons(); };
@@ -38,8 +39,14 @@ const ctx = () => { if (!ac) { ac = new AudioContext(); for (const k of ['backin
 const audio = () => (ready ||= (async () => { ctx(); msg('Laddar ljudet …'); await Promise.all(['backing', 'vocals'].map(async (k) => { const r = await fetch(`${BASE}songs/${id}/${s.files[k]}?v=${s.v || 1}`); if (!r.ok) throw new Error((await r.json().catch(() => null))?.error || 'Ljudet gick inte att hämta'); buf[k] = await ac.decodeAudioData(await r.arrayBuffer()); })); msg(''); })().catch((e) => { ready = null; msg(e.message, true); throw e; }));
 const vol = () => { if (!gain.mel) return; gain.vocals.gain.value = +$('#vv').value; gain.backing.gain.value = +$('#vb').value; gain.mel.gain.value = +$('#vm').value; };
 async function play(a = null, z = null, again = false) { // a–z: spela bara en bit
-  stop(); await audio(); await ac.resume(); if (playing) return; if (a !== null) t = Math.max(0, a); if (t >= s.duration - 0.1) t = 0; from = t; stopAt = z; loop = again ? [t, z] : null; at0 = ac.currentTime + 0.05; src = ['backing', 'vocals'].map((k) => { const n = ac.createBufferSource(); n.buffer = buf[k]; n.connect(gain[k]); n.start(at0, from); return n; }); sung = t - 1e-3; playing = true; follow = true; $('#play').textContent = 'Pausa';
+  stop(); await audio(); await ac.resume(); if (playing) return; if (a !== null) t = Math.max(0, a); if (t >= s.duration - 0.1) t = 0; from = t; stopAt = z; loop = again ? [t, z] : null; at0 = ac.currentTime + 0.05; src = []; slow = null; if (rate < 1) { slow = new Slow(['backing', 'vocals'].map((k) => Array.from({ length: buf[k].numberOfChannels }, (_, c) => buf[k].getChannelData(c))), ac.sampleRate, rate, from); fed = at0 = ac.currentTime + 0.3; feed(); } else src = ['backing', 'vocals'].map((k) => { const n = ac.createBufferSource(); n.buffer = buf[k]; n.connect(gain[k]); n.start(at0, from); return n; }); sung = t - 1e-3; playing = true; follow = true; $('#play').textContent = 'Pausa';
 }
+// Långsamt ljud räknas fram i korta bitar, en liten stund i förväg
+function feed() {
+  while (slow && fed < ac.currentTime + 1.2) { const late = ac.currentTime + 0.02 - fed; if (late > 0) { fed += late; at0 += late; } // en långsam mobil hann inte med: bilden väntar in ljudet
+    const b = slow.next(0.6); if (!b) { slow = null; break; } const n = b[0][0].length; b.forEach((c, i) => { const q = ac.createBuffer(c.length, n, ac.sampleRate); c.forEach((x, h) => q.copyToChannel(x, h)); const o = ac.createBufferSource(); o.buffer = q; o.connect(gain[['backing', 'vocals'][i]]); o.start(fed); o.onended = () => { src = src.filter((y) => y !== o); }; src.push(o); }); fed += n / ac.sampleRate; }
+}
+$('#rate').onchange = (e) => { const p = playing, z = stopAt, l = loop; stop(); rate = +e.target.value; if (p) play(l ? l[0] : t, z, !!l).catch(() => {}); };
 const toggle = () => (playing ? stop() : play()).catch?.(() => {});
 function stop() { if (playing) { playing = false; for (const n of src) try { n.stop(); } catch {} src = []; $('#play').textContent = 'Spela'; } return Promise.resolve(); }
 function tone(m, when, d, out = gain.mel, v0 = 0.4) { const o = ac.createOscillator(), v = ac.createGain(); o.type = 'triangle'; o.frequency.value = 440 * 2 ** ((m + (s.tuning || 0) - 69) / 12); v.gain.setValueAtTime(0, when); v.gain.linearRampToValueAtTime(v0, when + 0.01); v.gain.setValueAtTime(v0, when + Math.max(0.02, d - 0.03)); v.gain.linearRampToValueAtTime(0, when + d); o.connect(v); v.connect(out); o.start(when); o.stop(when + d + 0.02); return o; }
@@ -61,7 +68,7 @@ const least = (u) => (div() ? grid.step(u, div()) : 0.08), length = () => (div()
 const fit2 = (c, k) => { const W = c.clientWidth, H = c.clientHeight, d = devicePixelRatio || 1; if (c.width !== Math.round(W * d) || c.height !== Math.round(H * d)) { c.width = Math.round(W * d); c.height = Math.round(H * d); mapDirty = true; } k.setTransform(d, 0, 0, d, 0, 0); return [W, H]; };
 const box = (c, x, y, w, h, r) => { r = Math.min(r, w / 2, h / 2); c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath(); };
 function tick() {
-  t = from + Math.max(0, ac.currentTime - at0); while (true) { const n = s.notes.find((x) => x.t > sung && x.t < t + 0.15); if (!n) break; sung = n.t; const w = at0 + n.t - from; if (!n.g && w > ac.currentTime - 0.03 && (stopAt === null || n.t < stopAt)) src.push(tone(n.m, Math.max(ac.currentTime, w), n.d)); }
+  if (slow) feed(); t = from + Math.max(0, ac.currentTime - at0) * rate; while (true) { const n = s.notes.find((x) => x.t > sung && x.t < t + 0.15 * rate); if (!n) break; sung = n.t; const w = at0 + (n.t - from) / rate; if (!n.g && w > ac.currentTime - 0.03 && (stopAt === null || n.t < stopAt)) src.push(tone(n.m, Math.max(ac.currentTime, w), n.d / rate)); }
   if (stopAt !== null && t >= stopAt) { if (loop) { const [a, z] = loop; play(a, z, true); } else { stop(); t = from; } } else if (t >= s.duration) stop();
   if (follow && !drag && X(t) > KEYS + (cv.clientWidth - KEYS) * 0.6) { view = t - wide() * 0.6; const n = s.notes.find((x) => !x.g && x.t > t && x.t < t + wide() * 0.4); if (n && (n.m > top - 1 || n.m < top - tall() + 2)) top += (n.m + tall() / 2 - top) * 0.08; hold(); } else if (follow && !drag && X(t) < KEYS) { view = t - wide() * 0.2; hold(); }
 }

@@ -10,7 +10,7 @@ if os.environ.get('KARAOKAY_HOME'):  # modellerna ska ligga i samma mapp som all
 import requests
 import yt_dlp
 from files import serve
-from lyrics import find, split_title
+from lyrics import extra, find, split_title
 
 URL = os.environ.get('KARAOKAY_URL', 'http://localhost:3200').rstrip('/')
 KEY = os.environ.get('WORKER_KEY', '')
@@ -159,7 +159,7 @@ def song(job, tmp, progress):
         src = os.path.join(tmp, files[0])
         artist, title = split_title(i.get('title') or job['title'], i.get('channel') or '')
         if i.get('track') and i.get('artist'):
-            artist, title = i['artist'], i['track']
+            artist, title = i['artist'], i['track'] + extra(i.get('title') or '', i['track'])
         meta.update(title=title, artist=artist, image=f"https://i.ytimg.com/vi/{job['yt']}/mqdefault.jpg")
     else:
         meta['artist'], meta['title'] = split_title(job['title'])
