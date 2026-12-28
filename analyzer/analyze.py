@@ -186,6 +186,16 @@ def beats_and_chords(harm, mix, notes):
     if len(beats) < 4:
         bpm = bpm or 100.0
         beats = np.arange(0, dur, 60 / bpm)
+    paced = False
+    try:  # följ med när tempot ändras
+        import pace
+        new = pace.beats(full, beats)
+        paced = True
+        if new is not None:
+            beats, bpm = new, pace.speed(new)
+            print(f'Tempot ändras under låten: {pace.change(new):.0%}')
+    except Exception as e:  # utan modellen gäller den vanliga takten
+        print('Taktmodellen gick inte att köra:', e)
     chroma = librosa.feature.chroma_cqt(y=y, sr=22050, tuning=tuning, hop_length=512)
     edges = np.unique(np.concatenate([[0.0], beats, [dur]]))
     edges = edges[np.concatenate([[True], np.diff(edges) > 0.05])]
@@ -237,7 +247,7 @@ def beats_and_chords(harm, mix, notes):
             chords[-1]['d'] = round(b - chords[-1]['t'], 3)
         else:
             chords.append({'t': round(a, 3), 'd': round(b - a, 3), 'name': lab[p][0], 'pcs': lab[p][1]})
-    return bpm, [round(float(b), 3) for b in beats], {'name': f'{NAMES[root]} {mode}', 'pcs': [int(s) for s in scale]}, chords, chroma.mean(1), tuning, full
+    return bpm, [round(float(b), 3) for b in beats], {'name': f'{NAMES[root]} {mode}', 'pcs': [int(s) for s in scale]}, chords, chroma.mean(1), tuning, full, paced
 
 
 def contour(midi):
@@ -270,7 +280,7 @@ def analyze(src, out, meta, progress=lambda step, pct: None):
     notes = to_notes(midi, tuning)
     if sum(n['d'] for n in notes) < 5:
         raise RuntimeError('Hittade ingen sång i låten. Välj en version med sång, inte en karaokeversion.')
-    bpm, beats, key, chords, chroma, tune, full = beats_and_chords(harm, x, notes)
+    bpm, beats, key, chords, chroma, tune, full, paced = beats_and_chords(harm, x, notes)
     progress('Lyssnar på ackorden', 80)
     try:
         chords = harmony.chords(full, np.array(beats), dur, tune, chords)
@@ -325,7 +335,7 @@ def analyze(src, out, meta, progress=lambda step, pct: None):
     pcm16k(back, os.path.join(out, 'ref_b.pcm'))
     pcm16k(voc, os.path.join(out, 'ref_v.pcm'))
     song = {**meta, 'v': int(time.time()), 'lyrics': text, 'textSource': source, 'heard': heard, 'lang': lang, 'duration': round(dur, 3), 'bpm': round(bpm, 1), 'tuning': round(tuning, 3), 'key': key, 'beats': beats, 'chords': chords, 'notes': notes,
-            'contour': contour(midi), **({'lead': 1, 'ear': ear} if alone else {}),  # ear: för att hitta growl
+            'contour': contour(midi), **({'lead': 1, 'ear': ear} if alone else {}), **({'pace': 1} if paced else {}),  # ear: för att hitta growl
             'files': {'backing': 'backing.ogg', 'vocals': 'vocals.ogg'}}
     with open(os.path.join(out, 'song.json'), 'w', encoding='utf8') as f:
         json.dump(song, f, ensure_ascii=False)

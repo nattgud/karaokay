@@ -61,7 +61,13 @@ export class Library {
   }
   touched(id, s) { if (!this.edited(id)) return false; if (s.notes.some((n) => n.e)) return true; const o = JSON.parse(fs.readFileSync(path.join(this.dir, id, 'original.json'), 'utf8')).notes; return o.length !== s.notes.length || o.some((n, i) => n.m !== s.notes[i].m || Math.abs(n.t - s.notes[i].t) > 0.002); }
   old() {
-    this.skip ||= new Set(); for (const id of this.ids()) { if (this.skip.has(id) || id === 'demo') continue; const s = this.raw(id); if (!s || s.lead || !s.contour || !s.key?.pcs || this.touched(id, s)) { this.skip.add(id); continue; } return { id, v: s.v, title: s.title, tuning: s.tuning || 0, pcs: s.key.pcs, heard: s.heard || [], lyrics: s.lyrics || [] }; } return null;
+    this.skip ||= new Set(); for (const id of this.ids()) { if (this.skip.has(id) || id === 'demo') continue; const s = this.raw(id); if (!s || s.lead || !s.contour || !s.key?.pcs || this.touched(id, s)) { this.skip.add(id); continue; } return { id, v: s.v, title: s.title, tuning: s.tuning || 0, pcs: s.key.pcs, heard: s.heard || [], lyrics: s.lyrics || [] }; }
+    // Därefter takten i låtar från innan den kunde följa med när tempot ändras. Tonerna rörs inte, så det gäller även låtar som ändrats i redigeraren.
+    for (const id of this.ids()) { if (this.skip.has(`takt ${id}`) || id === 'demo') continue; const s = this.raw(id); if (!s || s.pace || !(s.beats?.length > 15)) { this.skip.add(`takt ${id}`); continue; } return { kind: 'pace', id, v: s.v, title: s.title, beats: s.beats }; } return null;
+  }
+  pace(id, b) {
+    this.skip ||= new Set(); const s = this.raw(id); if (!s || b.v !== s.v) return false; this.skip.add(`takt ${id}`); if (b.error) return false; const l = b.beats, fresh = l !== undefined; if (fresh && !(Array.isArray(l) && l.length > 15 && l.length < 4000 && Number.isFinite(b.bpm) && b.bpm >= 20 && b.bpm <= 400 && l.every((x, i) => Number.isFinite(x) && x >= 0 && x <= s.duration + 1 && (!i || x > l[i - 1])))) return false;
+    for (const f of ['song.json', 'original.json']) { const p = path.join(this.dir, id, f); if (!fs.existsSync(p)) continue; const x = JSON.parse(fs.readFileSync(p, 'utf8')); fs.writeFileSync(`${p}.part`, JSON.stringify({ ...x, ...(fresh && { beats: l, bpm: b.bpm }), pace: 1 })); fs.renameSync(`${p}.part`, p); } return fresh;
   }
   retune(id, b) {
     this.skip ||= new Set(); const s = this.raw(id); if (!s || b.v !== s.v) return false; this.skip.add(id); if (b.error || this.touched(id, s)) return false; const n = (x, a, z) => Number.isFinite(x) && x >= a && x <= z, r = (x) => Math.round(x * 1000) / 1000, D = s.duration + 1, sum = (l) => l.reduce((a, x) => a + x.d, 0);

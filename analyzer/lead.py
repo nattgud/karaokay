@@ -14,21 +14,26 @@ _net, _lock = None, threading.Lock()
 
 def ensure_model():
     """Hämtar modellen första gången (204 MB)"""
-    if os.path.exists(MODEL):
+    fetch(URL, SHA, MODEL, 'modellen som hittar huvudsångaren (204 MB)')
+
+
+def fetch(url, sha, path, what):
+    """Hämtar en modell en enda gång och ser till att det är rätt fil"""
+    if os.path.exists(path):
         return
     import requests
-    os.makedirs(os.path.dirname(MODEL), exist_ok=True)
-    print('Hämtar modellen som hittar huvudsångaren (204 MB) ...')
-    h, part = hashlib.sha256(), MODEL + '.part'
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    print(f'Hämtar {what} ...')
+    h, part = hashlib.sha256(), path + '.part'
     try:
-        with requests.get(URL, stream=True, timeout=60) as r, open(part, 'wb') as f:
+        with requests.get(url, stream=True, timeout=60) as r, open(part, 'wb') as f:
             r.raise_for_status()
             for c in r.iter_content(1 << 20):
                 h.update(c)
                 f.write(c)
-        if h.hexdigest() != SHA:
+        if h.hexdigest() != sha:
             raise RuntimeError('Modellen är inte den väntade')
-        os.replace(part, MODEL)
+        os.replace(part, path)
     finally:
         if os.path.exists(part):
             os.remove(part)

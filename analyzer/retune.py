@@ -25,9 +25,15 @@ def tones(vocals, backing, tuning, pcs, heard, lyrics):
     return {'notes': notes, 'contour': contour(midi)}
 
 
+def pace(vocals, backing, beats):
+    """Ger { beats, bpm } om tempot ändras under låten, annars tomt"""
+    from pace import again
+    return again(vocals, backing, beats)
+
+
 class Retune:
     def __init__(self, lib, idle):
-        self.lib, self.idle, self.make = lib, idle, tones
+        self.lib, self.idle, self.make, self.beat = lib, idle, tones, pace
 
     def step(self, url, head):
         """Räknar om en låt. Ger True om det kan finnas fler."""
@@ -37,18 +43,18 @@ class Retune:
         s = r.json()
         if not s:
             return False
-        out = {'id': s['id'], 'v': s['v']}
+        out = {'id': s['id'], 'v': s['v'], **({'kind': s['kind']} if s.get('kind') else {})}
         d = self.lib.folder(s['id'])
         files = [os.path.join(d or '', f) for f in ('vocals.ogg', 'backing.ogg')]
         if not d or not all(os.path.isfile(f) for f in files):
             out['error'] = 'Ljudet saknas'
         else:
-            print(f"Förfinar tonerna i {s['title']} ...")
+            print(f"{'Kontrollerar takten' if s.get('kind') else 'Förfinar tonerna'} i {s['title']} ...")
             late = threading.Timer(1800, self.stuck, (url, head, out))
             late.daemon = True
             late.start()
             try:
-                out.update(self.make(*files, s['tuning'], s['pcs'], s['heard'], s['lyrics']))
+                out.update(self.beat(*files, s['beats']) if s.get('kind') else self.make(*files, s['tuning'], s['pcs'], s['heard'], s['lyrics']))
             except requests.RequestException:  # modellen gick inte att hämta: försök igen senare
                 raise
             except Exception as e:
@@ -63,7 +69,7 @@ class Retune:
         """Hoppar över låten och startar om programmet"""
         print('Tonerna tog orimligt lång tid - startar om', flush=True)
         try:
-            requests.post(f'{url}/worker/retuned', json={'id': out['id'], 'v': out['v'], 'error': 'Tog för lång tid'}, headers=head, timeout=60)
+            requests.post(f'{url}/worker/retuned', json={'id': out['id'], 'v': out['v'], 'kind': out.get('kind'), 'error': 'Tog för lång tid'}, headers=head, timeout=60)
         finally:
             os._exit(75)
 
