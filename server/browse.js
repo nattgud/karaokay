@@ -1,6 +1,6 @@
 // Bläddra bland låtar: genre, tema, årtionde, språk eller fria ord. Låtarna är de som flest öppna spellistor hos Deezer är överens om (gratis, utan nyckel).
 import fs from 'fs';
-import { THEMES, bare, norm } from './catalog.js';
+import { THEMES, bare, choose, norm } from './catalog.js';
 
 const DAY = 864e5, MOST = 300, wait = (ms) => new Promise((r) => setTimeout(r, ms)), JUNK = /karaoke|tribute|made famous|in the style of|instrumental|sped up|slowed|nightcore|cover version/i;
 const T = (name, ...q) => ({ name, q });
@@ -39,6 +39,12 @@ export class Browse {
     const l = [...m.values()].sort((a, b) => b.n - a.n || b.r - a.r), sure = l.filter((x) => x.n >= 2), tracks = (sure.length >= 20 ? sure : l).slice(0, MOST).map((x) => x.t); if (!tracks.length) throw new Error('Hittade inga låtar. Prova ett annat ord.');
     const more = sure.length >= 20 && n ? l.filter((x) => x.n < 2 || sure.indexOf(x) >= MOST).map((x) => x.t).filter((t) => this.ready?.find(t.artist, t.title)).slice(0, 150) : []; // låtar med färdiga toner får vara med även när bara en lista nämner dem
     this.d[k] = { at: Date.now(), name, tracks: [...tracks, ...more] }; const words = Object.keys(this.d).filter((x) => x.startsWith('ord ')).sort((a, b) => this.d[a].at - this.d[b].at); for (const x of words.slice(0, -100)) delete this.d[x]; this.save(); return this.d[k];
+  }
+  // Adressen till ett smakprov på en halv minut. Den gäller en kvart, så den hämtas först när någon trycker på Lyssna.
+  async clip(t) {
+    this.clips ||= new Map(); const old = this.clips.get(t.id); if (old && Date.now() - old.at < 5 * 6e4) return old.url; let url = ''; const good = (x) => (/^https:\/\/[\w.-]+\.dzcdn\.net\//.test(x?.preview) ? x.preview : ''), n = /^dz-(\d+)$/.exec(t.id)?.[1];
+    if (n) url = good(await this.get(`https://api.deezer.com/track/${n}`)); if (!url) url = choose((await this.ask('search', { q: `${t.artist.split(',')[0]} ${bare(t.title)}`, limit: 25 })).filter(good).map((x) => ({ title: x.title, artist: x.artist?.name, pop: x.rank, preview: x.preview })), t.title, t.artist.split(',')[0])?.preview || '';
+    if (this.clips.size > 500) this.clips.clear(); this.clips.set(t.id, { at: Date.now(), url }); return url;
   }
   // Hämtar menyn i förväg, så att det går direkt att bläddra
   async warm(rest = 3000) { for (const id in ALL) { if (Date.now() - (this.d[id]?.at || 0) < 30 * DAY) continue; try { await this.open(id); } catch (e) { console.log(`Bläddra: ${ALL[id].name}: ${e.message}`); } await wait(rest); } }

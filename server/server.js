@@ -65,6 +65,10 @@ app.get('/songs/:id/:file', async (q, r) => {
   if (lib.has(q.params.id)) try { await store.need(q.params.id); } catch (e) { return r.status(503).json({ error: e.message }); }
   r.sendFile(lib.path(q.params.id, q.params.file), { maxAge: q.query.v ? '30d' : 0, dotfiles: 'allow' }, (e) => { if (e && !r.headersSent) r.sendStatus(404); });
 });
+app.get('/preview/:id', async (q, r) => { // Lyssna på en låt som inte finns i spelet än
+  if (!full(q.headers) && !lobby.keyOk(q.query.k)) return r.sendStatus(403); const t = lobby.lists.track(q.params.id); r.set('Cache-Control', 'no-store'); if (!t) return r.sendStatus(404);
+  const u = await browse.clip(t).catch(() => ''); if (u) r.redirect(302, u); else r.sendStatus(404);
+});
 app.put('/songs/:id', express.json({ limit: '3mb' }), (q, r) => {
   if (!full(q.headers)) return r.sendStatus(403);
   try { const s = lib.edit(q.params.id, q.body || {}); lobby.retext(q.params.id); io.emit('library', lib.list()); r.json({ ok: true, v: s.v }); } catch (e) { r.status(400).json({ error: e.message }); }
