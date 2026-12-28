@@ -5,7 +5,8 @@ import path from 'path';
 const sha = (x) => crypto.createHash('sha256').update(x).digest('hex'), ABC = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', HOUR = 3600e3;
 
 export class Computers {
-  constructor(file, src) { this.file = file; this.src = src; this.codes = new Map(); this.tries = []; try { this.d = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { this.d = {}; } this.d.list ||= []; this.d.speed ||= {}; this.d.keep ||= {}; }
+  constructor(file, src) { this.file = file; this.src = src; this.codes = new Map(); this.tries = []; try { this.d = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { this.d = {}; } this.d.list ||= []; if (this.d.pace !== 2) Object.assign(this.d, { speed: {}, pace: 2 }); this.d.speed ||= {}; // farten lärdes in fel förut, så alla börjar om från sitt eget prov
+    this.d.keep ||= {}; }
   save() { fs.writeFileSync(`${this.file}.part`, JSON.stringify(this.d), { mode: 0o600 }); fs.renameSync(`${this.file}.part`, this.file); }
   shares(id) { return !!this.d.group?.on && !this.d.keep?.[id]; }
   get speeds() { return { share: (id) => this.shares(id), get: (id) => this.d.speed[id] || null, set: (id, v) => { this.d.speed[id] = Math.round(v * 1000) / 1000; this.save(); } }; }

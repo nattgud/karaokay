@@ -204,7 +204,8 @@ def handle(job):
         while not stop.wait(15):
             faulthandler.dump_traceback_later(600, exit=True)  # står hela programmet still avslutas det ändå
             try:
-                ok = post(job['id'], 'progress', step=state[0], pct=state[1])['ok']
+                g = smi() if me['gpu'] else None  # visar i serverns logg om ett spel har tagit grafikkortets minne
+                ok = post(job['id'], 'progress', step=state[0], pct=state[1], free=g[2] if g else None)['ok']
             except (requests.RequestException, ValueError):
                 continue
             if not ok and not stop.wait(60):  # servern har tagit låten, men analysen kommer inte loss själv
