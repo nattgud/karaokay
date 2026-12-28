@@ -11,7 +11,7 @@ import { Match, makeRef } from './match.js';
 import { LEVELS } from './score.js';
 import { sigOf } from './learn.js';
 import { simplify } from './simplify.js';
-import { Playlists, query, rank } from './playlist.js';
+import { Playlists, query, rank, tell } from './playlist.js';
 
 const LETTERS = 'ABCDEFGHJKLMNPRSTUVXYZ', COLORS = ['#ff4d6d', '#2ec4ff', '#ffd23f', '#5ee08a', '#c77dff', '#ff9f1c', '#f15bb5', '#9bf6ff'];
 export const MAX_PLAYERS = 8;
@@ -124,7 +124,7 @@ export class Lobby {
     on('top', (d) => ({ top: this.scores.top(String(d.id)) }));
     on('mic', (d) => { s.data.player.mic = !!d.on; s.data.player.ext = !!d.ext; const r = room(); r.sync(); r.tryGo(); });
     on('set', (d) => { const r = host(); if (r.phase !== 'lobby') return; if ('guide' in d) r.guide = [0, 0.25, 0.6].includes(d.guide) ? d.guide : 0; if ('rec' in d) r.rec = !!d.rec; r.sync(); });
-    on('search', async (d) => { may(); const q = text(d.q, 120); if (!q) throw new Error('Skriv något att söka efter'); if (!this.jobs.online) throw new Error('Analysdatorn är inte igång'); if (s.data.searching) throw new Error('Vänta på förra sökningen'); s.data.searching = true; try { return { hits: await this.jobs.add('search', { q }).done }; } finally { s.data.searching = false; } });
+    on('search', async (d) => { may(); const q = text(d.q, 120); if (!q) throw new Error('Skriv något att söka efter'); if (!this.jobs.online) throw new Error('Analysdatorn är inte igång'); if (s.data.searching) throw new Error('Vänta på förra sökningen'); s.data.searching = true; try { return { hits: (await this.jobs.add('search', { q }).done).map(tell) }; } finally { s.data.searching = false; } });
     // Spellistor: en låt görs i ordning först när någon väljer den
     const lists = () => ({ lists: this.lists.view(this.lib.list()) }), space = () => { if (!this.jobs.free) throw new Error('Kön är full. Välj fler när en låt är klar.'); };
     on('lists', () => { room(); return lists(); });
@@ -136,7 +136,7 @@ export class Lobby {
     on('list-drop', (d) => { if (!s.data.full) throw new Error('Det kräver att du är inloggad'); this.lists.drop(String(d.id)); return lists(); });
     on('track', async (d) => {
       may(); const t = this.lists.track(String(d.id)); if (!t) throw new Error('Låten finns inte i spellistan'); if (!this.jobs.online) throw new Error('Analysdatorn är inte igång'); space();
-      let yt = /^[\w-]{11}$/.test(d.yt || '') ? d.yt : null; if (!yt) { if (s.data.searching) throw new Error('Vänta på förra sökningen'); s.data.searching = true; try { const { hits, best } = rank(t, await this.jobs.add('search', { q: query(t) }).done); if (!best) return { hits: hits.filter((h) => h.p > 0).slice(0, 5) }; yt = best.yt; } finally { s.data.searching = false; } space(); }
+      let yt = /^[\w-]{11}$/.test(d.yt || '') ? d.yt : null; if (!yt) { if (s.data.searching) throw new Error('Vänta på förra sökningen'); s.data.searching = true; try { const { hits, best } = rank(t, await this.jobs.add('search', { q: query(t) }).done); if (!best) return { hits: hits.filter((h) => h.p > 0).slice(0, 5).map(tell) }; yt = best.yt; } finally { s.data.searching = false; } space(); }
       const songId = `yt-${yt}`; this.lists.set(t.id, songId); if (this.lib.has(songId)) return { songId }; this.jobs.add('song', { songId, yt, title: `${t.artist.split(',')[0]} - ${t.title}`.slice(0, 100), list: true, us: t.ready ? t.id : this.lists.ready?.find(t.artist, t.title)?.id }); return { songId, queued: true };
     });
     on('import', (d) => { may(); if (!/^[\w-]{11}$/.test(d.yt || '')) throw new Error('Ogiltig låt'); const songId = `yt-${d.yt}`; if (this.lib.has(songId)) return { songId }; space(); this.jobs.add('song', { songId, yt: d.yt, title: text(d.title, 100) }); return { songId, queued: true }; });

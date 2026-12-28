@@ -158,7 +158,7 @@ Alla behöver inte en egen mobil. En räcker till hela sällskapet.
 
 ## Funktioner
 
-- Sök på YouTube från mobilen eller ladda upp en fil. Välj en version med sång.
+- Sök på YouTube från mobilen eller ladda upp en fil. Välj en version med sång. Varje träff visar kanal, längd, visningar och om det är till exempel en livespelning eller karaokeversion. Tryck på Lyssna för att höra den innan du väljer.
 - Melodin mäts med två oberoende metoder, [RMVPE](https://github.com/Dream-High/RMVPE) och [SwiftF0](https://github.com/lars76/swift-f0). Bara toner som båda hör ger poäng.
 - Sångtext från [LRCLIB](https://lrclib.net) (gratis, ingen nyckel). Artist och titel skickas dit. Texten tidsätts ord för ord med det Whisper hör i låten, och finns ingen text som stämmer används Whispers egen. Flera utgåvor av texten jämförs, och den som täcker mest av sången vinner. Det som hörs tydligt men saknas i texten läggs till.
 - Spara din egen sång: tryck **Spara din sång** efter låten. Mobilen blandar din röst med musiken till en ljudfil som du kan lyssna på, spara eller dela. Det går i tio minuter. Rösten finns bara i mobilens minne och skickas ingenstans för det här.

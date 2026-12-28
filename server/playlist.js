@@ -11,6 +11,10 @@ export function split(title) {
 }
 export function query(t) { const s = split(t.title), v = s.kinds.length ? ` ${s.tail}` : ''; return `${t.artist.split(',')[0]} ${s.core}${v}`.slice(0, 120); }
 
+// Det som är bra att veta innan man väljer en video: står det i titeln att det är något annat än den vanliga inspelningen?
+const WORDS = { live: 'Live', acoustic: 'Akustisk', remix: 'Remix', demo: 'Demo', cover: 'Någon annan sjunger', karaoke: 'Karaoke, ofta utan sång', odd: 'Ändrad version' };
+export const tell = (h) => ({ ...h, tags: kinds(fold(h.title)).map((k) => WORDS[k]) });
+
 // 0–1: hur säkert träffen är samma inspelning
 export function score(t, h) {
   const s = split(t.title), core = fold(s.core), title = fold(h.title), chan = fold(h.channel), artists = t.artist.split(',').map(fold).filter(Boolean); if (!h.duration || h.duration > 600) return 0;

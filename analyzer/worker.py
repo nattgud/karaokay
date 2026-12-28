@@ -141,7 +141,7 @@ def stubborn(send):
 def search(q):
     with yt_dlp.YoutubeDL({**OPTS, 'extract_flat': True}) as y:
         res = y.extract_info(f'ytsearch12:{q}', download=False)
-    return [{'yt': e['id'], 'title': e.get('title') or '', 'channel': e.get('channel') or e.get('uploader') or '', 'duration': e.get('duration') or 0,
+    return [{'yt': e['id'], 'title': e.get('title') or '', 'channel': e.get('channel') or e.get('uploader') or '', 'duration': e.get('duration') or 0, 'views': e.get('view_count') or 0, 'real': bool(e.get('channel_is_verified')),
              'image': f"https://i.ytimg.com/vi/{e['id']}/mqdefault.jpg"} for e in res.get('entries', []) if e and re.fullmatch(r'[\w-]{11}', e.get('id', ''))]
 
 

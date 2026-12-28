@@ -2,9 +2,10 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { Playlists, query, rank, read, split } from '../server/playlist.js';
+import { Playlists, query, rank, read, split, tell } from '../server/playlist.js';
 let bad = 0; const check = (ok, m) => { if (!ok) bad++; console.log(ok ? '  ok ' : ' FEL ', m); }, h = (title, channel, duration) => ({ yt: title, title, channel, duration }), T = (title, artist, duration) => ({ title, artist, duration }), best = (t, l) => rank(t, l).best?.yt;
 const L = [h('Band - Sången (Live at Wembley)', 'Band', 262), h('Band - Sången (Official Video)', 'BandVEVO', 243), h('Sången', 'Band - Topic', 240), h('Sången (Karaoke Version) Band', 'Sing King', 240), h('Band - Sången (Cover by Kim)', 'Kim', 240), h('Band - Sången sped up', 'x', 200)];
+check(tell({ title: 'Band - Sången (Official Video)' }).tags.length === 0 && tell({ title: 'Sången (Karaoke Version)' }).tags[0].startsWith('Karaoke') && tell({ title: 'Sången (Live, Acoustic)' }).tags.join() === 'Live,Akustisk', 'det som skiljer en video från originalet märks ut');
 check(best(T('Sången - Remastered 2011', 'Band', 240), L) === 'Sången', 'studio väljs för en studiolåt'); check(best(T('Sången - Live at Wembley', 'Band', 261), L) === L[0].title, 'live väljs för en livelåt');
 check(best(T('Sången - Live in Paris', 'Band', 262), L) === undefined, 'fel konsert är osäker'); check(best(T('Sången', 'Band', 240), L.slice(3)) === undefined && best(T('Sången - Live', 'Band', 261), L.slice(1)) === undefined, 'fel version väljs aldrig av sig själv'); check(best(T('Live Forever', 'Band', 200), [h('Band - Live Forever', 'Band', 201)]) !== undefined, 'ordet live i själva titeln förvirrar inte');
 check(best(T('Sången', 'Band', 240), [h('Annan - Sången', 'Annan', 240)]) === undefined, 'samma titel med en annan artist är osäker'); check(best(T('Café & Été (feat. Kim)', 'Zoë, Kim', 200), [h('Zoe - Cafe and Ete ft. Kim', 'x', 203)]) !== undefined, 'accenter och gäster går bra');
