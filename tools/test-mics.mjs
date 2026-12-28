@@ -6,14 +6,14 @@ import path from 'path';
 import { io } from 'socket.io-client';
 import { demoSong, demoAudio, down } from '../server/demo.js';
 import { roomIR, convolve, voice, tvStream, mix, delay, toPcm, rng } from './sim.mjs';
-const RATE = 16000, PORT = 3288, dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kmics-')), wait = (ms) => new Promise((r) => setTimeout(r, ms)), socks = []; let bad = 0; const check = (ok, m) => { if (!ok) bad++; console.log(ok ? '  ok ' : ' FEL ', m); };
+const RATE = 16000, PORT = 20000 + (process.pid % 20000), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kmics-')), wait = (ms) => new Promise((r) => setTimeout(r, ms)), socks = []; let bad = 0; const check = (ok, m) => { if (!ok) bad++; console.log(ok ? '  ok ' : ' FEL ', m); };
 const srv = spawn(process.execPath, ['server/server.js'], { env: { ...process.env, PORT, HTTPS_PORT: '', DEMO: '1', DATA_DIR: dir, SITE_PASSWORD: '', WORKER_KEY: '', GROUP: '' }, stdio: ['ignore', 'pipe', 'inherit'] }); await new Promise((r) => srv.stdout.once('data', r));
 const conn = () => { const s = io(`http://localhost:${PORT}`, { transports: ['websocket'], forceNew: true, reconnection: false }); socks.push(s); s.on('room', (r) => { s.room = r; }); return s; }, call = (s, e, d) => new Promise((r) => s.emit(e, d, r)), P = (s, id) => s.room.players.find((p) => p.id === id);
-const song = demoSong(), { back } = demoAudio(song), PRE = 5, LEN = Math.round((PRE + 22) * RATE), r = rng(9), noise = Float32Array.from({ length: LEN }, () => r() * 0.003), LAG = 0.15, room = delay(convolve(tvStream(down(back), PRE, LEN), roomIR()), LAG);
+const song = demoSong(), { back } = demoAudio(song), PRE = 5, SUNG = 14, AHEAD = 16, LEN = Math.round((PRE + SUNG) * RATE), r = rng(9), noise = Float32Array.from({ length: LEN }, () => r() * 0.003), LAG = 0.15, room = delay(convolve(tvStream(down(back), PRE, LEN), roomIR()), LAG);
 const SING = toPcm(mix([room.slice(0, LEN), 0.3], [noise, 1], [delay(voice(song.notes, LEN, PRE), LAG), 1])), QUIET = toPcm(mix([room.slice(0, LEN), 0.3], [noise, 1]));
-// Sjunger låten i realtid. feeds: [mobil, ljud]
+// Sjunger början av låten. Den räknas som startad för AHEAD sekunder sedan, så att nästan allt ljud kan skickas på en gång. feeds: [mobil, ljud]
 async function sing(host, tv, feeds) {
-  let res; host.on('room', (x) => { if (x.phase === 'result') res = x; }); tv.on('load', (d) => tv.emit('tvReady', { run: d.run })); const go = new Promise((ok) => tv.on('go', (d) => ok(d.run))), st = await call(host, 'start'); if (!st.ok) throw new Error(st.error); const run = await go, t0 = Date.now() + PRE * 1000; tv.emit('started', { run, t0 }); await wait(100);
+  let res; host.on('room', (x) => { if (x.phase === 'result') res = x; }); tv.on('load', (d) => tv.emit('tvReady', { run: d.run })); const go = new Promise((ok) => tv.on('go', (d) => ok(d.run))), st = await call(host, 'start'); if (!st.ok) throw new Error(st.error); const run = await go, t0 = Date.now() + (PRE - AHEAD) * 1000; tv.emit('started', { run, t0 }); await wait(100);
   for (let i = 0; i < LEN - 640;) { const now = ((Date.now() - t0) / 1000 + PRE) * RATE; for (; i + 640 <= now && i < LEN - 640; i += 640) for (const [s, pcm] of feeds) s.emit('a', i, t0 + (i / RATE - PRE) * 1000, Buffer.from(pcm.slice(i, i + 640).buffer)); await wait(20); }
   await wait(300); tv.emit('ended', { run }); for (let i = 0; i < 200 && !res; i++) await wait(100); await wait(200); return res;
 }
@@ -42,5 +42,6 @@ async function three() {
   for (const [o, ms, n] of [[a, 210, 'extern mikrofon som aldrig hör TV:n'], [b, 200, 'Bluetooth-mikrofon som hör TV:n svagt'], [c, 100, 'snabbare Bluetooth-mikrofon än väntat']]) check(o.p?.pct > 75 && Math.abs(o.p.delay - ms) < 50, `${n}: ${o.p?.pct} %, uppmätt ${o.p?.delay} ms (rätt: ${ms}), bilden väntar ${o.lag} s`);
   console.log(`      (utan stödet för externa mikrofoner: ${d.p?.pct} %)`);
 }
+setTimeout(() => { console.log(' FEL  testet hängde sig och avbröts efter en minut'); srv.kill(); process.exit(1); }, 60000).unref();
 try { await Promise.all([one(), two(), three()]); } catch (e) { bad++; console.log(' FEL ', e); } finally { socks.forEach((s) => s.close()); srv.kill(); await wait(300); fs.rmSync(dir, { recursive: true, force: true }); }
 console.log(bad ? `${bad} fel` : 'Allt stämmer'); process.exit(bad ? 1 : 0);

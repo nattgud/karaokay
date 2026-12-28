@@ -177,7 +177,7 @@ Alla behöver inte en egen mobil. En räcker till hela sällskapet.
 
 ## Utveckla
 
-`npm test` kör alla tester. Vill du köra analysen direkt från projektmappen:
+`npm test` kör testerna för det som har ändrats sedan de senast gick igenom, och `npm test -- --all` kör alla. Vill du köra analysen direkt från projektmappen:
 
 ```
 py -3.13 -m venv analyzer/.venv
@@ -249,7 +249,8 @@ TV:n spelar ett svagt klockspel före låten. Servern letar upp det i varje mobi
 ## Testa
 
 ```
-npm test                                  # ljudkedjan i ett simulerat rum, och hela flödet över nätet
+npm test                                  # det som har ändrats: ljudkedjan i ett simulerat rum, och hela flödet över nätet
+npm test -- --all                         # alla tester
 node tools/song-check.mjs <låt-id>        # låter originalsångaren sjunga en analyserad låt
 node tools/test-score.mjs [låt-id]         # testar poängreglerna och kända sätt att fuska
 node tools/replay.mjs <mapp>   # räknar om poängen för en inspelning i Karaokay-inspelningar
