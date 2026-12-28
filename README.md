@@ -166,6 +166,7 @@ Alla behöver inte en egen mobil. En räcker till hela sällskapet.
 - Låtarna ligger under teman, genre och artist, med det mest populära först.
 - Solo eller duett. I en duett turas sångarna om och sjunger refrängen ihop. Vem som sjunger vilken rad går att ändra i redigeraren.
 - Låtkö som alla kan fylla på, tre svårighetsgrader, topplista per låt och kvällens ställning.
+- Bläddra under Lägg till: välj genre, tema, årtionde eller språk, eller skriv en artist, en låt eller en stämning. Listorna byggs av det som flest öppna spellistor hos Deezer är överens om (gratis, utan nyckel; bara sökordet skickas).
 - Färdiga toner: en lista med nästan 800 låtar där melodi och text redan är skrivna för hand (öppna UltraStar-samlingar på GitHub, hämtas automatiskt). Tryck på en låt, så hittar spelet videon på YouTube och passar in tonerna. Samma toner används när låten läggs till på annat sätt, om de stämmer med sången.
 - Spotify-spellista: klistra in länken till en offentlig spellista. Tryck på en låt när någon vill sjunga den, så hittar spelet samma version på YouTube, live eller studio. Låtarna visas 20 per sida. Länken ger högst 100 låtar. Är listan längre: markera alla låtar i Spotify på datorn (Ctrl+A), kopiera (Ctrl+C) och klistra in dem i spelet, så hämtas resten. Högst 1000 låtar.
 - Lägg till en hel mapp från en dator: välj en mapp med ljudfiler, gärna med UltraStar-filer bredvid. Spelet parar ihop dem, hoppar över det som redan finns och gör i ordning låtarna en efter en.

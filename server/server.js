@@ -16,6 +16,7 @@ import { Computers } from './computers.js';
 import { MAX, Member, cap, hub } from './group.js';
 import { Jobs } from './jobs.js';
 import { Learn } from './learn.js';
+import { Browse } from './browse.js';
 import { Ready } from './ready.js';
 import { Lobby } from './rooms.js';
 import { Scores } from './scores.js';
@@ -152,7 +153,7 @@ const server = http.createServer(app), io = new Server({ serveClient: false, pin
   allowRequest: (q, cb) => { const o = q.headers.origin; let ok = !o; try { ok ||= new URL(o).host === q.headers.host; } catch {} cb(null, ok); } });
 io.attach(server);
 io.use((s, next) => { s.data.full = full(s.handshake.headers); s.data.key = s.handshake.auth?.k; next(s.data.full || lobby.keyOk(s.data.key) ? undefined : new Error('login')); });
-const lobby = new Lobby(io, lib, jobs, new Scores(path.join(DATA, 'scores.json')), DATA, pcs, group, auth, store, learn); lobby.lists.ready = ready;
+const lobby = new Lobby(io, lib, jobs, new Scores(path.join(DATA, 'scores.json')), DATA, pcs, group, auth, store, learn); lobby.lists.ready = ready; const browse = lobby.lists.browse = new Browse(path.join(DATA, 'browse.json')); browse.ready = ready; if (!process.env.DEMO) { setTimeout(() => browse.warm(), 20000).unref(); setInterval(() => browse.warm(), 864e5).unref(); }
 jobs.restore((d) => ID.test(d.songId) && (!d.upload || fs.existsSync(path.join(uploads, d.upload))));
 for (const f of fs.readdirSync(uploads)) { const m = /^(up-[0-9a-f]{12})\.json$/.exec(f); if (m && fs.existsSync(path.join(uploads, m[1])) && !lib.has(m[1])) try { queue(m[1], JSON.parse(fs.readFileSync(path.join(uploads, f), 'utf8'))); } catch {} else if (f.endsWith('.part')) fs.rmSync(path.join(uploads, f), { force: true }); }
 server.listen(PORT, () => console.log(`Karaokay: http://localhost:${PORT}   TV: http://localhost:${PORT}/?tv`));

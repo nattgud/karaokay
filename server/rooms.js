@@ -130,6 +130,9 @@ export class Lobby {
     on('lists', () => { room(); return lists(); });
     on('list-add', async (d) => { may(); if (s.data.adding) throw new Error('Vänta på förra spellistan'); s.data.adding = true; try { const open = await this.lists.add(text(d.url, 300)); return { ...lists(), open }; } finally { s.data.adding = false; } });
     on('list-fill', async (d) => { may(); if (s.data.adding) throw new Error('Vänta på förra spellistan'); s.data.adding = true; try { const r = await this.lists.fill(String(d.text || '').slice(0, 60000)); return r.left ? r : { ...lists(), ...r }; } finally { s.data.adding = false; } });
+    // Bläddra efter genre, tema, årtionde, språk eller fria ord
+    on('browse', () => { room(); const n = this.lists.ready.list.length; return { menu: this.lists.browse.menu(), ready: n ? { name: `${n} låtar med färdiga toner` } : null }; });
+    on('browse-open', async (d) => { room(); const x = d.id === 'ready' ? { k: 'ready', name: 'Färdiga toner', tracks: this.lists.ready.list } : await this.lists.browse.open(String(d.id || ''), text(d.word, 60)), see = this.lists.see(this.lib.list()); return { id: x.k, name: x.name, tracks: x.tracks.map(see) }; });
     on('list-drop', (d) => { if (!s.data.full) throw new Error('Det kräver att du är inloggad'); this.lists.drop(String(d.id)); return lists(); });
     on('track', async (d) => {
       may(); const t = this.lists.track(String(d.id)); if (!t) throw new Error('Låten finns inte i spellistan'); if (!this.jobs.online) throw new Error('Analysdatorn är inte igång'); space();

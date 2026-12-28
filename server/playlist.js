@@ -59,12 +59,14 @@ export class Playlists {
     Object.assign(l, { tracks, whole: true }); this.save(); this.known.clear(); return { left: 0, total: ids.length, added: tracks.length, lost: ids.length - tracks.length, open: l.id };
   }
   drop(id) { this.d.lists = this.d.lists.filter((x) => x.id !== id); this.save(); }
-  track(id) { return this.ready?.track(id) || this.d.lists.flatMap((l) => l.tracks).find((t) => t.id === id); }
+  track(id) { return this.ready?.track(id) || this.browse?.track(id) || this.d.lists.flatMap((l) => l.tracks).find((t) => t.id === id); }
   set(id, song) { this.d.map[id] = song; this.save(); }
   // Vad finns redan: antingen vald härifrån, eller samma artist och titel i biblioteket
   view(songs) {
+    const see = this.see(songs); return this.d.lists.map((l) => ({ id: l.id, name: l.name, cut: !l.whole && l.tracks.length === 100, tracks: l.tracks.map(see) }));
+  }
+  see(songs) {
     const ids = new Set(songs.map((s) => s.id)), by = new Map(songs.map((s) => [fold(`${s.artist} ${s.title}`), s.id]));
-    const mine = this.ready?.list.length ? [{ id: 'ready', name: `Färdiga toner (${this.ready.list.length} låtar)`, whole: true, fixed: true, tracks: this.ready.list }] : [];
-    return [...mine, ...this.d.lists].map((l) => ({ id: l.id, name: l.name, fixed: l.fixed, cut: !l.whole && l.tracks.length === 100, tracks: l.tracks.map((t) => { const m = this.d.map[t.id], live = split(t.title).kinds.length; return { ...t, song: ids.has(m) ? m : by.get(fold(`${t.artist.split(',')[0]} ${t.title}`)) || (!live && by.get(fold(`${t.artist.split(',')[0]} ${split(t.title).core}`))) || null, wait: ids.has(m) ? null : m || null }; }) }));
+    return (t) => { const m = this.d.map[t.id], live = split(t.title).kinds.length; return { ...t, tones: !!(t.ready || this.ready?.find(t.artist, t.title)), song: ids.has(m) ? m : by.get(fold(`${t.artist.split(',')[0]} ${t.title}`)) || (!live && by.get(fold(`${t.artist.split(',')[0]} ${split(t.title).core}`))) || null, wait: ids.has(m) ? null : m || null }; };
   }
 }

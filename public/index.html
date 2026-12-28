@@ -24,14 +24,12 @@
     <header><b id="p-me"></b><span id="p-codebox">Rum <b id="p-code"></b></span></header>
     
     <div id="p-lobby">
+      <div id="p-tabs" class="seg" role="tablist"><button role="tab" data-tab="play" aria-selected="true">Spela<small id="p-qn"></small></button><button role="tab" data-tab="lib" aria-selected="false">Låtar</button><button role="tab" data-tab="find" aria-selected="false">Lägg till</button></div>
+      <div id="g-play" class="panel">
       <section id="p-tv" class="box"><p>Öppna TV-vyn på en dator eller TV:</p><p class="url" id="p-tvurl"></p><button id="p-cast" class="btn" hidden>Visa på TV med Chromecast</button><button id="p-alone" class="btn">Spela själv på telefonen</button></section>
-      <section id="p-solo" class="box" hidden><h2>Du spelar själv på telefonen</h2><p class="note">Använd gärna hörlurar. Utan hörlurar går det också, men sänk volymen så att telefonen hör dig bättre än musiken.</p><p id="p-syncnote" class="note"></p><button id="p-syncgo" class="btn">Ställ in synken</button><button id="p-usetv" class="btn">Använd en TV i stället</button></section>
       <div id="k-mode" class="seg wideseg" role="group" aria-label="Spelläge" hidden><button data-m="0">Öva</button><button data-m="1">Tävling</button></div>
       <section id="p-microw" class="row"><button id="p-mic" class="btn main">Slå på mikrofonen</button></section>
       <p id="p-keeps" class="note" hidden>Mikrofonljudet sparas på analysdatorn i en vecka, så att spelet kan bli bättre.</p>
-      <section id="p-devbox" class="stack"><button id="p-devbtn" class="btn">Använd en extern mikrofon</button><label id="p-devrow" class="opt" hidden><span>Mikrofon</span><select id="p-dev"></select></label><p id="p-devnote" class="note" role="status" hidden></p></section>
-      <section id="p-mics" class="box" hidden><h2>Vem sjunger i vilken mobil?</h2><ul id="p-miclist" class="rows"></ul></section>
-      <section id="p-levels" class="opt"><span>Min svårighet</span><div id="p-level" class="seg"><button data-v="easy">Lätt</button><button data-v="normal">Medel</button><button data-v="hard">Svår</button></div></section>
       <section id="k-setup" class="box" hidden><h2>Ny tävling</h2><p id="k-info" class="note"></p>
         <div id="k-host" class="stack">
           <div class="stack2"><span>Låtar per spelare</span><div id="k-rounds" class="seg"><button data-n="1">1</button><button data-n="2">2</button><button data-n="3">3</button><button data-n="5">5</button></div></div>
@@ -49,26 +47,14 @@
         <button id="p-start" class="btn main">Starta låten</button><p id="p-why" class="note"></p><div id="k-acts" class="row" hidden><button id="k-swap" class="btn">Byt låt</button><button id="k-skip" class="btn">Hoppa över</button></div>
       </section>
       <section id="p-qbox" class="box" hidden><h2>Kö</h2><p id="p-qnote" class="note">Välj vem som sjunger, ensam eller i duett.</p><ol id="p-queue" class="rows"></ol></section>
+      <button id="p-choose" class="btn" type="button" data-go="lib">Välj en låt</button>
+      <section id="p-levels" class="opt"><span>Min svårighet</span><div id="p-level" class="seg"><button data-v="easy">Lätt</button><button data-v="normal">Medel</button><button data-v="hard">Svår</button></div></section>
+      <section id="p-mics" class="box" hidden><h2>Vem sjunger i vilken mobil?</h2><ul id="p-miclist" class="rows"></ul></section>
       <section id="p-room" class="box"><h2>I rummet</h2><ul id="p-people" class="rows"></ul>
         <form id="p-addform" class="row"><input id="p-addname" maxlength="14" placeholder="Namn" aria-label="Namn på spelare utan egen mobil" autocomplete="off" required><button class="btn">Lägg till</button></form><p id="p-addnote" class="note">Lägg till den som inte har någon egen mobil framme. Alla kan dela på en mobil.</p><button id="p-reset" class="btn" hidden>Nollställ ställningen</button></section>
-      <label id="p-forbox" hidden>Låtar jag lägger till sjungs av<select id="p-for"></select></label>
-      <div id="p-tabs" class="seg" role="tablist"><button role="tab" data-tab="lib" aria-selected="true">Låtar</button><button role="tab" data-tab="find" aria-selected="false">Lägg till</button></div>
-      <input id="p-filter" type="search" placeholder="Filtrera låtar" aria-label="Filtrera låtar" hidden>
-      <section id="p-lib"></section>
-      <section id="p-find" hidden>
-        <p id="p-off" class="err">Ingen analysdator är igång, så nya låtar kan inte läggas till just nu.</p>
-        <form id="p-search" class="row"><input id="p-q" type="search" placeholder="Artist och låt" aria-label="Sök på YouTube" required><button class="btn main">Sök</button></form>
-        <p class="note">Välj en version med sång. Spelet tar bort sången själv.</p>
-        <div id="p-hits"></div>
-        <details id="s-box" class="box"><summary>Färdiga låtar och Spotify-listor</summary>
-          <form id="s-add" class="row"><input id="s-url" type="url" placeholder="Länk till spellistan" aria-label="Länk till Spotify-spellista" required><button class="btn main">Hämta</button></form>
-          <p class="note">Tryck på en låt när någon vill sjunga den, så hittar spelet rätt version på YouTube. I listan Färdiga toner är melodi och text redan skrivna för hand. En Spotify-lista måste vara offentlig.</p>
-          <div id="s-row" class="row" hidden><select id="s-pick" aria-label="Spellista"></select><button id="s-drop" class="btn sm" type="button">Ta bort</button></div>
-          <input id="s-filter" type="search" placeholder="Filtrera spellistan" aria-label="Filtrera spellistan" hidden><p id="s-info" class="note" role="status"></p><div id="s-more" class="maybe" hidden><p><b>Listan kan vara längre.</b> Spotify visar bara de första 100 låtarna. Så får du med alla:</p><ol><li>Öppna spellistan i Spotify på en dator.</li><li>Klicka på en låt och tryck Ctrl+A och sedan Ctrl+C.</li><li>Klistra in här:</li></ol><textarea id="s-paste" rows="2" placeholder="Klistra in låtarna här" aria-label="Klistra in låtarna från Spotify"></textarea></div><div id="s-list"></div><nav id="s-pages" class="pages" aria-label="Sidor i spellistan" hidden><button id="s-prev" class="btn sm" type="button">Förra</button><span id="s-page"></span><button id="s-next" class="btn sm" type="button">Nästa</button></nav></details>
-        <label class="btn file"><span id="p-up">Ladda upp en ljudfil</span><input id="p-file" type="file" accept="audio/*,video/mp4"></label>
-        <details id="f-box" class="box" hidden><summary>Lägg till en hel mapp</summary><p class="note">Gör det på en dator. Välj en mapp med ljudfiler, gärna med UltraStar-filer (.txt) bredvid. Undermappar följer med.</p>
-          <label class="btn file"><span>Välj mapp</span><input id="f-dir" type="file" webkitdirectory multiple></label><p id="f-info" class="note" role="status"></p><details id="f-lost" hidden><summary></summary><p class="note"></p></details><button id="f-go" class="btn main" hidden></button></details>
-      </section>
+      <section id="p-solo" class="box" hidden><h2>Du spelar själv</h2><p class="note">Använd gärna hörlurar. Utan hörlurar går det också, men sänk volymen så att telefonen hör dig bättre än musiken.</p><p id="p-syncnote" class="note"></p><button id="p-syncgo" class="btn">Ställ in synken</button><button id="p-usetv" class="btn">Använd en TV i stället</button></section>
+      <details id="p-set" class="box"><summary>Inställningar</summary>
+      <section id="p-devbox" class="stack"><button id="p-devbtn" class="btn">Använd en extern mikrofon</button><label id="p-devrow" class="opt" hidden><span>Mikrofon</span><select id="p-dev"></select></label><p id="p-devnote" class="note" role="status" hidden></p></section>
       <details id="p-pcs" class="box" hidden><summary>Analysdatorer <span id="c-sum" class="dim"></span></summary>
         <p class="note">De tar emot nya låtar och gör om dem till spel. Servern väljer den som blir klar först.</p><ul id="c-list" class="rows"></ul>
         <label class="opt"><span>Var med i processorgruppen</span><input id="g-on" type="checkbox"></label><p id="g-info" class="note"></p>
@@ -76,6 +62,31 @@
         <div id="c-how" hidden><ol class="steps"><li>Sätt dig vid datorn som ska hjälpa till (Windows).</li><li>Öppna PowerShell från startmenyn.</li><li>Klistra in raden och tryck Enter:</li></ol><code id="c-cmd"></code><button id="c-copy" class="btn">Kopiera raden</button><p class="note">Raden gäller i en timme och fungerar på flera datorer. Hämtningen är 3 till 8 GB. Sedan sköter datorn sig själv, även efter omstart.</p></div>
       </details>
       <a id="p-admin" class="btn" href="admin.html" target="_blank" hidden>Adminpanel</a>
+      </details>
+      </div>
+      <div id="g-for"><label id="p-forbox" hidden>Låtar jag lägger till sjungs av<select id="p-for"></select></label></div>
+      <div id="g-lib" class="panel" hidden><input id="p-filter" type="search" placeholder="Sök bland låtarna i spelet" aria-label="Sök bland låtarna i spelet" hidden>
+      <section id="p-lib"></section></div>
+      <section id="p-find" hidden>
+        <p id="p-off" class="err">Ingen analysdator är igång, så nya låtar kan inte läggas till just nu.</p>
+        <form id="x-form" class="row"><input id="x-word" type="search" maxlength="200" placeholder="Artist, låt eller stämning" aria-label="Sök efter nya låtar" required><button class="btn main">Sök</button></form>
+        <div id="x-start"><div id="x-cats" class="seg" role="group" aria-label="Bläddra efter"></div><div id="x-menu" class="wrapchips"></div></div>
+        <section id="x-on" hidden><div class="lib-on"><h2 id="x-name"></h2><button id="x-shut" class="btn sm" type="button">Tillbaka</button></div>
+          <label class="opt"><span>Bara färdiga toner<small class="note">Melodi och text är skrivna för hand</small></span><input id="x-tones" type="checkbox"></label>
+          <p id="x-info" class="note" role="status"></p><div id="x-list"></div><button id="x-more" class="btn" type="button">Visa fler</button><button id="x-yt" class="btn" type="button" hidden></button></section>
+        <h2 class="lib-h">Fler sätt att lägga till</h2>
+        <details id="u-box" class="box"><summary>Sök en video på YouTube</summary><form id="p-search" class="row"><input id="p-q" type="search" placeholder="Artist och låt" aria-label="Sök på YouTube" required><button class="btn main">Sök</button></form><p class="note">Välj en version med sång. Spelet tar bort sången själv.</p><div id="p-hits"></div></details>
+        <details id="s-box" class="box"><summary>Spotify-spellista</summary>
+          <form id="s-add" class="row"><input id="s-url" type="url" placeholder="Länk till spellistan" aria-label="Länk till Spotify-spellista" required><button class="btn main">Hämta</button></form>
+          <p class="note">Tryck på en låt när någon vill sjunga den, så hittar spelet rätt version på YouTube. Spellistan måste vara offentlig.</p>
+          <div id="s-row" class="row" hidden><select id="s-pick" aria-label="Spellista"></select><button id="s-drop" class="btn sm" type="button">Ta bort</button></div>
+          <input id="s-filter" type="search" placeholder="Filtrera spellistan" aria-label="Filtrera spellistan" hidden><p id="s-info" class="note" role="status"></p><div id="s-more" class="maybe" hidden><p><b>Listan kan vara längre.</b> Spotify visar bara de första 100 låtarna. Så får du med alla:</p><ol><li>Öppna spellistan i Spotify på en dator.</li><li>Klicka på en låt och tryck Ctrl+A och sedan Ctrl+C.</li><li>Klistra in här:</li></ol><textarea id="s-paste" rows="2" placeholder="Klistra in låtarna här" aria-label="Klistra in låtarna från Spotify"></textarea></div><div id="s-list"></div><nav id="s-pages" class="pages" aria-label="Sidor i spellistan" hidden><button id="s-prev" class="btn sm" type="button">Förra</button><span id="s-page"></span><button id="s-next" class="btn sm" type="button">Nästa</button></nav></details>
+        <label class="btn file"><span id="p-up">Ladda upp en ljudfil</span><input id="p-file" type="file" accept="audio/*,video/mp4"></label>
+        <details id="f-box" class="box" hidden><summary>Lägg till en hel mapp</summary><p class="note">Gör det på en dator. Välj en mapp med ljudfiler, gärna med UltraStar-filer (.txt) bredvid. Undermappar följer med.</p>
+          <label class="btn file"><span>Välj mapp</span><input id="f-dir" type="file" webkitdirectory multiple></label><p id="f-info" class="note" role="status"></p><details id="f-lost" hidden><summary></summary><p class="note"></p></details><button id="f-go" class="btn main" hidden></button></details>
+      </section>
+      <div id="p-dock"><div id="p-next" hidden><span><small>Näst på tur</small><b id="p-nextname"></b></span><button id="p-nextgo" class="btn main" type="button">Starta</button></div>
+        <details id="p-jobs" hidden><summary><b id="j-sum"></b><small id="j-sub"></small><i id="j-bar"></i></summary><div id="j-list"></div></details></div>
     </div>
     <div id="p-play" hidden><p id="p-tip" class="note"></p><div id="p-pts" class="pts">0 %</div><p id="p-sub" class="note"></p><p id="p-low" class="low" role="status" hidden>Jag hör dig dåligt. Håll mobilen närmare munnen.</p><em id="p-fx" class="fx"></em><canvas id="p-lane"></canvas><button id="p-stop" class="btn">Avbryt låten</button></div>
     <div id="p-result" hidden><h2>Resultat</h2><p id="p-done" class="note"></p><div id="p-duo" class="duo" hidden></div><ol id="p-list" class="list"></ol><ol id="p-stand" class="stand" hidden></ol><button id="p-again" class="btn main">Fortsätt</button><p id="p-wait" class="note">Värden går vidare.</p></div>
