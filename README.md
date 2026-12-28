@@ -243,7 +243,7 @@ Servern hämtar genre, årtal och popularitet från Deezer och iTunes (gratis, i
 | `analyzer/` | Sökning, hämtning och låtanalys. Ansluter ut till servern. `install.ps1` är raden man klistrar in. |
 | `public/` | Mobil- och TV-vyn, och redigeraren |
 
-TV:n spelar ett svagt klockspel före låten. Servern letar upp det i varje mobils ljud och mäter fördröjningen (upp till 1,6 sekunder) och hur starkt TV:n hörs. Hörs det inte mäts musiken i stället. Bilden på TV:n väntar lika länge som ljudet, så att noterna, sångarens linje och musiken följs åt. Efter varje låt skriver servern en rad i loggen som börjar med `Synk:`.
+TV:n spelar ett svagt klockspel före låten. Servern letar upp det i varje mobils ljud och mäter fördröjningen (upp till 1,6 sekunder) och hur starkt TV:n hörs. Hörs det inte mäts musiken i stället. Bilden på TV:n väntar lika länge som ljudet, så att noterna, sångarens linje och musiken följs åt. Efter varje låt skriver servern en rad i loggen som börjar med `Synk:`. Där står också hur stor del av rösten som kom fram. Hinner en telefon inte med växer dess ljudbuffert av sig själv (`BUFFER` i `public/js/mic.js`), annars hackar rösten.
 
 ## Testa
 

@@ -2,19 +2,21 @@
 // Det kan vara den inbyggda, en Bluetooth-mikrofon eller en mikrofon i ett externt ljudkort.
 const BT = /bluetooth|hands-?free|airpods|buds|\bbt\b|wireless|trådlös/i, OWN = /speakerphone|högtalartelefon|earpiece|hörlur.*telefon|built|inbygg|intern|iphone|ipad|array|realtek|främre|bakre|front|back|bottom/i;
 const BTLATE = 150; // ms: så sent kommer ljudet från en Bluetooth-mikrofon, ungefär. Resten mäts med synkljudet eller på sången.
-export const kindOf = (label, rate = 0) => (BT.test(label) || (rate > 0 && rate <= 24000 && !OWN.test(label)) ? 'bt' : !label || OWN.test(label) ? 'own' : 'ext');
+// Ljudbufferten i sekunder. För liten: telefonen hinner inte med och rösten hackar. Den växer av sig själv om det händer, och telefonen minns vad den behöver.
+export const BUFFER = [0.08, 0.16, 0.3]; const ROOM = 'karaokay.buffert', recall = () => { try { return Math.min(BUFFER.length - 1, Math.max(0, +localStorage.getItem(ROOM) || 0)); } catch { return 0; } };
+export const kindOf = (label, rate = 0) => (/^(default|standard)$/i.test(label.trim()) ? (rate > 0 && rate <= 24000 ? 'bt' : 'own') : BT.test(label) || (rate > 0 && rate <= 24000 && !OWN.test(label)) ? 'bt' : !label || OWN.test(label) ? 'own' : 'ext');
 export async function devices() { const l = (await Promise.race([navigator.mediaDevices?.enumerateDevices?.().catch(() => []), new Promise((r) => setTimeout(r, 1500))])) || []; return l.filter((d) => d.kind === 'audioinput' && d.label && !['default', 'communications', ''].includes(d.deviceId)).map((d) => ({ id: d.deviceId, label: d.label.replace(/\s*\([0-9a-f]{4}:[0-9a-f]{4}\)/i, ''), kind: kindOf(d.label) })); }
 const find = async (w) => { const l = await devices(); return (l.find((d) => d.id === w.id) || l.find((d) => d.label === w.label))?.id || null; }; // id kan bytas när den kopplas in igen
 export class Mic {
-  constructor(net) { this.net = net; this.on = false; this.n = 0; this.queue = []; this.level = 0; this.late0 = 0; this.kind = 'own'; this.label = this.id = ''; this.next = null; this.onLost = this.onSwap = () => {}; this.keep = null; }
+  constructor(net) { this.net = net; this.on = false; this.n = 0; this.queue = []; this.level = 0; this.late0 = 0; this.kind = 'own'; this.label = this.id = ''; this.next = null; this.onLost = this.onSwap = () => {}; this.keep = null; this.size = recall(); this.skips = []; this.want = null; }
   record(keep) { if (this.keep === keep) return; this.keep = keep; this.whole = false; this.node?.port.postMessage({ full: !!keep }); } // keep: tar emot ljudet i full kvalitet under en låt
   // want: { id, label } för en viss mikrofon, null för den som telefonen väljer själv
   start(want = null) { return this.turn(() => this.open(want)); }
   turn(f) { const p = (this.busy || Promise.resolve()).then(f); this.busy = p.catch(() => {}); return p; } // ett byte i taget
   async open(want) {
-    if (this.on) return;
+    if (this.on) return; this.want = want;
     if (!navigator.mediaDevices?.getUserMedia) throw new Error('Mikrofonen kräver en https-adress');
-    const A = window.AudioContext || window.webkitAudioContext; this.ac ||= new A({ latencyHint: 0 }); this.ac.resume();
+    const A = window.AudioContext || window.webkitAudioContext; this.ac ||= new A({ latencyHint: BUFFER[this.size] }); this.ac.resume();
     const open = (id) => navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: id ? { ideal: 2 } : 1, ...(id && { deviceId: { exact: id } }) } }); // ett ljudkort har ofta mikrofonen i bara en av två kanaler
     const no = (e) => { throw new Error(e.name === 'NotAllowedError' ? 'Du behöver tillåta mikrofonen' : 'Hittade ingen mikrofon'); }; let id = want && (await find(want));
     this.stream = id ? await open(id).catch((e) => { if (e.name === 'NotAllowedError') no(e); id = null; return open().catch(no); }) : await open().catch(no);
@@ -30,11 +32,17 @@ export class Mic {
   async wake() { if (!this.on) return; if (this.ac.state !== 'running') this.ac.resume().catch(() => {}); try { this.lock = await navigator.wakeLock?.request('screen'); } catch {} } // skärmen släcktes eller appen byttes
   use(want) { return this.turn(async () => { const old = this.on; this.stop(); try { await this.open(want); } catch (e) { if (old) await this.open(null).catch(() => this.onLost()); throw e; } }); }
   stop() { this.on = false; this.stream?.getTracks().forEach((t) => t.stop()); this.src?.disconnect(); this.node?.disconnect(); this.lock?.release?.().catch(() => {}); this.lock = null; this.queue = []; }
+  // Ljudet hackar: börja om med en större buffert. Räknaren hoppar fram lika långt som bytet tog.
+  grow() {
+    if (this.size >= BUFFER.length - 1 || this.growing) return; this.growing = true; this.size++; try { localStorage.setItem(ROOM, this.size); } catch {}
+    return this.turn(async () => { if (!this.on) return; const old = this.ac; this.stop(); this.ac = this.ready = null; old.close?.().catch(() => {}); await this.open(this.want); }).catch(() => this.onLost()).finally(() => { this.growing = false; this.skips = []; });
+  }
   chunk({ at, pcm }) {
+    if (!this.ac) return; // sista biten från en buffert som just bytts ut
     // Avståndet mellan ljudklockan och datorklockan: det minsta värdet är minst fördröjt
     const d = performance.now() - this.ac.currentTime * 1000; this.off = this.off === null ? d : Math.min(this.off + 0.002, d);
     // Har telefonen pausat ljudet (släckt skärm, samtal, byte av app) står ljudklockan still medan tiden går. Hoppa fram lika långt, annars hamnar resten av låten ur takt.
-    this.late = d - this.off > 40 ? [...this.late, d] : []; if (this.late.length >= 20) { const off = Math.min(...this.late); this.n += Math.round((off - this.off) * 16); this.off = off; this.late = []; }
+    this.late = d - this.off > 40 + BUFFER[this.size] * 500 ? [...this.late, d] : []; if (this.late.length >= 20) { const off = Math.min(...this.late), now = performance.now(); if (off - this.off < 500) { this.skips = [...this.skips.filter((x) => now - x < 8000), now]; if (this.skips.length >= 3) this.grow(); } this.n += Math.round((off - this.off) * 16); this.off = off; this.late = []; }
     const x = new Int16Array(pcm); let s = 0; for (let i = 0; i < x.length; i += 4) s += x[i] * x[i]; this.level = Math.max(Math.sqrt((s * 4) / x.length) / 32768, this.level * 0.94);
     const t = at * 1000 + this.off - this.late0; if (this.jump) { this.n = Math.max(0, this.n + Math.round((t - this.next) * 16)); this.jump = false; } // bytt mikrofon: hoppa över tiden som bytet tog
     if (this.keep && !this.whole) this.keep.add(this.net.toServer(t), x, 16000); // reserv om ljudet i full kvalitet inte kommer
