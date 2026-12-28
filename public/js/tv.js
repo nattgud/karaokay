@@ -5,7 +5,7 @@ import { chirp, CHIRPS } from './chirp.js';
 import { Lane } from './lane.js';
 import { lineParts, noteParts } from './parts.js';
 import { points, standings, num } from './points.js';
-import { Clock, latency, picture, tuned } from './sync.js';
+import { Clock, latency, picture, tuned, onTv } from './sync.js';
 import { $, esc, LEVELS, rank, stars, awards, parts, sofar } from './ui.js';
 
 // solo: samma vy i sångarens egen telefon. Då sköter mobilsidan rummet, och bara själva låten visas här.
@@ -16,7 +16,7 @@ export function startTv(net, code, lan, solo = null) {
   const ctx = () => { if (!ac) { const A = window.AudioContext || window.webkitAudioContext; try { ac = /CrKey/.test(navigator.userAgent) ? new A({ sampleRate: 32000 }) : new A(); } catch { ac = new A(); } } /* Chromecast har ont om minne */ if (ac.state !== 'running') ac.resume().catch(() => {}); clock ||= new Clock(ac); return ac; };
   const need = () => { $('#t-unlock').hidden = !ac || ac.state === 'running'; }; ctx().onstatechange = need; setTimeout(need, 600); for (const e of ['pointerdown', 'click']) addEventListener(e, () => { ctx(); setTimeout(need, 200); }); addEventListener('keydown', () => { ctx(); setTimeout(need, 200); });
   setInterval(() => { if (ac?.state !== 'running') return; clock.tick(); outs.push(latency(ac)); if (outs.length > 60) outs.shift(); }, 100); // klockan och ljudets väg ut mäts hela tiden, så att de är säkra när låten startar
-  const heard = () => (outs.length ? [...outs].sort((a, b) => a - b)[outs.length >> 1] : latency(ac)), hold = (l) => (solo ? picture(l, tuned(out)) : l); // i egen telefon räknas mikrofonens del bort
+  const heard = () => (outs.length ? [...outs].sort((a, b) => a - b)[outs.length >> 1] : latency(ac)), hold = (l) => (solo ? picture(l, tuned(out)) : onTv(l, room?.trim));
   const halt = () => { for (const s of src) { s.onended = null; try { s.stop(); } catch {} } src = []; load = null; };
 
   // Nästa låt laddas så fort den är vald. Medan en annan låt spelas hämtas bara filen: att packa upp den tar för mycket minne på en Chromecast.
@@ -51,8 +51,8 @@ export function startTv(net, code, lan, solo = null) {
   on('now', (d) => { for (const id in d) { lane.add(+id, d[id]); const l = d[id][d[id].length - 1]; if (l && seen > 0 && ages.length < 4000) ages.push(seen - l[0]); } });
   if (!solo) net.sock.on('library', (l) => { songs = l; if (room) show(); });
   if (!solo) net.onStale = () => {}; const fresh = () => { if (net.stale && !['load', 'play'].includes(room.phase)) location.href = `${BASE}?tv=${room.code}&k=${room.key}`; };
-  if (!solo) { net.sock.on('room', (r) => { room = r; show(); fresh(); ahead(); }); net.sock.on('connect', join); if (net.sock.connected) join(); }
-  async function join() { try { const r = await net.call('tv', { code }); code = r.room.code; history.replaceState(null, '', `${BASE}?tv=${code}&k=${r.room.key}`); room = r.room; net.joined = true; show(); fresh(); ahead(); if (r.resume) prepare(r.resume); } catch (e) { if (code && /Rummet finns inte/.test(e.message)) { code = ''; return join(); } $('#tv').hidden = false; $('#t-lobby').hidden = false; $('#t-play').hidden = $('#t-result').hidden = true; $('#t-msg').textContent = `${e.message}. Starta TV:n från mobilen igen.`; } }
+  if (!solo) { net.sock.on('room', (r) => { room = r; if (load) want = hold(load.lag || 0); show(); fresh(); ahead(); }); net.sock.on('connect', join); if (net.sock.connected) join(); }
+  async function join() { try { const r = await net.call('tv', { code, kind: `${/CrKey/.test(navigator.userAgent) ? 'cast' : 'webb'} ${screen.width}x${screen.height}` }); code = r.room.code; history.replaceState(null, '', `${BASE}?tv=${code}&k=${r.room.key}`); room = r.room; net.joined = true; show(); fresh(); ahead(); if (r.resume) prepare(r.resume); } catch (e) { if (code && /Rummet finns inte/.test(e.message)) { code = ''; return join(); } $('#tv').hidden = false; $('#t-lobby').hidden = false; $('#t-play').hidden = $('#t-result').hidden = true; $('#t-msg').textContent = `${e.message}. Starta TV:n från mobilen igen.`; } }
 
   // Tidslinjen: hela låten uppdelad i vers och refräng. En del fylls medan den sjungs, och visar sedan hur det gick.
   let marks = [], told = null; const SHORT = { Refräng: 'Ref', Vers: 'V', Mellanspel: '' }, THE = { Refräng: 'Refrängen', Vers: 'Versen' };

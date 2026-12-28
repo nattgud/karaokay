@@ -21,7 +21,7 @@ try {
   check((await fetch(`${U}/worker/next/song`, { method: 'POST' })).status === 403, 'analysgränssnittet kräver nyckel');
   check(await new Promise((r) => { const s = conn({}); s.on('connect_error', () => r(true)); s.on('connect', () => r(false)); }), 'anslutning utan nyckel nekas');
   const a = conn({ extraHeaders: { cookie } }), A = await call(a, 'join', { name: 'Anna' }), k = A.room.key, code = A.room.code;
-  const b = conn({ auth: { k } }), B = await call(b, 'join', { name: 'Bo', code }), tv = conn({ auth: { k } }), T = await call(tv, 'tv', { code }); check(A.ok && B.ok && T.ok, 'QR-nyckeln räcker för mobil och TV');
+  const b = conn({ auth: { k } }), B = await call(b, 'join', { name: 'Bo', code }), tv = conn({ auth: { k } }), T = await call(tv, 'tv', { code }); check(A.ok && B.ok && T.ok, 'QR-nyckeln räcker för mobil och TV'); { let R; a.on('room', (r) => { R = r; }); a.emit('trim', { v: -0.06 }); b.emit('trim', { v: 0.3 }); await wait(150); check(R?.trim === -0.06 && !!R.kind, 'värden, och ingen annan, flyttar bilden på TV:n'); a.emit('trim', { v: 0 }); }
   check((await fetch(`${U}/songs/demo/backing.wav?k=${k}`)).ok, 'TV:n får hämta ljudet med rumsnyckeln');
   // Analysjobb
   const H = { authorization: `Bearer ${KEY}`, 'content-type': 'application/json' }, nx = fetch(`${U}/worker/next/search`, { method: 'POST', headers: H, body: '{"name":"Test"}' }).then((r) => r.json()); await wait(150);

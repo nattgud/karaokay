@@ -111,14 +111,17 @@ function phone() {
   };
 
   const saved = () => { try { return JSON.parse(store.get('mikrofon')) || null; } catch { return null; } };
-  let devs = [], devMsg = ''; const tellMic = () => net.sock.emit('mic', { on: mic.on, ext: mic.kind !== 'own' });
+  let devs = [], devMsg = ''; const tellMic = () => net.sock.emit('mic', { on: mic.on, ext: mic.kind !== 'own', late: mic.input }), gauge = () => { if (room && ['lobby', 'result'].includes(room.phase) && !document.querySelector('dialog[open]')) mic.gauge().then((ok) => ok && tellMic()); };
+  // Bilden på TV:n flyttas direkt, och mobilen minns det till nästa gång samma sorts TV används
+  const trims = () => { try { return JSON.parse(store.get('tvbild') || '{}'); } catch { return {}; } }, trim = (d) => { if (!room?.kind) return; const v = Math.max(-0.4, Math.min(0.4, +((room.trim || 0) + d).toFixed(2))); store.set('tvbild', JSON.stringify({ ...trims(), [room.kind]: v })); room.trim = v; net.sock.emit('trim', { v }); toast(d < 0 ? 'Bilden kommer lite tidigare nu. Tryck igen om det behövs.' : 'Bilden kommer lite senare nu. Tryck igen om det behövs.', { key: 'trim' }); };
+  $('#p-early').onclick = () => trim(0.03); $('#p-late').onclick = () => trim(-0.03);
   async function drawMics() {
     devs = mic.on ? await devices() : devs; const w = saved(), sel = w ? devs.find((d) => d.id === w.id) || devs.find((d) => d.label === w.label) : null; $('#p-devbtn').hidden = mic.on; $('#p-devrow').hidden = !mic.on;
     put($('#p-dev'), `<option value="">Telefonen väljer själv</option>${devs.map((d) => `<option value="${esc(d.id)}">${esc(d.label)}${d.kind === 'bt' && !/bluetooth/i.test(d.label) ? ' (Bluetooth)' : ''}</option>`).join('')}`); $('#p-dev').value = sel?.id || '';
     const t = !mic.on ? '' : devMsg || (w && !sel ? `${w.label} är inte ansluten. Telefonens egen mikrofon används så länge.` : mic.kind === 'bt' ? 'Bluetooth-mikrofoner är lite långsamma. Poängen räknar med det, men strecket på skärmen kommer lite senare.' : !devs.some((d) => d.kind !== 'own') ? 'Anslut en Bluetooth-mikrofon eller ett ljudkort till telefonen, så dyker mikrofonen upp här.' : ''); $('#p-devnote').textContent = t; $('#p-devnote').hidden = !t;
   }
   const pickMic = async (d) => { store.set('mikrofon', d ? JSON.stringify({ id: d.id, label: d.label }) : ''); devMsg = ''; if (mic.on) await mic.use(d); tellMic(); await drawMics(); };
-  const micOn = async () => { mic.onLost = () => { tellMic(); drawMics(); show(); }; mic.onSwap = () => { tellMic(); drawMics(); }; await mic.start(saved()); tellMic(); show(); await drawMics(); };
+  const micOn = async () => { mic.onLost = () => { tellMic(); drawMics(); show(); }; mic.onSwap = () => { tellMic(); drawMics(); }; await mic.start(saved()); tellMic(); show(); await drawMics(); gauge(); };
   $('#p-devbtn').onclick = act(micOn); $('#p-dev').onchange = act(async (e) => { try { await pickMic(devs.find((d) => d.id === e.target.value) || null); } finally { await drawMics(); } });
   let plug = null; navigator.mediaDevices?.addEventListener?.('devicechange', () => { clearTimeout(plug); plug = setTimeout(async () => { // något kopplades in eller ur
     if (!mic.on || room?.phase === 'play' || room?.phase === 'load') return; const old = new Set(devs.map((d) => d.id)), now = await devices(), w = saved(), back = w && now.find((d) => d.id === w.id || d.label === w.label), fresh = now.find((d) => d.kind === 'ext' && !old.has(d.id));
@@ -261,7 +264,7 @@ function phone() {
   }
   // Uppdaterat spel: ladda om, men aldrig mitt i en låt
   const fresh = () => { if (net.stale && !['load', 'play'].includes(room?.phase)) location.reload(); }; net.onStale = () => { if (me === null) location.reload(); };
-  function onRoom(r) { room = r; fresh(); if ($('#s-box').open || shelf) drawList(); if ((r.error || '') !== roomErr) toast(roomErr = r.error || '', { bad: true, key: 'room' }); if (alone()) screen ||= startTv(net, code, null, { on: alone }); screen?.update(r); if (kept.now && r.phase !== 'play') { mic.record(null); if (r.phase === 'result' && r.done?.id === kept.now.id) kept.finish(r.done.lag); else kept.drop(); } if (r.phase === 'load') closeKept(); drawKept(); mic.sending = (r.phase === 'load' || r.phase === 'play') && !!using().length; show(); list(); }
+  function onRoom(r) { room = r; fresh(); gauge(); $('#p-trim').hidden = r.host !== me || r.solo !== null || !r.kind; if (r.host === me && r.kind && r.trim === null) net.sock.emit('trim', { v: trims()[r.kind] || 0 }); if ($('#s-box').open || shelf) drawList(); if ((r.error || '') !== roomErr) toast(roomErr = r.error || '', { bad: true, key: 'room' }); if (alone()) screen ||= startTv(net, code, null, { on: alone }); screen?.update(r); if (kept.now && r.phase !== 'play') { mic.record(null); if (r.phase === 'result' && r.done?.id === kept.now.id) kept.finish(r.done.lag); else kept.drop(); } if (r.phase === 'load') closeKept(); drawKept(); mic.sending = (r.phase === 'load' || r.phase === 'play') && !!using().length; show(); list(); }
   function show() {
     const p = room.phase, m = mine(); if (!m) return; const host = room.host === me, s = songs.find((x) => x.id === room.pick);
     $('#p-lobby').hidden = p !== 'lobby'; const solo = alone(), singing = p === 'load' || p === 'play'; $('#phone').hidden = solo && singing; $('#p-play').hidden = !singing || solo; $('#p-result').hidden = p !== 'result'; $('#p-code').textContent = room.code; $('#p-me').textContent = m.name; $('#phone').style.setProperty('--c', m.color);

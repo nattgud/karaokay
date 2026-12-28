@@ -15,9 +15,10 @@ export function latency(ac) {
   const s = ac.getOutputTimestamp?.(); if (s?.performanceTime > 0 && s.contextTime > 0) { const l = ac.currentTime - s.contextTime - (performance.now() - s.performanceTime) / 1000; if (l > 0.001 && l < 1) return l; }
   return ac.outputLatency || ac.baseLatency || 0;
 }
-// Servern mäter hela vägen: ut genom högtalaren och in genom mikrofonen. Bilden ska bara vänta på vägen ut. Mikrofonens del är sällan under 0,1 s,
-// och en bild som kommer lite för tidigt stör mindre än en som kommer för sent.
-export const INPUT = 0.1, picture = (lag, tuned) => tuned ?? Math.max(0, Math.min(0.35, lag - INPUT + 0.03)); // 0.03: det som servern redan dragit bort
+// lag: så sent hörs ljudet, uppmätt av servern och utan mikrofonens egen del (se INPUT i server/rooms.js). picture: så länge väntar bilden i telefonen.
+export const picture = (lag, tuned) => tuned ?? Math.max(0, Math.min(0.35, lag));
+// TV:n behöver tid för att visa bilden, som varken webbläsaren eller servern kan mäta. trim: det som värden själv ställt in från mobilen
+export const VIEW = 0.05, onTv = (lag, trim) => lag - VIEW + (trim || 0);
 
 // Trycken jämförs med klicken: { ok, delay (s) }. Man trycker i takt med det man hör, så avståndet är hur sent ljudet kommer.
 export function judge(taps, clicks) {

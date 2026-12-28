@@ -1,14 +1,31 @@
 // Mobilens mikrofon: startar den utan telefonens egna filter och strömmar ljudet till servern.
 // Det kan vara den inbyggda, en Bluetooth-mikrofon eller en mikrofon i ett externt ljudkort.
+import { sweep, trip, GAP, LAST, LOW, HIGH } from './gauge.js';
 const BT = /bluetooth|hands-?free|airpods|buds|\bbt\b|wireless|trådlös/i, OWN = /speakerphone|högtalartelefon|earpiece|hörlur.*telefon|built|inbygg|intern|iphone|ipad|array|realtek|främre|bakre|front|back|bottom/i;
 const BTLATE = 150; // ms: så sent kommer ljudet från en Bluetooth-mikrofon, ungefär. Resten mäts med synkljudet eller på sången.
 // Ljudbufferten i sekunder. För liten: telefonen hinner inte med och rösten hackar. Den växer av sig själv om det händer, och telefonen minns vad den behöver.
-export const BUFFER = [0.08, 0.16, 0.3]; const ROOM = 'karaokay.buffert', recall = () => { try { return Math.min(BUFFER.length - 1, Math.max(0, +localStorage.getItem(ROOM) || 0)); } catch { return 0; } };
+export const BUFFER = [0.08, 0.16, 0.3]; const OWNLATE = 'karaokay.mikrofontid', ROOM = 'karaokay.buffert', recall = () => { try { return Math.min(BUFFER.length - 1, Math.max(0, +localStorage.getItem(ROOM) || 0)); } catch { return 0; } };
 export const kindOf = (label, rate = 0) => (/^(default|standard)$/i.test(label.trim()) ? (rate > 0 && rate <= 24000 ? 'bt' : 'own') : BT.test(label) || (rate > 0 && rate <= 24000 && !OWN.test(label)) ? 'bt' : !label || OWN.test(label) ? 'own' : 'ext');
 export async function devices() { const l = (await Promise.race([navigator.mediaDevices?.enumerateDevices?.().catch(() => []), new Promise((r) => setTimeout(r, 1500))])) || []; return l.filter((d) => d.kind === 'audioinput' && d.label && !['default', 'communications', ''].includes(d.deviceId)).map((d) => ({ id: d.deviceId, label: d.label.replace(/\s*\([0-9a-f]{4}:[0-9a-f]{4}\)/i, ''), kind: kindOf(d.label) })); }
 const find = async (w) => { const l = await devices(); return (l.find((d) => d.id === w.id) || l.find((d) => d.label === w.label))?.id || null; }; // id kan bytas när den kopplas in igen
 export class Mic {
-  constructor(net) { this.net = net; this.on = false; this.n = 0; this.queue = []; this.level = 0; this.late0 = 0; this.kind = 'own'; this.label = this.id = ''; this.next = null; this.onLost = this.onSwap = () => {}; this.keep = null; this.size = recall(); this.skips = []; this.want = null; }
+  constructor(net) { this.net = net; this.on = false; this.n = 0; this.queue = []; this.level = 0; this.late0 = 0; this.kind = 'own'; this.label = this.id = ''; this.next = null; this.onLost = this.onSwap = () => {}; this.keep = null; this.size = recall(); this.skips = []; this.want = null; this.probe = null; this.tried = {}; }
+  // Hur sent mikrofonen är, i sekunder. Beror på telefonen och ljudbufferten. null: inte uppmätt
+  get spot() { return `${this.label}|${this.size}`; }
+  get input() { try { const v = JSON.parse(localStorage.getItem(OWNLATE) || '{}')[this.spot]; return this.kind === 'own' && v > 0 ? v : null; } catch { return null; } }
+  // Mäter mikrofonen med två korta svep ur telefonens högtalare. Görs en gång per telefon. true: ett nytt värde finns
+  async gauge() {
+    if (!this.on || this.kind !== 'own' || this.input !== null || this.probe || (this.tried[this.spot] || 0) >= 2) return false; const ac = this.ac, spot = this.spot; this.tried[spot] = (this.tried[spot] || 0) + 1; const got = (this.probe = []), outs = [];
+    try {
+      const d = sweep(ac.sampleRate), b = ac.createBuffer(1, d.length, ac.sampleRate), at = ac.currentTime + 0.4; b.getChannelData(0).set(d); for (const t of [at, at + GAP]) { const s = ac.createBufferSource(); s.buffer = b; s.connect(ac.destination); s.start(t); }
+      while (ac.currentTime < at + LAST + 0.4) { const s = ac.getOutputTimestamp?.(); if (s?.performanceTime > 0 && s.contextTime > 0) outs.push(s.performanceTime - s.contextTime * 1000); await new Promise((r) => setTimeout(r, 60)); if (this.ac !== ac || !this.on || ac.state !== 'running') return false; }
+      if (!got.length) return false; const x = new Float32Array(got.length * 256); let i = 0; for (const [, p] of got) for (const v of p) x[i++] = v / 32768;
+      const r = trip(x.subarray(0, i), got[0][0], at); if (r === null) return false;
+      const heard = outs.length ? outs.sort((p, q) => p - q)[outs.length >> 1] - this.off : (ac.outputLatency || ac.baseLatency || 0) * 1000; // så sent lämnar ljudet högtalaren
+      const v = r - heard / 1000; if (!(v > 0 && v < 0.4)) return false;
+      const all = JSON.parse(localStorage.getItem(OWNLATE) || '{}'); all[spot] = +Math.min(HIGH, Math.max(LOW, v)).toFixed(3); localStorage.setItem(OWNLATE, JSON.stringify(all)); return true;
+    } catch { return false; } finally { this.probe = null; }
+  }
   record(keep) { if (this.keep === keep) return; this.keep = keep; this.whole = false; this.node?.port.postMessage({ full: !!keep }); } // keep: tar emot ljudet i full kvalitet under en låt
   // want: { id, label } för en viss mikrofon, null för den som telefonen väljer själv
   start(want = null) { return this.turn(() => this.open(want)); }
@@ -43,7 +60,7 @@ export class Mic {
     const d = performance.now() - this.ac.currentTime * 1000; this.off = this.off === null ? d : Math.min(this.off + 0.002, d);
     // Har telefonen pausat ljudet (släckt skärm, samtal, byte av app) står ljudklockan still medan tiden går. Hoppa fram lika långt, annars hamnar resten av låten ur takt.
     this.late = d - this.off > 40 + BUFFER[this.size] * 500 ? [...this.late, d] : []; if (this.late.length >= 20) { const off = Math.min(...this.late), now = performance.now(); if (off - this.off < 500) { this.skips = [...this.skips.filter((x) => now - x < 8000), now]; if (this.skips.length >= 3) this.grow(); } this.n += Math.round((off - this.off) * 16); this.off = off; this.late = []; }
-    const x = new Int16Array(pcm); let s = 0; for (let i = 0; i < x.length; i += 4) s += x[i] * x[i]; this.level = Math.max(Math.sqrt((s * 4) / x.length) / 32768, this.level * 0.94);
+    const x = new Int16Array(pcm); this.probe?.push([at, x.slice()]); let s = 0; for (let i = 0; i < x.length; i += 4) s += x[i] * x[i]; this.level = Math.max(Math.sqrt((s * 4) / x.length) / 32768, this.level * 0.94);
     const t = at * 1000 + this.off - this.late0; if (this.jump) { this.n = Math.max(0, this.n + Math.round((t - this.next) * 16)); this.jump = false; } // bytt mikrofon: hoppa över tiden som bytet tog
     if (this.keep && !this.whole) this.keep.add(this.net.toServer(t), x, 16000); // reserv om ljudet i full kvalitet inte kommer
     const first = this.n; this.n += x.length; this.next = t + x.length / 16; if (!this.sending) { this.queue = []; return; }
