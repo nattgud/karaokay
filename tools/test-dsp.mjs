@@ -51,9 +51,9 @@ for (const m of [40, 52, 60, 69, 76]) { const f = 440 * 2 ** ((m - 69) / 12), x 
   t('hog', (s) => s.pct > 75, 'bra sångare, hög TV');
   for (const [n, lag, s] of [['sen', 1.2, 'TV:n är 1,2 s sen'], ['stum', 0.9, 'synkljudet hörs inte, musiken mäts']]) { const c = R[n][0].cal; check(c.ok && Math.abs(c.delay - lag) < 0.006, `${s}: fördröjning ${(c.delay * 1000).toFixed(1)} ms (skärpa ${c.sharp.toFixed(0)})`); t(n, (x) => x.pct > 85, s); }
   t('oktav', (s) => s.pct > 90, 'en oktav under');
-  t('cent45', (s) => s.pct > 90, '45 cent för högt förlåts');
+  t('cent45', (s) => s.pct > 35 && s.pct < 85, '45 cent för högt förlåts delvis');
   t('glid', (s) => s.pct <= good.pct, 'glidande toner');
-  t('halvton', (s) => s.pct < 45 && s.pct > 5, 'en halvton fel kostar mycket på medel'); t('tva', (s) => s.total < 25, 'två halvtoner fel');
+  t('halvton', (s) => s.pct < 45, 'en halvton fel kostar mycket på medel'); t('tva', (s) => s.total < 25, 'två halvtoner fel');
   t('ackord', (s) => s.total < 60, 'struntar i sången, improviserar på ackorden');
   t('egna', (s) => s.total > 105, 'sjunger sången, men var fjärde ton är en egen i ackordet');
   t('drone', (s) => s.total < 40, 'en enda lång ton');

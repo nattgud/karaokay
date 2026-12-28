@@ -26,7 +26,8 @@ export function line(k, len) {
 export function loud(x, rate) { const n = Math.round(rate * 0.05), l = []; for (let i = 0; i + n <= x.length; i += n) { let s = 0; for (let j = 0; j < n; j += 2) s += x[i + j] * x[i + j]; l.push(Math.sqrt((2 * s) / n)); } l.sort((a, b) => a - b); return l[Math.floor(l.length * 0.8)] || 0; }
 
 // k: inspelningen. music: låtens ljudfil. gain: hur stark rösten ska vara mot musiken
-export async function blend(k, music, gain = 1) {
+// on: får veta hur långt det har kommit, 0–1
+export async function blend(k, music, gain = 1, on = () => {}) {
   const Off = window.OfflineAudioContext || window.webkitOfflineAudioContext, len = music.duration, voice = line(k, len), ac = new Off(2, Math.ceil(len * OUT), OUT);
   const vb = ac.createBuffer(1, voice.length, k.rate); vb.getChannelData(0).set(voice); const src = (b) => { const s = ac.createBufferSource(); s.buffer = b; return s; }, vol = (g) => { const n = ac.createGain(); n.gain.value = g; return n; };
   const lv = loud(voice, k.rate), lm = loud(music.getChannelData(0), music.sampleRate), M = 0.6, up = Math.min(40, ((lm || 0.1) * 1.15 * M) / Math.max(lv, 1e-4));
@@ -35,16 +36,16 @@ export async function blend(k, music, gain = 1) {
   const ir = ac.createBuffer(2, OUT * 0.9, OUT); for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); for (let i = 700; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.exp((-5.5 * i) / d.length); } room.buffer = ir; // lite rum runt rösten
   const boost = vol(up), dry = vol(gain), wet = vol(gain * 0.22); v.connect(hp); hp.connect(boost); boost.connect(press); press.connect(dry); dry.connect(end); press.connect(room); room.connect(wet); wet.connect(end);
   const m = src(music), mg = vol(M); m.connect(mg); mg.connect(end); end.connect(ac.destination); v.start(); m.start();
-  const out = await new Promise((ok, no) => { ac.oncomplete = (e) => ok(e.renderedBuffer); const r = ac.startRendering(); r?.catch?.(no); }); let top = 0; for (let c = 0; c < 2; c++) for (const s of out.getChannelData(c)) if (Math.abs(s) > top) top = Math.abs(s);
+  const out = await new Promise((ok, no) => { ac.oncomplete = (e) => ok(e.renderedBuffer); if (ac.suspend) for (let i = 1; i < 20; i++) ac.suspend((len * i) / 20).then(() => { on(i / 20); return ac.resume(); }).catch(() => {}); const r = ac.startRendering(); r?.catch?.(no); }); let top = 0; for (let c = 0; c < 2; c++) for (const s of out.getChannelData(c)) if (Math.abs(s) > top) top = Math.abs(s);
   if (top > 0.98) for (let c = 0; c < 2; c++) { const d = out.getChannelData(c), g = 0.98 / top; for (let i = 0; i < d.length; i++) d[i] *= g; } return out;
 }
 
-export async function pack(b, title = '') { try { const m = await aac(b); if (m) return new Blob([mp4(m, b.sampleRate, title)], { type: 'audio/mp4' }); } catch {} return new Blob([wav(b)], { type: 'audio/wav' }); }
+export async function pack(b, title = '', on = () => {}) { try { const m = await aac(b, on); if (m) return new Blob([mp4(m, b.sampleRate, title)], { type: 'audio/mp4' }); } catch {} return new Blob([wav(b)], { type: 'audio/wav' }); }
 
-async function aac(b) {
+async function aac(b, on) {
   if (!window.AudioEncoder || !window.AudioData) return null; const cfg = { codec: 'mp4a.40.2', sampleRate: b.sampleRate, numberOfChannels: 2, bitrate: 160000 }; if (!(await AudioEncoder.isConfigSupported(cfg).catch(() => null))?.supported) return null;
   const F = []; let desc = null, bad = null; const enc = new AudioEncoder({ output: (c, m) => { const d = new Uint8Array(c.byteLength); c.copyTo(d); F.push(d); if (m?.decoderConfig?.description) { const s = m.decoderConfig.description; desc = new Uint8Array(s.buffer ? s.buffer.slice(s.byteOffset, s.byteOffset + s.byteLength) : s.slice(0)); } }, error: (e) => { bad = e; } }); enc.configure(cfg);
-  const N = 8192, L = b.getChannelData(0), R = b.getChannelData(1); for (let i = 0; i < L.length && !bad; i += N) { const n = Math.min(N, L.length - i), d = new Float32Array(n * 2); d.set(L.subarray(i, i + n)); d.set(R.subarray(i, i + n), n); const a = new AudioData({ format: 'f32-planar', sampleRate: b.sampleRate, numberOfFrames: n, numberOfChannels: 2, timestamp: Math.round((i * 1e6) / b.sampleRate), data: d }); enc.encode(a); a.close(); while (enc.encodeQueueSize > 40 && !bad) await new Promise((r) => setTimeout(r, 4)); }
+  const N = 8192, L = b.getChannelData(0), R = b.getChannelData(1); for (let i = 0; i < L.length && !bad; i += N) { const n = Math.min(N, L.length - i), d = new Float32Array(n * 2); d.set(L.subarray(i, i + n)); d.set(R.subarray(i, i + n), n); const a = new AudioData({ format: 'f32-planar', sampleRate: b.sampleRate, numberOfFrames: n, numberOfChannels: 2, timestamp: Math.round((i * 1e6) / b.sampleRate), data: d }); enc.encode(a); a.close(); on(i / L.length); while (enc.encodeQueueSize > 40 && !bad) await new Promise((r) => setTimeout(r, 4)); }
   await enc.flush(); enc.close(); return bad || !F.length ? null : { F, desc: desc || new Uint8Array([0x12, 0x10]) }; // 44,1 kHz stereo
 }
 

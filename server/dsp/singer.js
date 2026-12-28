@@ -73,7 +73,7 @@ export class Singer {
     this.mic.set(x); this.drift.read(at + LEAD, this.r); if (at > 0) this.drift.add(this.mic, this.r);
     this.hear(at, this.drift.off, this.onFrame); if (this.drift.jump) { const d = this.drift.jump; this.drift.jump = 0; this.redo(d); }
   }
-  save(i) { return { i, aec: grab(this.aec), slow: grab(this.slow.v), fast: grab(this.fast.v), s: { ...this.slow, v: null }, f: { ...this.fast, v: null }, me: { win: this.win.slice(), tvw: this.tvw.slice(), level: this.level, on: this.on } }; }
+  save(i) { return { i, aec: grab(this.aec), slow: grab(this.slow.v), fast: grab(this.fast.v), s: { ...this.slow, v: null }, f: { ...this.fast, v: null }, me: { win: this.win.slice(), tvw: this.tvw.slice(), level: this.level, on: this.on, music: this.music } }; }
   back(s) { const put = (o, r) => { for (const k in r) o[k] = copy(r[k]); }; put(this.aec, s.aec); put(this.slow.v, s.slow); put(this.fast.v, s.fast); Object.assign(this.slow, s.s, { v: this.slow.v }); Object.assign(this.fast, s.f, { v: this.fast.v }); put(this, s.me); }
   // Telefonen hoppade över d sampel för en stund sedan. Gå tillbaka till före hoppet, hitta var det skedde och räkna om därifrån.
   redo(d) {
@@ -89,8 +89,9 @@ export class Singer {
     for (let i = 0; i <= BLOCK / 2; i++) this.new[i] = this.aec.unheard(i);
     let e = 0; for (let i = 0; i < BLOCK; i++) e += this.e[i] ** 2; this.level = Math.max(Math.sqrt(e / BLOCK), this.level * 0.7);
     this.win.copyWithin(0, BLOCK); this.win.set(this.e, WINDOW - BLOCK); this.tvw.copyWithin(0, BLOCK); for (let i = 0; i < BLOCK; i++) this.tvw[WINDOW - BLOCK + i] = this.mic[i] - this.e[i];
+    let m = 0, w = 0; for (const v of this.r) m += v * v; for (let i = WINDOW - 2 * BLOCK; i < WINDOW; i++) w += this.win[i] ** 2; this.music = Math.max(Math.sqrt(m / BLOCK), (this.music || 0) * 0.85); // music: musikens styrka, med rummets eko
     at += off; const t = (at + BLOCK - WINDOW / 2) / RATE, p = this.tone(this.slow, WINDOW), q = this.tone(this.fast, QUICK); // t: fönstrets mitt
-    if (t >= 0) out({ t, midi: p, weak: this.slow.weak, voice: this.voice(this.slow.v),  rms: this.slow.amp, trust: this.slow.snr, blocked: false, quick: { t: (at + BLOCK - QUICK / 2) / RATE, midi: q } });
+    if (t >= 0) out({ t, midi: p, weak: this.slow.weak, voice: this.voice(this.slow.v),  rms: this.slow.amp, trust: this.slow.snr, over: Math.sqrt(w / (2 * BLOCK)) / Math.max(this.music, 0.02), blocked: false, quick: { t: (at + BLOCK - QUICK / 2) / RATE, midi: q } });
   }
   // Hörs en röst alls, även utan ton? Så räknas growl, rap och tal.
   voice(v) { this.on = this.level > this.floor * 3 && v.snr > (this.on ? SAID / 2 : SAID) * this.tune; return this.on; }

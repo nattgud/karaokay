@@ -1,6 +1,6 @@
-// En låts poäng, samma i övning, tävling och topplista. Hela låten rätt är 10 000 poäng, och stil och vibrato ger högst en femtedel till.
+// En låts poäng, samma i övning, tävling och topplista. Hela låten rätt är 10 000 poäng, och stil och vibrato ger högst 30 % till.
 // total: procenten plus bonusen. En svårare nivå ger lägre procent, så den är värd mer: då lönar det sig aldrig att välja en nivå som inte passar.
-export const WORTH = { easy: 1, normal: 1.15, hard: 1.5 };
+export const WORTH = { easy: 1, normal: 1.3, hard: 1.7 };
 export const points = (total, level) => Math.round(Math.max(0, total) * 100 * (WORTH[level] || 1));
 export const num = (n) => String(n).replace(/\B(?=(\d{3})+$)/g, '\u00a0'); // 12 345
 // Ställningen, bäst först. Lika poäng ger samma plats.

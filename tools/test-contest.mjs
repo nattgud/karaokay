@@ -10,7 +10,7 @@ let bad = 0; const check = (ok, m) => { if (!ok) bad++; console.log(ok ? '  ok '
 // Reglerna
 const G = ['Rock', 'Pop', 'Jazz'], songs = Array.from({ length: 24 }, (_, i) => ({ id: `s${i}`, title: `Låt ${i}`, genre: G[i % 3], off: i === 23 })), lib = { list: () => songs, has: (id) => songs.some((s) => s.id === id) }, store = { can: (id) => id !== 's23' };
 const room = (n) => ({ lobby: { lib, store }, phase: 'lobby', queue: [{ id: 's1', singers: [1] }], players: Array.from({ length: n }, (_, i) => ({ id: i + 1, name: `P${i + 1}`, color: '#fff', on: true })) });
-check(points(80, 'easy') === 8000 && points(80, 'normal') === 9200 && points(80, 'hard') === 12000 && points(-5, 'easy') === 0, 'svårare nivå ger fler poäng');
+check(points(80, 'easy') === 8000 && points(80, 'normal') === 10400 && points(80, 'hard') === 13600 && points(-5, 'easy') === 0, 'svårare nivå ger fler poäng');
 { const r = room(1), c = (r.contest = new Contest(r)); check(fails(() => c.go(), /två spelare/), 'en ensam spelare kan inte tävla'); }
 { const r = room(3), c = (r.contest = new Contest(r)); c.set({ source: 'genres' }); check(fails(() => c.go(), /minst en genre/), 'genre måste väljas'); c.set({ genre: 'Rock' }); c.set({ rounds: 3 }); check(fails(() => c.go(), /8 låtar.*behöver 9/), 'för få låtar i genren förklaras'); c.set({ genre: 'Pop' }); c.go();
   const ids = r.queue.map((q) => q.id), g = new Set(ids.map((i) => songs.find((s) => s.id === i).genre)); check(ids.length === 9 && new Set(ids).size === 9 && !g.has('Jazz'), 'flera genrer: nio olika låtar, bara ur de valda'); check([1, 2, 3].every((n) => r.queue.filter((q) => q.round === n).map((q) => q.singers[0]).sort().join() === '1,2,3'), 'alla sjunger en gång per runda');

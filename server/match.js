@@ -1,5 +1,6 @@
 // En låt som sjungs: tar emot mobilernas ljud, jämför sångarna med varandra och delar ut poäng.
 import { Singer, RATE, FROM } from './dsp/singer.js';
+import { Quiet } from './dsp/quiet.js';
 import { centre } from '../public/js/vibrato.js';
 import { sections } from '../public/js/sections.js';
 import { Scorer, LEVELS, fold } from './score.js';
@@ -21,12 +22,14 @@ export function makeRef(back, voc, guide) {
 export class Match {
   constructor(song, ref, t0, lag = null, own = false, tune = { tv: 1, own: 1 }) { this.tune = tune; this.known = lag; this.own = own; /* own: musiken spelas i sångarens egen telefon, kanske i hörlurar */ this.song = song; this.ref = ref; this.t0 = t0; this.p = new Map(); this.parts = sections(song).filter((x) => x.k && x.k !== 'Mellanspel'); }
   add(id, level, part, ext = false) { // ext: en Bluetooth-mikrofon eller ett ljudkort, som kanske aldrig hör TV:n
-    const p = { own: this.own || ext, level, part, shift: 0, tried: 0, frames: [], done: 0, shown: 0, gone: [], lv: LEVELS[level] || LEVELS.normal, run: [], sure: false, scorer: new Scorer(this.song, level, part), fx: [], cal: null, online: true, blocked: 0, due: 0, heard: 0, near: [], told: 0 };
+    const p = { own: this.own || ext, level, part, shift: 0, tried: 0, frames: [], done: 0, shown: 0, gone: [], lv: LEVELS[level] || LEVELS.normal, run: [], sure: false, scorer: new Scorer(this.song, level, part), fx: [], cal: null, online: true, blocked: 0, due: 0, heard: 0, near: [], told: 0, quiet: new Quiet() };
     const known = [...this.p.values()].filter((x) => x.cal?.ok).map((x) => x.cal.delay);
-    p.singer = new Singer({ tune: p.own ? this.tune.own : this.tune.tv, ref: this.ref, t0: this.t0, fallback: known[0] ?? this.known, onFrame: (f) => { f.t -= p.shift; f.quick.t -= p.shift; f.m0 = f.midi; p.frames.push(f); },
-      onRedo: (F) => { const k = p.frames.length - F.length; F.forEach((f, i) => { if (k + i < p.done || !p.frames[k + i]) return; f.t -= p.shift; f.quick.t -= p.shift; f.m0 = f.midi; const o = p.frames[k + i]; if (k + i < p.shown && o.quick.midi !== null && f.quick.midi === null) p.gone.push(+o.quick.t.toFixed(3)); p.frames[k + i] = f; }); }, onCalibrated: (c) => { p.cal = c; } });
+    p.singer = new Singer({ tune: p.own ? this.tune.own : this.tune.tv, ref: this.ref, t0: this.t0, fallback: known[0] ?? this.known, onFrame: (f) => { f.t -= p.shift; p.quiet.add(f.over, this.pause(f.t)); f.voice = f.voice && p.quiet.voice(f.over); f.quick.t -= p.shift; f.m0 = f.midi; p.frames.push(f); },
+      onRedo: (F) => { const k = p.frames.length - F.length; F.forEach((f, i) => { if (k + i < p.done || !p.frames[k + i]) return; f.t -= p.shift; f.voice = f.voice && p.quiet.voice(f.over); f.quick.t -= p.shift; f.m0 = f.midi; const o = p.frames[k + i]; if (k + i < p.shown && o.quick.midi !== null && f.quick.midi === null) p.gone.push(+o.quick.t.toFixed(3)); p.frames[k + i] = f; }); }, onCalibrated: (c) => { p.cal = c; } });
     this.p.set(id, p);
   }
+  // Ingen sång på en stund åt något håll: det som hörs är TV:n och rummet
+  pause(t) { const N = this.song.notes, near = (this.at ||= { i: 0 }); if (near.i && N[near.i - 1].t > t) near.i = 0; while (near.i < N.length && N[near.i].t + N[near.i].d < t - 1.2) near.i++; return !N[near.i] || N[near.i].t > t + 1.2; }
   lag() { const l = [...this.p.values()].filter((p) => p.cal?.ok).map((p) => p.cal.delay + Math.round(((p.clock ?? 0) - (p.clock0 ?? 0)) / 10) / 100).sort((a, b) => a - b); return l.length ? l[l.length >> 1] : null; } // så sent hörs TV:n i rummet. clock: telefonens första klockslag är ofta några hundradelar för sent, och rättas när de snabbaste ljudbitarna kommit
   push(id, first, t, pcm) { const p = this.p.get(id); if (!p) return; if (t >= this.t0 + FROM * 1000) { const c = t - first / 16; p.clock0 ??= c; p.clock = Math.min(p.clock ?? c, c); } p.singer.push(first, t, pcm); }
   // now: låttid. Väntar in alla mobiler en kort stund så att sångarna kan jämföras.
@@ -85,7 +88,7 @@ export class Match {
   fresh(id) {
     const p = this.p.get(id), r = []; if (!p) return r;
     const put = (f, on) => {
-      const { t } = f.quick, midi = f.quick.mid ?? f.quick.midi, s = p.scorer; let kind = on && !f.blocked ? (s.melody(t, midi) > 0.4 ? 'hit' : s.sung(t) ? s.harmony(t, midi) || 'miss' : null) : null; let m = midi; // det som hörs när ingen sång pågår ritas inte
+      const { t } = f.quick, midi = f.quick.mid ?? f.quick.midi, s = p.scorer; let kind = on && !f.blocked ? (s.melody(t, midi) > 0.4 ? 'hit' : s.sung(t) ? s.harmony(t, midi) || 'miss' : s.open(t) && s.clear(f.rms) ? s.harmony(t, midi) : null) : null; let m = midi; // det som hörs när ingen sång pågår ritas inte
       const now = s.melodyAt(t), off = now && midi !== null ? ((((midi - now.m - s.tuning) % 12) + 18) % 12) - 6 : 9; if (kind === 'hit') p.held = { n: now, t }; else if (kind && now && p.held?.n === now && t - p.held.t < 0.1 && Math.abs(off) < 2.2) kind = 'hit'; // ett vibrato som just börjat: vänta in att det svänger tillbaka
       if (kind === 'hit' && now) m = midi - off + off * p.lv.snap; // i sångarens egen oktav, så att bilden kan följa rösten upp och ner
       if (kind === 'hit' && !now) { const n = s.melodyAt(t - 0.08) || s.melodyAt(t + 0.08); if (n) { const d = ((((midi - n.m - s.tuning) % 12) + 18) % 12) - 6; m = midi - d + d * p.lv.snap; } } // träffar dras mot tonen, mer ju lättare nivå

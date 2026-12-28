@@ -21,6 +21,8 @@ export class Lane {
   drop(id, ts) { if (ts.length) { const s = new Set(ts); for (const f of this.trail.get(id) || []) if (s.has(f[0])) f[1] = null; } }
   // Oktaven spelar ingen roll för poängen: rösten flyttas hela oktaver till melodin. Flytten ligger kvar medan man sjunger, så att rösten alltid ritas uppåt när den går upp och neråt när den går ner.
   near(o, m, u, n, hit) { m -= this.song.tuning || 0; const c = n ? n.m : (this.lo + this.hi) / 2; if (hit || o.u === undefined || u - o.u > 0.6 || Math.abs(m + o.k - c) > 9) o.k = Math.round((c - m) / 12) * 12; o.u = u; return m + o.k; }
+  // Uppehåll i sången där man får hitta på eget (samma gräns som OPEN i server/score.js)
+  open(t) { const N = this.song.notes; if (t < 0 || !N.length) return null; let i = 0, z = N.length; while (i < z) { const m = (i + z) >> 1; if (N[m].t <= t) i = m + 1; else z = m; } const p = N[i - 1], a = p ? p.t + p.d : 0, b = N[i] ? N[i].t : this.song.duration || a; return t >= a && b - a >= 2.5 ? { a, b } : null; }
   noteAt(t) { let best = null; for (const n of this.song.notes) { if (n.t > t + 1) break; if (n.t + n.d > t - 1) best = n; if (n.t <= t && n.t + n.d > t) return n; } return best; }
   draw(t, players, { ahead = 5, behind = 2.5, big = false } = {}) {
     const cv = this.cv, dpr = Math.min(devicePixelRatio || 1, big ? 1.5 : 2), W = cv.clientWidth, H = cv.clientHeight; if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = W * dpr; cv.height = H * dpr; }
@@ -30,9 +32,9 @@ export class Lane {
     g.save(); g.beginPath(); g.rect(0, top, W, end - top); g.clip(); const pcs = s.key?.pcs || []; for (let m = Math.floor(this.lo) - 1; m <= this.hi + 1; m++) { const pc = ((m % 12) + 12) % 12; if (!pcs.includes(pc)) continue; g.fillStyle = pc === pcs[0] ? 'rgba(255,255,255,.11)' : 'rgba(255,255,255,.035)'; g.fillRect(0, Y(m) - row / 2, W, row - 1); } g.restore();
     g.lineWidth = 1; for (const b of s.beats) if (b > t - behind && b < t + ahead) { const f = Math.max(0, 1 - Math.abs(t - b - 0.05) / 0.2); g.lineWidth = 1 + 2 * f; g.strokeStyle = `rgba(255,255,255,${0.07 + 0.3 * f})`; g.beginPath(); g.moveTo(X(b), top); g.lineTo(X(b), H); g.stroke(); }
     g.textBaseline = 'middle'; g.font = `700 ${big ? H * 0.045 : 14}px system-ui`;
-    for (const c of s.chords) {
+    const free = this.open(t); for (const c of s.chords) {
       if (c.t + c.d < t - behind || c.t > t + ahead) continue; const a = Math.max(0, X(c.t)), z = X(c.t + c.d), on = c.t <= t && c.t + c.d > t;
-      if (on && s.notes.some((n) => !n.g && n.t < t + 0.8 && n.t + n.d > t - 0.8)) for (let m = Math.ceil(this.lo); m <= this.hi; m++) if (c.pcs.includes(((m % 12) + 12) % 12)) { g.fillStyle = 'rgba(255,210,63,.13)'; g.fillRect(now, Y(m) - row / 2, z - now, row); } // ackordets toner: här finns stilpoängen
+      if (on && (free || s.notes.some((n) => !n.g && n.t < t + 0.8 && n.t + n.d > t - 0.8))) for (let m = Math.ceil(this.lo); m <= this.hi; m++) if (c.pcs.includes(((m % 12) + 12) % 12)) { g.fillStyle = free ? 'rgba(255,210,63,.24)' : 'rgba(255,210,63,.13)'; g.fillRect(now, Y(m) - row / 2, z - now, row); } // ackordets toner: här finns stilpoängen
       g.fillStyle = on ? '#ffd23f' : 'rgba(255,255,255,.45)'; if (z - a > g.measureText(c.name).width + 8) g.fillText(c.name, a + 6, top / 2);
     }
     g.save(); g.beginPath(); g.rect(0, top, W, end - top); g.clip();
@@ -43,6 +45,7 @@ export class Lane {
     for (let i = 0; i < s.notes.length; i++) { const n = s.notes[i]; if (n.t + n.d < t - behind || n.t > t + ahead) continue; const a = X(n.t), w = Math.max(th * 0.8, X(n.t + n.d) - a - 2); g.fillStyle = this.tint?.[i] || '#fff'; g.globalAlpha = n.t <= t && n.t + n.d > t ? 1 : n.t > t ? 0.55 : 0.2; if (n.u) g.globalAlpha *= 0.35; /* osäker ton: räknas inte */
       if (n.g) { const k = g.globalAlpha, y = Y(n.m) - th * 0.8, h = th * 1.6; g.globalAlpha = k * 0.4; bar(g, a, y, w, h, Math.min(w / 2, h * 0.2)); g.globalAlpha = k; bar(g, a, y, Math.max(4, th * 0.3), h, 2); if (!s.notes[i - 1]?.g || n.t - s.notes[i - 1].t > 3) { g.font = `700 ${big ? H * 0.035 : 12}px system-ui`; g.fillText('I takt', a, y - (big ? H * 0.03 : 9)); } } /* taktslag: kanten visar när rösten ska slå till */
       else bar(g, a, Y(n.m) - th / 2, w, th); }
+    if (free && s.chords.length && free.b - free.a > 4 && free.b - t > 1.5) { g.font = `800 ${big ? H * 0.055 : 15}px system-ui`; g.textAlign = 'center'; g.fillStyle = '#ffd23f'; g.globalAlpha = Math.max(0, Math.min(1, (t - free.a) * 2, (free.b - t - 1.5) * 2)); g.fillText(big ? 'Fritt fram! Sjung vad du vill på de gula fälten' : 'Fritt fram! Sikta på de gula fälten', W / 2, top + (big ? H * 0.06 : 16)); g.textAlign = 'left'; }
     g.globalAlpha = 1; const on = players.filter((p) => this.trail.get(p.id)?.length);
     on.forEach((p, i) => this.voice(g, p, t, { X, Y, th, row, from: t - behind, now, half: on.length > 1 ? (i ? 1 : -1) : 0 }));
     this.pulse(g, t, { Y, th, now, top, H }); on.forEach((p) => this.ball(g, p, t, { Y, th, now, top, end })); g.restore();

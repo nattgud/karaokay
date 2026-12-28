@@ -189,19 +189,19 @@ analyzer/.venv/Scripts/python -m pip install -r analyzer/requirements.txt
 
 Varje låt ger en enda poäng, samma i övning, tävling och på topplistan:
 
-**procent rätt × 100, plus högst 20 % bonus, gånger nivån** (Lätt 1, Medel 1,15, Svår 1,5)
+**procent rätt × 100, plus högst 30 % bonus, gånger nivån** (Lätt 1, Medel 1,3, Svår 1,7)
 
 Hela låten rätt på Lätt är alltså 10 000 poäng. Bonusen räknas på det man prickar: den som sjunger halva låten rätt kan få halva bonusen.
 
 - **100 %** är hela sången prickad: rätt ton (tre fjärdedelar) och rätt takt (en fjärdedel), ton för ton. Oktaven spelar ingen roll: sjung med mörkare eller ljusare röst än originalet om du vill.
-- **Vibrato** bedöms efter sin mitt, så det drar aldrig ner poängen. På rätt ton, i toner på minst en halv sekund och efter den första fjärdedelen, ger det bonus (högst ungefär 8 %).
+- **Vibrato** bedöms efter sin mitt, så det drar aldrig ner poängen. På rätt ton, i toner på minst en halv sekund och efter den första fjärdedelen, ger det bonus (högst ungefär 6 %).
 - **Originalsångarens vibrato** slätas ut på samma sätt, så att en skakande ton blir en enda ton i mitten. Det görs när låten laddas och gäller även låtar som redan är analyserade.
 - **Tonfönstret** på TV:n glider upp och ner med melodin, och linjer mellan tonerna visar om nästa ton är högre eller lägre.
 - **Taktmätaren** på sångarens kort visar om du ligger före, i eller efter takten. Linjen på tonbanan slår i takt med musiken, och efter en paus krymper en ring in mot den ton där du ska börja.
 - **Verser och refränger** får egna procent på tidslinjen, när spelet är säkert på var de är.
-- **Stil** ger bonus för egna toner som passar ackordet (mest) eller skalan (mindre), medan det sjungs eller strax före och efter.
-- En egen ton i sångens takt kan ersätta melodins, om melodin sjungs runt omkring.
-- Intro, solon och pauser ger ingenting. Samma egna ton om och om igen tappar i värde.
+- **Freestyle** ger bonus för egna toner som passar ackordet (mest) eller skalan (mindre). De ska ligga minst drygt ett helt tonsteg från melodin, annars räknas de som falska.
+- **Fritt fram:** i intron, solon och uppehåll på minst 2,5 sekunder får du hitta på vad du vill. TV:n visar det, och ackordets toner lyser gult. Det räknas när rösten hörs tydligt, och bara ihop med låten: den som inte sjunger melodin alls får ingen bonus.
+- Egna toner och slingor mitt i sången kan ersätta melodins, om melodin sjungs runt omkring. Samma egna ton om och om igen tappar i värde.
 - Melodin följer huvudsångaren, inte kören. En AI-modell på analysdatorn skiljer dem åt ([karaoke_bs_roformer](https://huggingface.co/anvuew/karaoke_bs_roformer) av anvuew, GPL-3.0, 204 MB, hämtas en gång). Där kören sjunger texten och sångaren är tyst gäller kören. Kräver ett Nvidia-grafikkort, annars används den vanliga analysen. Äldre låtar som ligger på en analysdator räknas om av sig själva när datorn är ledig, ungefär en minut per låt. Toner som ändrats i redigeraren rörs inte.
 - Toner som analysen är osäker på syns svagt och räknas inte.
 - Brus i melodin rensas bort: korta toner för sig själva, toner utan sång och hopp långt från melodin. Den som sjunger som på skivan har alltid rätt.
@@ -210,15 +210,15 @@ Hela låten rätt på Lätt är alltså 10 000 poäng. Bonusen räknas på det m
 | | Lätt | Medel | Svår |
 | --- | --- | --- | --- |
 | Melodin på TV:n | Få, långa toner | Lagom många | Nästan alla |
-| Full poäng, högst så här fel | 0,9 halvton | 0,4 halvton | 0,25 halvton |
-| Ingen poäng från | 2,2 halvtoner | 1,2 halvtoner | 0,65 halvton |
-| Full poäng för takten | 0,24 s fel | 0,14 s fel | 0,08 s fel |
-| Så mycket av tonen måste höras | 45 % | 60 % | 70 % |
-| Luckor i ljudet som fylls i | 0,25 s | 0,14 s | 0,08 s |
+| Full poäng, högst så här fel | 0,4 halvton | 0,2 halvton | 0,18 halvton |
+| Ingen poäng från | 1,5 halvtoner | 0,8 halvton | 0,5 halvton |
+| Full poäng för takten | 0,18 s fel | 0,12 s fel | 0,07 s fel |
+| Så mycket av tonen måste höras | 55 % | 60 % | 70 % |
+| Luckor i ljudet som fylls i | 0,2 s | 0,14 s | 0,08 s |
 
-Svår kräver att man kan sjunga: i mätningar får ett proffs drygt 80 %, en van sångare omkring 70, en ovan omkring 50 och den som håller en enda ton under 20.
+Nivåerna är inställda efter en riktig inspelning, där drygt en tredjedel av tonerna var mer eller mindre falska: omkring 90 % på Lätt, 70 på Medel och 50 på Svår.
 
-**Growl, skrik, rap och tal** har ingen ton att pricka. Spelet känner av sådana rader och visar dem som kantiga block märkta "I takt". Där ger det poäng att rösten slår till samtidigt som originalsångarens (sju tiondelar) och att den hålls (tre tiondelar). Vilken ton du har spelar ingen roll.
+**Growl, skrik, rap och tal** har ingen ton att pricka. Spelet känner av sådana rader och visar dem som kantiga block märkta "I takt". Där ger det poäng att rösten slår till samtidigt som originalsångarens (sju tiondelar) och att den hålls (tre tiondelar). Vilken ton du har spelar ingen roll. Rösten måste höras klart starkare än TV:n gör i mobilen. Spelet mäter det i uppehållen, så den som är tyst får nästan ingenting.
 
 I en duett bestämmer den lättaste nivån melodin. Hur strängt den bedöms är var och ens egen nivå.
 
