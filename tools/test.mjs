@@ -4,7 +4,7 @@ import { spawn, spawnSync } from 'child_process'; import crypto from 'crypto'; i
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), SEEN = path.join(ROOT, 'node_modules/.cache/karaokay-tests.json'), LIMIT = 180000, args = process.argv.slice(2), all = args.includes('--all'), only = args.filter((x) => !x.startsWith('-')).map((x) => x.replace(/^test-|\.mjs$/g, ''));
 const live = ['server/rooms.js', 'server/match.js'], PARTS = {
   net: ['server/server.js', ...live, 'analyzer/worker.py', 'analyzer/runner.py'], solo: live, mics: live, contest: ['server/rooms.js'], align: [], folder: [],
-  admin: ['server/server.js', 'server/rooms.js', 'server/admin.js', 'server/auth.js', 'server/computers.js'], store: ['server/store.js', 'analyzer/files.py'], learn: ['server/study.js', 'analyzer/files.py'], group: ['server/group.js', 'server/jobs.js'], keys: ['server/server.js', ...live, 'analyzer/files.py', 'analyzer/pitch.py'] };
+  admin: ['server/server.js', 'server/rooms.js', 'server/admin.js', 'server/auth.js', 'server/computers.js'], store: ['server/store.js', 'analyzer/files.py'], learn: ['server/study.js', 'analyzer/files.py'], group: ['server/group.js', 'server/jobs.js'], keys: ['server/server.js', ...live, 'analyzer/files.py', 'analyzer/pitch.py', 'analyzer/stretch.py'] };
 const ALONE = ['dsp', 'keys', 'mics']; // dsp och keys tar all processorkraft, och mics spelar i verklig tid och störs av de andra
 
 const names = fs.readdirSync(path.join(ROOT, 'tools')).map((f) => /^test-(.+)\.mjs$/.exec(f)?.[1]).filter(Boolean), read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8').replace(/\r\n/g, '\n');

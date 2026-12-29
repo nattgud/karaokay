@@ -23,15 +23,6 @@ def step_aside():
     held.clear()
 
 
-def shift(x, semis, voice=False):
-    import numpy as np
-    from analyze import SR, ff
-    how = f"rubberband=pitch={2 ** (semis / 12):.9f}:pitchq=quality:channels=together{':formant=preserved' if voice else ''}"
-    y = np.frombuffer(ff(['-f', 'f32le', '-ar', str(SR), '-ac', '2', '-i', '-', '-af', how, '-f', 'f32le', '-'], x.T.astype(np.float32).tobytes()), np.float32).reshape(-1, 2).T
-    n = x.shape[1]
-    return np.pad(y, ((0, 0), (0, max(0, n - y.shape[1]))))[:, :n]  # exakt lika lång som originalet
-
-
 def drums(x, say=lambda p: None, wait=180):
     """Trummorna för sig. say får hur stor del som är klar, 0 till 1."""
     want.set()
@@ -78,6 +69,7 @@ class Pitch:
     def make(self, back, voc, mark, semis, out, say):
         import numpy as np
         from analyze import decode, encode, pcm16k
+        from stretch import shift
         x, v = decode(back), decode(voc)
         say(5)
         if self.last[0] != mark:

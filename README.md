@@ -154,7 +154,7 @@ Passar låten inte rösten väljer du en annan tonart i kön, upp till sex halvt
 
 Knappen Hitta min tonart under valet föreslår en tonart. Man säger ett långt, avslappnat Aah, och spelet jämför tonen med låtens toner. De flesta sjunger bekvämast en bit över sin viloton, ungefär fem halvtoner, så förslaget är en bra början men inget facit. Ljudet stannar i telefonen, som bara minns tonen.
 
-Valet stängs av i adminpanelen, under Inställningar. Vill du ta bort funktionen helt ligger den i `server/keys.js` och `analyzer/pitch.py`. Väntar någon på en tonart pausar analysen av nya låtar en kort stund. Låten går att starta först när tonarten är klar.
+Valet stängs av i adminpanelen, under Inställningar. Vill du ta bort funktionen helt ligger den i `server/keys.js`, `analyzer/pitch.py` och `analyzer/stretch.py`. Väntar någon på en tonart pausar analysen av nya låtar en kort stund. Låten går att starta först när tonarten är klar.
 
 ## Dela på mobiler
 

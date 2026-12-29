@@ -4,6 +4,7 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { pipeline } from 'stream/promises';
+const MADE = 2; // höjs när omvandlingen blir bättre: då görs gamla kopior om
 export const STEPS = 6; // en halv oktav åt varje håll. Spelet struntar i oktaver, så det räcker till alla röster
 const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'H'], ROOT = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, H: 11, B: 11 }, FILES = ['backing.ogg', 'vocals.ogg', 'ref_b.pcm', 'ref_v.pcm'], MOST = 1e9, DAY = 864e5, MAX = 60e6;
 const turn = (name, k) => String(name).replace(/^([A-H])([#b]?)/, (_, a, b) => NAMES[(ROOT[a] + (b === '#' ? 1 : b === 'b' ? -1 : 0) + k + 24) % 12]), pc = (l, k) => l?.map((p) => (p + k + 12) % 12).sort((a, b) => a - b);
@@ -11,7 +12,7 @@ const turn = (name, k) => String(name).replace(/^([A-H])([#b]?)/, (_, a, b) => N
 // Toner, ackord och uppmätt sång flyttas lika långt som ljudet
 export function transpose(s, k) {
   if (!k) return s; const N = (l) => l?.map((n) => ({ ...n, m: n.m + k })), C = (c) => c && { ...c, midi: c.midi.map((m) => (m === null ? null : m + k)) }, key = s.key && { ...s.key, name: turn(s.key.name, k), pcs: pc(s.key.pcs, k) }; if (Number.isFinite(key?.root)) key.root = (key.root + k + 12) % 12;
-  return { ...s, notes: N(s.notes), ...(s.was && { was: N(s.was) }), ...(s.contour && { contour: C(s.contour) }), ...(s.ear && { ear: C(s.ear) }), chords: s.chords?.map((c) => ({ ...c, name: turn(c.name, k), pcs: pc(c.pcs, k) })), key, shift: k, files: { backing: `t${k}/backing.ogg`, vocals: `t${k}/vocals.ogg` } };
+  return { ...s, v: `${s.v || 1}.${MADE}`, notes: N(s.notes), ...(s.was && { was: N(s.was) }), ...(s.contour && { contour: C(s.contour) }), ...(s.ear && { ear: C(s.ear) }), chords: s.chords?.map((c) => ({ ...c, name: turn(c.name, k), pcs: pc(c.pcs, k) })), key, shift: k, files: { backing: `t${k}/backing.ogg`, vocals: `t${k}/vocals.ogg` } };
 }
 
 export class Keys {
@@ -23,7 +24,7 @@ export class Keys {
   can(id) { const h = this.home(id); return this.want() && this.lib.has(id) && (h ? this.up(h) : this.on()); }
   at(id, k) { return path.join(this.dir, id, `t${k}`); }
   file(id, k, f) { return path.join(this.at(id, k), f); }
-  mark(id) { const s = this.lib.raw(id), f = this.store.d.songs[id]?.files; const name = s?.files.backing; if (f?.[name]) return f[name].sha.slice(0, 16); try { const x = fs.statSync(this.lib.path(id, name)); return `${x.size}-${Math.round(x.mtimeMs)}`; } catch { return ''; } }
+  mark(id) { const s = this.lib.raw(id), f = this.store.d.songs[id]?.files; const name = s?.files.backing; if (f?.[name]) return `${f[name].sha.slice(0, 16)}.${MADE}`; try { const x = fs.statSync(this.lib.path(id, name)); return `${x.size}-${Math.round(x.mtimeMs)}.${MADE}`; } catch { return ''; } }
   ready(id, k) { try { return fs.readFileSync(this.file(id, k, 'klar'), 'utf8') === this.mark(id); } catch { return false; } } // en låt som gjorts på nytt får nya kopior
   pct(id, k) { return this.jobs.find((j) => j.song === id && j.semis === k)?.pct ?? 0; }
   failed(id, k) { return (this.bad.get(`${id} t${k}`) || 0) > Date.now() - 60000; }
