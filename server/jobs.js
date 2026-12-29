@@ -7,7 +7,8 @@ const rank = (j) => (j.data.group ? 2 : j.data.bulk ? 1 : 0);
 export const ROOM = 50; // så många valda låtar får vänta samtidigt. Mappimporten räknas inte.
 // YouTube säger ibland nej en stund. Då väntar låten och försöker igen, i stället för att tjata eller ge upp.
 const NO = /not a bot|HTTP Error 429|Too Many Requests/i, PAUSE = [5, 20, 60, 180]; // minuter
-const plain = (m) => (NO.test(m) ? 'YouTube lämnar inte ut låten just nu. Försök igen senare eller välj en annan video.' : /confirm your age|age.restricted/i.test(m) ? 'Videon har åldersgräns på YouTube. Välj en annan video av låten.' : /video unavailable|private video|video is not available|been removed|not made this video available/i.test(m) ? 'Videon går inte att hämta från YouTube. Välj en annan video av låten.' : String(m));
+const AGE = /confirm your age|age.restricted/i; // samma svar på alla datorer
+const plain = (m) => (NO.test(m) ? 'YouTube lämnar inte ut låten just nu. Försök igen senare eller välj en annan video.' : AGE.test(m) ? 'Videon har åldersgräns på YouTube. Välj en annan video av låten.' : /video unavailable|private video|video is not available|been removed|not made this video available/i.test(m) ? 'Videon går inte att hämta från YouTube. Välj en annan video av låten.' : String(m));
 export class Jobs {
   constructor(speeds, file) { this.file = file; this.jobs = new Map(); this.pcs = new Map(); this.speeds = speeds || { get: () => null, set: () => {} }; this.onChange = () => {}; this.onDone = () => {}; this.onPcs = () => {}; setInterval(() => this.sweep(), 1000).unref(); }
   // Kön sparas på disk, så att den överlever att servern startar om. En dator som är mitt i en låt fortsätter med samma jobb.
@@ -87,7 +88,7 @@ export class Jobs {
     const j = this.jobs.get(id); if (!j || !['queued', 'active'].includes(j.state) || (by && !this.owns(id, by))) return;
     if (j.kind === 'song' && !j.data.group && NO.test(msg)) { console.log(`YouTube sa nej: ${j.data.title}`); if (this.pcs.has(by)) this.pcs.get(by).asked = Date.now(); if (this.pause(j)) { this.changed(j); this.onPcs(); return this.deal(); } }
     if (j.by) j.tried.add(j.by);
-    if (j.kind === 'song' && j.by && !NO.test(msg) && j.tried.size < 3 && [...this.pcs.values()].some((p) => p.name !== undefined && this.up(p) && this.can(p, j) && !j.tried.has(p.id))) { Object.assign(j, { state: 'queued', by: null, pc: null, pct: 0, step: 'Försöker på en annan dator', at: Date.now() }); this.changed(j); this.onPcs(); return this.deal(); }
+    if (j.kind === 'song' && j.by && !NO.test(msg) && !AGE.test(msg) && j.tried.size < 3 && [...this.pcs.values()].some((p) => p.name !== undefined && this.up(p) && this.can(p, j) && !j.tried.has(p.id))) { Object.assign(j, { state: 'queued', by: null, pc: null, pct: 0, step: 'Försöker på en annan dator', at: Date.now() }); this.changed(j); this.onPcs(); return this.deal(); }
     if (by && this.pcs.has(by)) this.pcs.get(by).asked = Date.now();
     if (j.kind === 'song' && !j.data.group && j.by && !(j.hung > 1) && (!by || /tappade kontakten/.test(msg)) && (j.lost = (j.lost || 0) + 1) < 5) { Object.assign(j, { state: 'queued', by: null, pc: null, pct: 0, step: 'Väntar på en ledig dator', at: Date.now() }); this.changed(j); this.onPcs(); return this.deal(); } // datorn stängdes av eller somnade: försök igen när någon dator är tillbaka
     j.state = 'failed'; j.step = plain(msg).slice(0, 300); j.at = Date.now(); j.no(new Error(j.step)); this.changed(j); this.onPcs();

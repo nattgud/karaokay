@@ -7,6 +7,7 @@ import faulthandler, json, os, re, shutil, socket, subprocess, sys, tempfile, th
 if os.environ.get('KARAOKAY_HOME'):  # modellerna ska ligga i samma mapp som allt annat
     os.environ['XDG_CACHE_HOME'] = os.path.join(os.environ['KARAOKAY_HOME'], 'modeller')
     os.environ['TORCH_HOME'] = os.path.join(os.environ['XDG_CACHE_HOME'], 'torch')
+from concurrent.futures import ThreadPoolExecutor
 import requests
 import yt_dlp
 from files import serve
@@ -169,11 +170,27 @@ def stubborn(send):
             time.sleep(3)
 
 
+def adult(yt):
+    """Har videon åldersgräns? Sådana kräver inloggning och går inte att hämta. Går det inte att få veta visas den ändå."""
+    try:
+        from yt_dlp.extractor.youtube._base import INNERTUBE_CLIENTS
+        r = requests.post('https://www.youtube.com/youtubei/v1/player?prettyPrint=false', json={'context': {'client': {**INNERTUBE_CLIENTS['web']['INNERTUBE_CONTEXT']['client'], 'hl': 'en'}}, 'videoId': yt}, timeout=5)
+        p = r.json().get('playabilityStatus') or {}
+        return bool(p.get('desktopLegacyAgeGateReason')) or 'confirm your age' in (p.get('reason') or '')
+    except Exception:
+        return False
+
+
 def search(q):
     with yt_dlp.YoutubeDL({**OPTS, 'extract_flat': True}) as y:
-        res = y.extract_info(f'ytsearch12:{q}', download=False)
+        res = y.extract_info(f'ytsearch16:{q}', download=False)
+    hits = [e for e in res.get('entries', []) if e and re.fullmatch(r'[\w-]{11}', e.get('id', ''))]
+    with ThreadPoolExecutor(8) as pool:
+        old = list(pool.map(adult, [e['id'] for e in hits]))
+    if any(old):
+        print(f'{sum(old)} av {len(hits)} träffar har åldersgräns och visas inte')
     return [{'yt': e['id'], 'title': e.get('title') or '', 'channel': e.get('channel') or e.get('uploader') or '', 'duration': e.get('duration') or 0, 'views': e.get('view_count') or 0, 'real': bool(e.get('channel_is_verified')),
-             'image': f"https://i.ytimg.com/vi/{e['id']}/mqdefault.jpg"} for e in res.get('entries', []) if e and re.fullmatch(r'[\w-]{11}', e.get('id', ''))]
+             'image': f"https://i.ytimg.com/vi/{e['id']}/mqdefault.jpg"} for e, a in zip(hits, old) if not a][:12]
 
 
 def song(job, tmp, progress):
