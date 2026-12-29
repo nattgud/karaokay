@@ -133,3 +133,4 @@ body.solo #t-stop { display: block; margin-top: 10px; } body.solo #t-low { margi
 #t-then { flex: none; margin-top: 1.4vh; font-size: .8em; color: var(--dim); } #t-then span + span { margin-left: 2em; } #t-then b { color: var(--ink); } #t-then em { font-style: normal; color: var(--spot); } #t-now.pre { opacity: .75; }
 #tv .full h1 { font-size: 2.3em; } #tv .full .left > * + * { margin-top: .8rem; } .full #t-players li { padding: .25em .8em; font-size: .85em; } .full #t-players small span { display: none; }
 #p-queue small { margin-right: .7rem; }
+.had { opacity: .45; }

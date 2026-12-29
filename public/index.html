@@ -24,7 +24,7 @@
     <header><b id="p-me"></b><span id="p-codebox">Rum <b id="p-code"></b></span></header>
     
     <div id="p-lobby">
-      <div id="p-tabs" class="seg" role="tablist"><button role="tab" data-tab="play" aria-selected="true">Spela<small id="p-qn"></small></button><button role="tab" data-tab="lib" aria-selected="false">Våra låtar</button><button role="tab" data-tab="find" aria-selected="false">Nya låtar</button></div>
+      <div id="p-tabs" class="seg" role="tablist"><button role="tab" data-tab="play" aria-selected="true">Spela<small id="p-qn"></small></button><button role="tab" data-tab="lib" aria-selected="false">Köa låt</button><button role="tab" data-tab="find" aria-selected="false">Hämta låtar</button></div>
       <div id="g-play" class="panel">
       <section id="p-tv" class="box"><h2>Var ska låten visas?</h2><p>Öppna den här adressen på en dator eller TV:</p><p class="url" id="p-tvurl"></p><button id="p-cast" class="btn" hidden>Visa på TV med Chromecast</button><button id="p-alone" class="btn">Spela själv på telefonen</button></section>
       <div id="k-mode" class="seg wideseg" role="group" aria-label="Öva eller tävla" hidden><button data-m="0">Öva</button><button data-m="1">Tävling</button></div>
@@ -68,11 +68,11 @@
       </details>
       </div>
       <div id="g-for"><label id="p-forbox" hidden>Låtar jag lägger till sjungs av<select id="p-for"></select></label></div>
-      <div id="g-lib" class="panel" hidden><div id="l-intro" class="intro"><h2>Våra låtar<button class="q" type="button" aria-label="Förklaring" aria-expanded="false" data-q="De är klara och går att sjunga direkt.">?</button></h2></div><input id="p-filter" type="search" placeholder="Sök bland låtarna i spelet" aria-label="Sök bland låtarna i spelet" hidden>
+      <div id="g-lib" class="panel" hidden><div id="l-intro" class="intro"><h2>Köa låt<button class="q" type="button" aria-label="Förklaring" aria-expanded="false" data-q="De här låtarna finns i spelet och går att sjunga direkt. Tryck på en för att lägga den i kön.">?</button></h2></div><input id="p-filter" type="search" placeholder="Sök bland låtarna i spelet" aria-label="Sök bland låtarna i spelet" hidden>
       <div id="l-cats" class="seg cats" role="group" aria-label="Visa låtarna efter" hidden><button type="button" data-l="all">Alla</button><button type="button" data-l="genre">Genrer</button><button type="button" data-l="theme">Teman</button><button type="button" data-l="artist">Artister</button></div>
       <section id="p-lib"></section></div>
       <section id="p-find" hidden>
-        <div id="x-intro" class="intro"><h2>Hitta nya låtar<button class="q" type="button" aria-label="Förklaring" aria-expanded="false" data-q="Låten du väljer görs i ordning på några minuter och hamnar sedan i Våra låtar.">?</button></h2></div>
+        <div id="x-intro" class="intro"><h2>Hämta låtar till spelet<button class="q" type="button" aria-label="Förklaring" aria-expanded="false" data-q="Låten du väljer görs i ordning på några minuter. Sedan ligger den under Köa låt, där man väljer vad som ska sjungas.">?</button></h2></div>
         <p id="p-off" class="err">Ingen analysdator är igång, så nya låtar kan inte läggas till just nu.</p>
         <form id="x-form" class="row"><input id="x-word" type="search" maxlength="200" placeholder="Artist, låt eller stämning" aria-label="Sök efter nya låtar" required><button class="btn main">Sök</button></form>
         <div id="x-start"><h3>Eller bläddra</h3><div id="x-cats" class="seg cats" role="group" aria-label="Bläddra efter"></div><div id="x-menu" class="tiles2"></div></div>
