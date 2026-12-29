@@ -11,6 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 import requests
 import yt_dlp
 from files import serve
+from spotify import playlist
 from pitch import step_aside
 from lyrics import extra, find, split_title
 
@@ -229,8 +230,24 @@ def song(job, tmp, progress):
     return secs
 
 
+def shelf(job):
+    """Läser hela Spotify-listan vid sidan av, så att ingen som söker behöver vänta på den"""
+    try:
+        r = playlist(job['list'])
+        print(f"Spotify-listan: {len(r['tracks'])} av {r['all']} låtar")
+        stubborn(lambda: post(job['id'], 'done', result=r))
+    except Exception as e:
+        print('Spotify-listan gick inte att läsa:', e)
+        try:
+            post(job['id'], 'fail', error=str(e)[:280] or type(e).__name__)
+        except requests.RequestException:
+            pass
+
+
 def handle(job):
     if job['kind'] == 'search':
+        if job.get('list'):
+            return threading.Thread(target=shelf, args=(job,), daemon=True).start()
         if job.get('lyrics'):
             q = job['lyrics']
             lines, score = find(q['artist'], q['title'], q['duration'], q['heard'])

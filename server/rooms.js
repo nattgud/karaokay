@@ -131,8 +131,9 @@ export class Lobby {
     on('search', async (d) => { may(); const q = text(d.q, 120); if (!q) throw new Error('Skriv något att söka efter'); if (!this.jobs.online) throw new Error('Analysdatorn är inte igång'); if (s.data.searching) throw new Error('Vänta på förra sökningen'); s.data.searching = true; try { return { hits: (await this.jobs.add('search', { q }).done).map(tell) }; } finally { s.data.searching = false; } });
     // Spellistor: en låt görs i ordning först när någon väljer den
     const lists = () => ({ lists: this.lists.view(this.lib.list()) }), space = () => { if (!this.jobs.free) throw new Error('Kön är full. Välj fler när en låt är klar.'); };
-    on('lists', () => { room(); return lists(); });
-    on('list-add', async (d) => { may(); if (s.data.adding) throw new Error('Vänta på förra spellistan'); s.data.adding = true; try { const open = await this.lists.add(text(d.url, 300)); return { ...lists(), open }; } finally { s.data.adding = false; } });
+    const grow = (id) => { if (this.jobs.online) this.lists.grow((list) => this.jobs.add('search', { list }).done, () => this.io.emit('lists'), id); };
+    on('lists', () => { room(); grow(); return lists(); });
+    on('list-add', async (d) => { may(); if (s.data.adding) throw new Error('Vänta på förra spellistan'); s.data.adding = true; try { const open = await this.lists.add(text(d.url, 300)); grow(open); return { ...lists(), open }; } finally { s.data.adding = false; } });
     on('list-fill', async (d) => { may(); if (s.data.adding) throw new Error('Vänta på förra spellistan'); s.data.adding = true; try { const r = await this.lists.fill(String(d.text || '').slice(0, 60000)); return r.left ? r : { ...lists(), ...r }; } finally { s.data.adding = false; } });
     // Bläddra efter genre, tema, årtionde, språk eller fria ord
     on('browse', () => { room(); return { menu: this.lists.browse.menu() }; });

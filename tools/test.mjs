@@ -5,7 +5,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), S
 const live = ['server/rooms.js', 'server/match.js'], PARTS = {
   net: ['server/server.js', ...live, 'analyzer/worker.py', 'analyzer/runner.py'], solo: live, mics: live, contest: ['server/rooms.js'], align: [], folder: [],
   admin: ['server/server.js', 'server/rooms.js', 'server/admin.js', 'server/auth.js', 'server/computers.js'], store: ['server/store.js', 'analyzer/files.py'], learn: ['server/study.js', 'analyzer/files.py'], group: ['server/group.js', 'server/jobs.js'], keys: ['server/server.js', ...live, 'analyzer/files.py', 'analyzer/pitch.py'] };
-const ALONE = ['dsp', 'keys']; // tar all processorkraft, och skulle störa dem som spelar i verklig tid
+const ALONE = ['dsp', 'keys', 'mics']; // dsp och keys tar all processorkraft, och mics spelar i verklig tid och störs av de andra
 
 const names = fs.readdirSync(path.join(ROOT, 'tools')).map((f) => /^test-(.+)\.mjs$/.exec(f)?.[1]).filter(Boolean), read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8').replace(/\r\n/g, '\n');
 function files(name) {
