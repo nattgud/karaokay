@@ -27,52 +27,37 @@ export function read(html) {
   if (!tracks.length) throw new Error('Hittade inga låtar. Spellistan måste vara offentlig.'); return { name: clean(e.name || e.title, 80) || 'Spellista', tracks };
 }
 
-// En enda låts öppna sida
-export function readTrack(html) {
-  const m = /<script id="__NEXT_DATA__"[^>]*>(.*?)<\/script>/s.exec(html), e = m && JSON.parse(m[1]).props?.pageProps?.state?.data?.entity, clean = (x) => String(x ?? '').replace(/[\u0000-\u001f<>]/g, '').replace(/\u00a0/g, ' ').trim().slice(0, 150), title = clean(e?.title || e?.name);
-  return title && Array.isArray(e.artists) ? { title, artist: clean(e.artists.map((a) => a.name).join(', ')), duration: Math.round((Number(e.duration) || 0) / 1000) } : null;
-}
 const page = (u) => fetch(u, { headers: { 'user-agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(15000) }).catch(() => null);
 
-const MOST = 1000, wash = (x) => String(x ?? '').replace(/[\u0000-\u001f<>]/g, '').replace(/\u00a0/g, ' ').trim().slice(0, 150);
+const MOST = 3000, LATER = [1, 5, 20, 60], /* minuter */ wash = (x) => String(x ?? '').replace(/[\u0000-\u001f<>]/g, '').replace(/\u00a0/g, ' ').trim().slice(0, 150);
 export class Playlists {
-  constructor(file, get = page) { this.get = get; this.known = new Map(); this.tried = new Map(); this.busy = null; this.file = file; this.d = { lists: [], map: {} }; try { this.d = { ...this.d, ...JSON.parse(fs.readFileSync(file, 'utf8')) }; } catch {} }
+  constructor(file, get = page) { this.get = get; this.tried = new Map(); this.busy = null; this.file = file; this.d = { lists: [], map: {} }; try { this.d = { ...this.d, ...JSON.parse(fs.readFileSync(file, 'utf8')) }; } catch {} }
   save() { fs.writeFileSync(`${this.file}.part`, JSON.stringify(this.d)); fs.renameSync(`${this.file}.part`, this.file); }
-  async add(url) {
+  // far: en dator kan läsa listan även när Spotify inte svarar servern
+  async add(url, far) {
     const m = /(playlist|album)[/:]([A-Za-z0-9]{22})(?![A-Za-z0-9])/.exec(String(url)); if (!m) throw new Error('Klistra in en länk till en Spotify-spellista');
-    const r = await this.get(`https://open.spotify.com/embed/${m[1]}/${m[2]}`); if (!r?.ok) throw new Error('Kunde inte läsa spellistan. Är den offentlig?');
+    const r = await this.get(`https://open.spotify.com/embed/${m[1]}/${m[2]}`); if (!r?.ok) { if (r && r.status < 500 && r.status !== 429) throw new Error('Kunde inte läsa spellistan. Är den offentlig?'); if (!far || m[1] !== 'playlist') throw new Error('Spotify svarar inte just nu. Försök igen om en stund.'); const was = this.d.lists.find((x) => x.id === m[2]) || { id: m[2], name: 'Ny spellista', tracks: [] }; this.d.lists = [was, ...this.d.lists.filter((x) => x !== was)].slice(0, 10); this.save(); return m[2]; }
     let l; try { l = read(await r.text()); } catch (e) { throw e instanceof SyntaxError ? new Error('Kunde inte läsa spellistan') : e; }
-    const old = this.d.lists.find((x) => x.id === m[2]); if (old?.whole) { const has = new Set(old.tracks.map((t) => t.id)); l = { ...l, whole: true, tracks: [...old.tracks, ...l.tracks.filter((t) => !has.has(t.id))].slice(0, MOST) }; } // resten är redan inklistrad
+    const old = this.d.lists.find((x) => x.id === m[2]); if (old?.whole) { const has = new Set(old.tracks.map((t) => t.id)); l = { ...l, whole: true, tracks: [...old.tracks, ...l.tracks.filter((t) => !has.has(t.id))].slice(0, MOST) }; } // de andra låtarna försvinner inte medan listan läses om
     this.d.lists = [{ id: m[2], ...l }, ...this.d.lists.filter((x) => x.id !== m[2])].slice(0, 10); this.save(); return m[2];
   }
   // Den öppna sidan stannar vid 100 låtar. Då bläddrar en analysdator igenom hela listan i en osynlig webbläsare (analyzer/spotify.py).
-  // ask(ref) ger svaret från datorn. En lista i taget, och går det inte får den vänta en stund innan den prövas igen.
+  // ask(ref) ger svaret från datorn. En lista i taget, och går det inte prövas den igen av sig själv, allt mer sällan.
+  short(l) { return !l.whole && /^\w{22}$/.test(l.id) && (!l.tracks.length || l.tracks.length >= 100); }
   grow(ask, tell, force) {
-    const l = this.d.lists.find((x) => x.id === force) || this.d.lists.find((x) => !x.whole && x.tracks.length >= 100 && !(this.tried.get(x.id) > Date.now() - 600000)); if (!l || l.tracks.length < 100 || this.busy || !/^\w{22}$/.test(l.id)) return;
-    this.busy = l.id; this.tried.set(l.id, Date.now()); tell(); ask(`playlist/${l.id}`).then((r) => this.complete(l.id, r)).catch((e) => console.log(`Spotify-listan ${l.name}: ${e.message}`)).finally(() => { this.busy = null; tell(); this.grow(ask, tell); });
+    const now = Date.now(), l = this.d.lists.find((x) => x.id === force && (x.whole || this.short(x))) || this.d.lists.find((x) => this.short(x) && !(this.tried.get(x.id)?.until > now)); if (!l || this.busy) return;
+    this.busy = l.id; tell(); ask(`playlist/${l.id}`).then((r) => { this.complete(l.id, r); if (this.short(l)) throw new Error('hela listan gick inte att läsa'); this.tried.delete(l.id); }).catch((e) => { const n = this.tried.get(l.id)?.n || 0, w = LATER[Math.min(n, LATER.length - 1)] * 60000; this.tried.set(l.id, { n: n + 1, until: Date.now() + w }); setTimeout(() => this.grow(ask, tell), w + 100).unref(); console.log(`Spotify-listan ${l.name}: ${e.message}`); }).finally(() => { this.busy = null; tell(); this.grow(ask, tell); });
   }
   complete(id, r) {
     const l = this.d.lists.find((x) => x.id === id), seen = new Set(); if (!l) return; const tracks = (Array.isArray(r?.tracks) ? r.tracks : []).filter((t) => /^\w{22}$/.test(t?.id) && !seen.has(t.id) && seen.add(t.id)).slice(0, MOST).map((t) => ({ id: t.id, title: wash(t.title), artist: wash(t.artist), duration: Math.round(Number(t.duration) || 0) })).filter((t) => t.title);
-    const all = Math.min(Number(r?.all) || Infinity, MOST), whole = Number(r?.rows) >= all; if (!tracks.length || !(whole || tracks.length > l.tracks.length)) throw new Error(`bara ${tracks.length} låtar gick att läsa`); l.tracks = tracks; if (whole) l.whole = true; this.save(); console.log(`Spotify-listan ${l.name}: ${tracks.length} låtar`);
-  }
-  // Går det inte: alla låtlänkar går att kopiera i Spotifys datorprogram, och det som saknas läses från varje låts öppna sida. 60 låtar per anrop: left talar om hur många som är kvar.
-  async fill(text) {
-    const ids = [...new Set([...String(text).matchAll(/track[/:]([A-Za-z0-9]{22})(?![A-Za-z0-9])/g)].map((m) => m[1]))].slice(0, MOST); if (!ids.length) throw new Error('Hittade inga låtlänkar. Markera låtarna i Spotify på datorn och kopiera dem.');
-    for (const l of this.d.lists) for (const t of l.tracks) this.known.set(t.id, t);
-    const need = ids.filter((id) => !this.known.has(id)), now = need.slice(0, 60); let down = false;
-    await Promise.all(Array.from({ length: 6 }, async () => { for (let id; !down && (id = now.shift()); ) { const r = await this.get(`https://open.spotify.com/embed/track/${id}`); if (!r || r.status === 429 || r.status >= 500) { down = true; return; } let t = null; try { t = r.ok ? readTrack(await r.text()) : null; } catch {} this.known.set(id, t && { id, ...t }); } }));
-    if (down) throw new Error('Spotify svarar inte just nu. Klistra in igen om en stund, så fortsätter det där det slutade.');
-    const left = need.filter((id) => !this.known.has(id)).length; if (left) return { left, total: ids.length };
-    const tracks = ids.map((id) => this.known.get(id)).filter(Boolean), has = new Set(ids), share = (l) => l.tracks.filter((t) => has.has(t.id)).length / l.tracks.length; if (!tracks.length) throw new Error('Kunde inte läsa låtarna');
-    let l = this.d.lists.filter((x) => share(x) >= 0.5).sort((a, b) => share(b) - share(a))[0]; if (!l) { l = { id: `egen${Date.now()}`, name: 'Inklistrad lista' }; this.d.lists = [l, ...this.d.lists].slice(0, 10); }
-    Object.assign(l, { tracks, whole: true }); this.save(); this.known.clear(); return { left: 0, total: ids.length, added: tracks.length, lost: ids.length - tracks.length, open: l.id };
+    const all = Math.min(Number(r?.all) || Infinity, MOST), whole = Number(r?.rows) >= all; if (!tracks.length || !(whole || tracks.length > l.tracks.length)) throw new Error(`bara ${tracks.length} låtar gick att läsa`); l.tracks = tracks; l.name = wash(r.name).slice(0, 80) || l.name; if (whole) l.whole = true; this.save(); console.log(`Spotify-listan ${l.name}: ${tracks.length} låtar`);
   }
   drop(id) { this.d.lists = this.d.lists.filter((x) => x.id !== id); this.save(); }
   track(id) { return this.ready?.track(id) || this.browse?.track(id) || this.d.lists.flatMap((l) => l.tracks).find((t) => t.id === id); }
   set(id, song) { this.d.map[id] = song; this.save(); }
   // Vad finns redan: antingen vald härifrån, eller samma artist och titel i biblioteket
   view(songs) {
-    const see = this.see(songs); return this.d.lists.map((l) => ({ id: l.id, name: l.name, cut: !l.whole && l.tracks.length >= 100 && this.busy !== l.id, busy: this.busy === l.id, tracks: l.tracks.map(see) }));
+    const see = this.see(songs); return this.d.lists.map((l) => ({ id: l.id, name: l.name, cut: this.short(l) && this.busy !== l.id, busy: this.busy === l.id, tracks: l.tracks.map(see) }));
   }
   see(songs) {
     const ids = new Set(songs.map((s) => s.id)), by = new Map(songs.map((s) => [fold(`${s.artist} ${s.title}`), s.id])), sort = (a, t) => `${work(a, t)}|${version(t)}`, same = new Map(songs.map((s) => [sort(s.artist, s.title), s.id])), all = new Map(); for (const s of songs) { const k = work(s.artist, s.title); all.set(k, [...(all.get(k) || []), version(s.title) || 'originalet']); }

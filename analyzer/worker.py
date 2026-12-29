@@ -233,7 +233,7 @@ def song(job, tmp, progress):
 def shelf(job):
     """Läser hela Spotify-listan vid sidan av, så att ingen som söker behöver vänta på den"""
     try:
-        r = playlist(job['list'])
+        r = playlist(job['list'], alive=lambda n: post(job['id'], 'progress', step=f'{n} låtar', pct=50))
         print(f"Spotify-listan: {len(r['tracks'])} av {r['all']} låtar")
         stubborn(lambda: post(job['id'], 'done', result=r))
     except Exception as e:

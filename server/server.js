@@ -31,7 +31,7 @@ if (process.env.NODE_ENV === 'production' && (!PASS || WKEY.length < 16)) { cons
 
 const songs = path.resolve(process.env.SONGS_DIR || path.join(DATA, 'songs')), uploads = path.join(DATA, 'uploads'); fs.mkdirSync(uploads, { recursive: true }); fs.mkdirSync(songs, { recursive: true });
 if (process.env.DEMO) writeDemo(songs); else fs.rmSync(path.join(songs, 'demo'), { recursive: true, force: true }); // testlåten finns bara i testerna
-const lib = new Library(songs), pcs = new Computers(path.join(DATA, 'computers.json'), path.join(ROOT, 'analyzer')), jobs = new Jobs(pcs.speeds, path.join(DATA, 'queue.json'));
+const lib = new Library(songs), pcs = new Computers(path.join(DATA, 'computers.json'), path.join(ROOT, 'analyzer')), jobs = new Jobs(pcs.speeds, path.join(DATA, 'queue.json')); jobs.latest = () => pcs.bundle().v;
 const store = new Store({ file: path.join(DATA, 'store.json'), lib, known: (id) => id.startsWith('egen-') || pcs.list().some((c) => c.id === id), using: () => lobby.using(), onChange: () => { clearTimeout(store.t); store.t = setTimeout(() => io.emit('library', lib.list()), 1000); } });
 const learn = new Learn(path.join(DATA, 'learn.json'));
 const catalog = new Catalog(path.join(DATA, 'catalog.json'), lib, { onChange: () => io.emit('library', lib.list()) }); lib.names = (id, s) => catalog.names(id, s); if (!process.env.DEMO) catalog.start(); // genre, teman och popularitet

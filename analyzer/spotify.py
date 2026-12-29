@@ -4,7 +4,7 @@ Den inbäddade sidan som servern läser stannar vid 100 låtar. Inget konto och 
 import base64, json, os, re, shutil, socket, struct, subprocess, sys, tempfile, time
 import requests
 
-MOST = 1000
+MOST = 3000
 # Raderna i själva listan, inte i förslagen under den. Bara det som syns finns på sidan, så allt samlas medan den bläddrar.
 READ = r"""(() => {
   const g = [...document.querySelectorAll('[role=grid][aria-rowcount]')].find((x) => x.querySelector('[aria-colindex="1"]') && x.closest('[data-testid=playlist-tracklist]')) || document.querySelector('[data-testid=playlist-tracklist] [role=grid], [data-testid=playlist-tracklist][role=grid]');
@@ -16,7 +16,7 @@ READ = r"""(() => {
     out.push([n - 1, a ? a.getAttribute('href').split('/track/')[1].slice(0, 22) : '', a ? a.textContent : '', [...new Set([...r.querySelectorAll('a[href*="/artist/"]')].map((x) => x.textContent))].join(', '), time]);
   }
   rows.at(-1)?.scrollIntoView({ block: 'start' });
-  return { all: Number(g.getAttribute('aria-rowcount')) - 1, rows: out };
+  return { name: document.querySelector('main h1')?.textContent || '', all: Number(g.getAttribute('aria-rowcount')) - 1, rows: out };
 })()"""
 
 
@@ -87,8 +87,8 @@ def seconds(t):
     return s
 
 
-def playlist(ref, wait=75):
-    """ref är playlist/<id>. Ger {all, rows, tracks}: så många låtar listan säger sig ha, så många rader som gick att läsa, och låtarna."""
+def playlist(ref, wait=300, alive=lambda n: None):
+    """ref är playlist/<id>. alive(n) anropas ibland, med antalet hittills. Ger {name, all, rows, tracks}: så många låtar listan säger sig ha, så många rader som gick att läsa, och låtarna."""
     exe = browser()
     if not exe:
         raise RuntimeError('Ingen webbläsare hittades')
@@ -106,7 +106,7 @@ def playlist(ref, wait=75):
         tab = next(t for t in requests.get(f'http://127.0.0.1:{port}/json/list', timeout=5).json() if t['type'] == 'page')
         page = Page(port, '/devtools/page/' + tab['id'])
         page.call('Page.navigate', url=f'https://open.spotify.com/{ref}')
-        got, total, moved = {}, 0, time.time()
+        got, name, total, moved, told = {}, '', 0, time.time(), time.time()
         while time.time() < end:
             time.sleep(0.25)
             v = page.call('Runtime.evaluate', expression=READ, returnByValue=True).get('result', {}).get('value')
@@ -114,12 +114,15 @@ def playlist(ref, wait=75):
                 if time.time() - moved > 25:
                     break
                 continue
-            before, total = len(got), max(total, v['all'])
+            before, name, total = len(got), v['name'] or name, max(total, v['all'])
             for n, *t in v['rows']:
                 if t[0] or n not in got:
                     got[n] = t
             if len(got) > before:
                 moved = time.time()
+            if time.time() - told > 15:
+                told = time.time()
+                alive(len(got))
             if len(got) >= min(total, MOST) or time.time() - moved > 12:
                 break
         seen, tracks = set(), []
@@ -128,7 +131,7 @@ def playlist(ref, wait=75):
             if re.fullmatch(r'[A-Za-z0-9]{22}', i) and title and i not in seen:
                 seen.add(i)
                 tracks.append({'id': i, 'title': title, 'artist': artist, 'duration': seconds(t)})
-        return {'all': total, 'rows': len(got), 'tracks': tracks[:MOST]}
+        return {'name': name, 'all': total, 'rows': len(got), 'tracks': tracks[:MOST]}
     finally:
         if sys.platform == 'win32':  # webbläsaren har flera processer
             subprocess.run(['taskkill', '/pid', str(p.pid), '/t', '/f'], capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)

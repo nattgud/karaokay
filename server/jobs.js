@@ -53,7 +53,8 @@ export class Jobs {
   }
   deal() {
     for (const [id, j] of this.plan()) { const p = this.pcs.get(id); if (p.wait.song) p.wait.song(this.take(j, p)); }
-    for (const j of this.jobs.values()) if (j.kind === 'search' && j.state === 'queued') { const l = [...this.pcs.values()].filter((p) => p.wait.search && this.can(p, j)).sort((a, b) => !!this.active(a) - !!this.active(b) || (a.load || 0) - (b.load || 0)); if (l.length) l[0].wait.search(this.take(j, l[0])); }
+    // Spellistor läses bara av datorer som har hunnit få det senaste programmet
+    for (const j of this.jobs.values()) if (j.kind === 'search' && j.state === 'queued') { const l = [...this.pcs.values()].filter((p) => p.wait.search && this.can(p, j) && (!j.data.list || p.id.startsWith('egen-') || !this.latest || p.v === this.latest())).sort((a, b) => !!this.active(a) - !!this.active(b) || (a.load || 0) - (b.load || 0)); if (l.length) l[0].wait.search(this.take(j, l[0])); }
   }
   add(kind, data) {
     const same = kind === 'song' && [...this.jobs.values()].find((j) => j.data.songId === data.songId && ['queued', 'active'].includes(j.state)); if (same) return same;
@@ -98,7 +99,7 @@ export class Jobs {
     for (const j of this.jobs.values()) {
       if (j.kind === 'song' && j.state === 'active' && j.by !== 'gruppen' && (now - j.moved > this.limit(j) || now - j.start > 2 * this.limit(j))) { j.hung = (j.hung || 0) + 1; console.log(`Fastnade: ${j.data.title} på ${j.pc}, ${j.step}${j.free >= 0 ? `, minst ${j.free} MB ledigt på grafikkortet` : ''}`); this.fail(j.id, null, `Analysen fastnade på "${j.step}"`); continue; }
       if (j.state === 'active' && now - j.at > 90000) this.fail(j.id, null, 'Analysdatorn slutade svara');
-      if (j.kind === 'search' && j.state === 'queued' && now - j.at > 25000) this.fail(j.id, null, 'Ingen analysdator är igång');
+      if (j.kind === 'search' && j.state === 'queued' && now - j.at > (j.data.list ? 900000 : 25000)) this.fail(j.id, null, 'Ingen analysdator är igång');
       if (['done', 'failed'].includes(j.state) && now - j.at > (j.state === 'failed' && j.kind === 'song' ? 7 * 86400000 : 600000)) this.jobs.delete(j.id); // fel ligger kvar så att man hinner se dem
     }
     this.deal();

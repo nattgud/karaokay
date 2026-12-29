@@ -25,7 +25,7 @@ const fnOr = (f) => (typeof f === 'function' ? f : () => {});
 
 export class Lobby {
   constructor(io, lib, jobs, scores, dataDir, pcs, group, auth, store, learn) {
-    this.io = io; this.auth = auth; this.store = store; this.learn = learn; this.settings = new Settings(path.join(dataDir, 'settings.json')); this.pcs = pcs; this.group = group; this.scores = scores; this.lib = lib; this.jobs = jobs; this.lists = new Playlists(path.join(dataDir, 'playlists.json')); this.rooms = new Map(); let last = 0;
+    this.io = io; this.auth = auth; this.store = store; this.learn = learn; this.settings = new Settings(path.join(dataDir, 'settings.json')); this.pcs = pcs; this.group = group; this.scores = scores; this.lib = lib; this.jobs = jobs; this.lists = new Playlists(path.join(dataDir, 'playlists.json')); this.rooms = new Map(); let last = 0; setTimeout(() => this.grow(), 60000).unref();
     this.keys = new Keys({ dir: path.join(dataDir, 'tonarter'), lib, store, on: () => this.settings.d.keys, using: () => new Set([...this.rooms.values()].flatMap((r) => [...r.queue.map((q) => `${q.id} t${q.key || 0}`), ...(r.song ? [`${r.song.id} t${r.song.shift || 0}`] : [])])), onChange: () => { clearTimeout(this.keysT); this.keysT = setTimeout(() => { for (const r of this.rooms.values()) if (r.queue.some((q) => q.key)) r.sync(); }, 100); } });
     const tell = () => { last = Date.now(); io.emit('jobs', { ...jobs.brief(), online: jobs.online }); };
     jobs.onPcs = tell; jobs.onChange = (j) => { if (j.kind !== 'song') return; if (j.state !== 'active' || Date.now() - last > 300) tell(); if (j.state === 'done') lib.rhythm(j.data.songId).catch(() => {}).then(() => { if (!j.data.group) store.changed(j.data.songId); io.emit('library', lib.list()); }); };
@@ -41,6 +41,7 @@ export class Lobby {
   }
   using() { return new Set([...this.rooms.values()].flatMap((r) => [...r.queue.slice(0, 3).map((q) => q.id), ...(['load', 'play'].includes(r.phase) && r.song ? [r.song.id] : [])])); }
   // Hämtar hem ljudet till de låtar som snart ska sjungas
+  grow(id) { if (this.jobs.online) this.lists.grow((list) => this.jobs.add('search', { list }).done, () => this.io.emit('lists'), id); } // fyller på spellistor som inte är hela
   ahead(r) { for (const q of r.queue.slice(0, 3)) if (!this.store.ready(q.id) && !r.asked.has(q.id)) { r.asked.add(q.id); this.store.need(q.id, 5).catch(() => {}).finally(() => setTimeout(() => r.asked.delete(q.id), 15000)); } if (this.keys.on()) for (const q of r.queue.slice(0, 5)) if (q.key && !this.keys.failed(q.id, q.key)) this.keys.need(q.id, q.key).catch(() => {}); }
   // En ändrad text syns direkt, även om låten redan är laddad eller spelas
   retext(id) { const l = this.lib.get(id)?.lyrics || []; for (const r of this.rooms.values()) if (r.song?.id === id) { r.song.lyrics = l; r.emit('lyrics', { id, lyrics: l }); } }
@@ -131,10 +132,8 @@ export class Lobby {
     on('search', async (d) => { may(); const q = text(d.q, 120); if (!q) throw new Error('Skriv något att söka efter'); if (!this.jobs.online) throw new Error('Analysdatorn är inte igång'); if (s.data.searching) throw new Error('Vänta på förra sökningen'); s.data.searching = true; try { return { hits: (await this.jobs.add('search', { q }).done).map(tell) }; } finally { s.data.searching = false; } });
     // Spellistor: en låt görs i ordning först när någon väljer den
     const lists = () => ({ lists: this.lists.view(this.lib.list()) }), space = () => { if (!this.jobs.free) throw new Error('Kön är full. Välj fler när en låt är klar.'); };
-    const grow = (id) => { if (this.jobs.online) this.lists.grow((list) => this.jobs.add('search', { list }).done, () => this.io.emit('lists'), id); };
-    on('lists', () => { room(); grow(); return lists(); });
-    on('list-add', async (d) => { may(); if (s.data.adding) throw new Error('Vänta på förra spellistan'); s.data.adding = true; try { const open = await this.lists.add(text(d.url, 300)); grow(open); return { ...lists(), open }; } finally { s.data.adding = false; } });
-    on('list-fill', async (d) => { may(); if (s.data.adding) throw new Error('Vänta på förra spellistan'); s.data.adding = true; try { const r = await this.lists.fill(String(d.text || '').slice(0, 60000)); return r.left ? r : { ...lists(), ...r }; } finally { s.data.adding = false; } });
+    on('lists', () => { room(); this.grow(); return lists(); });
+    on('list-add', async (d) => { may(); if (s.data.adding) throw new Error('Vänta på förra spellistan'); s.data.adding = true; try { const open = await this.lists.add(text(d.url, 300), this.jobs.online); this.grow(open); return { ...lists(), open }; } finally { s.data.adding = false; } });
     // Bläddra efter genre, tema, årtionde, språk eller fria ord
     on('browse', () => { room(); return { menu: this.lists.browse.menu() }; });
     on('browse-open', async (d) => { room(); const x = await this.lists.browse.open(String(d.id || ''), text(d.word, 60)), see = this.lists.see(this.lib.list()); return { id: x.k, name: x.name, tracks: x.tracks.map(see) }; });
