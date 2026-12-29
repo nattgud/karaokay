@@ -10,6 +10,7 @@ if os.environ.get('KARAOKAY_HOME'):  # modellerna ska ligga i samma mapp som all
 import requests
 import yt_dlp
 from files import serve
+from pitch import step_aside
 from lyrics import extra, find, split_title
 
 URL = os.environ.get('KARAOKAY_URL', 'http://localhost:3200').rstrip('/')
@@ -230,6 +231,7 @@ def handle(job):
             return
         if not ok:
             raise RuntimeError('Servern har gett låten till en annan dator')
+        step_aside()  # någon väntar på en ny tonart
 
     def beat():  # visar servern att vi lever under långa steg
         while not stop.wait(15):

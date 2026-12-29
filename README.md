@@ -152,7 +152,7 @@ Ingen TV behövs. Tryck på **Spela själv på telefonen** när du startar, elle
 
 Passar låten inte rösten väljer du en annan tonart i kön, upp till sex halvtoner högre eller lägre. Datorn där låten ligger gör en kopia: trummorna lämnas orörda och resten av musiken och sången flyttas. Det tar ungefär en minut, och görs i förväg medan andra sjunger. Tonerna på skärmen flyttas med. Kopiorna raderas efter ett dygn.
 
-Valet stängs av i adminpanelen, under Inställningar. Vill du ta bort funktionen helt ligger den i `server/keys.js` och `analyzer/pitch.py`, och ändringen är en egen commit.
+Valet stängs av i adminpanelen, under Inställningar. Vill du ta bort funktionen helt ligger den i `server/keys.js` och `analyzer/pitch.py`. Väntar någon på en tonart pausar analysen av nya låtar en kort stund. Låten går att starta först när tonarten är klar.
 
 ## Dela på mobiler
 

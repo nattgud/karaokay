@@ -147,6 +147,7 @@ def lead(x, progress=lambda p: None):
 def _lead(x, progress):
     global _net
     import torch
+    from pitch import step_aside
     dev = 'cuda' if torch.cuda.is_available() else 'cpu'
     if _net is None:
         ensure_model()
@@ -165,6 +166,7 @@ def _lead(x, progress):
     try:
         with torch.inference_mode():
             for i, a in enumerate(starts):
+                step_aside()
                 r = net(torch.from_numpy(y[:, a:a + CHUNK].astype(np.float32))[None].to(dev))[0].float().cpu().numpy()
                 out[:, a:a + CHUNK] += r * w
                 tot[a:a + CHUNK] += w

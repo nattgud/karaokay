@@ -2,10 +2,25 @@
 
 Trummorna lämnas orörda, resten av musiken och sången flyttas var för sig. Originalet ändras aldrig.
 """
-import os, tempfile, threading, time
+import math, os, tempfile, threading, time
 import requests
 
-ROOM = 2000  # MB som måste vara lediga på grafikkortet. Själva delningen tar under 800.
+ROOM = 1500  # MB som måste vara lediga på grafikkortet. Själva delningen tar under 800.
+want, held = threading.Event(), threading.Event()  # want: någon väntar på att få sjunga. held: analysen har pausat
+
+
+def step_aside():
+    """Anropas av analysen mellan två steg. Väntar någon på en ny tonart får den grafikkortet först, i högst två minuter."""
+    if not want.is_set():
+        return
+    import torch
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+    held.set()
+    end = time.time() + 120
+    while want.is_set() and time.time() < end:
+        time.sleep(0.1)
+    held.clear()
 
 
 def shift(x, semis, voice=False):
@@ -17,21 +32,33 @@ def shift(x, semis, voice=False):
     return np.pad(y, ((0, 0), (0, max(0, n - y.shape[1]))))[:, :n]  # exakt lika lång som originalet
 
 
-def drums(x, wait=180):
-    """Trummorna för sig. Analyseras en låt samtidigt får den grafikkortet först."""
+def drums(x, say=lambda p: None, wait=180):
+    """Trummorna för sig. say får hur stor del som är klar, 0 till 1."""
+    want.set()
+    try:
+        return split(x, say, wait)
+    finally:
+        want.clear()
+
+
+def split(x, say, wait):
     import torch
     from demucs.apply import apply_model
     from demucs.pretrained import get_model
     dev, end = 'cpu', time.time() + wait
-    while torch.cuda.is_available():
-        if torch.cuda.mem_get_info()[0] / 2 ** 20 > ROOM:
+    while torch.cuda.is_available() and time.time() < end:
+        if torch.cuda.mem_get_info()[0] / 2 ** 20 > (900 if held.is_set() else ROOM):
             dev = 'cuda'
             break
-        if time.time() > end:
-            break
-        time.sleep(2)
+        time.sleep(0.3)
     m = get_model('htdemucs')  # en egen modell: analysen kan använda sin samtidigt
     m.eval()
+    core, n = (m.models[0] if hasattr(m, 'models') else m), [0, math.ceil(x.shape[1] / 44100 / (7.8 * 0.9))]
+
+    def tick(*_):
+        n[0] += 1
+        say(min(1, n[0] / n[1]))
+    core.register_forward_hook(tick)
     ref = x.mean(0)
     a, s = ref.mean(), ref.std() + 1e-8
     try:
@@ -39,7 +66,7 @@ def drums(x, wait=180):
             out = apply_model(m, torch.from_numpy((x - a) / s)[None], device=dev, shifts=0, split=True, overlap=0.1)[0]
         return out[m.sources.index('drums')].cpu().numpy() * s
     finally:
-        del m
+        del m, core
         if dev == 'cuda':
             torch.cuda.empty_cache()
 
@@ -54,13 +81,14 @@ class Pitch:
         x, v = decode(back), decode(voc)
         say(5)
         if self.last[0] != mark:
-            self.last = (mark, self.drums(x).astype(np.float16))
+            self.last = (mark, self.drums(x, lambda p: say(5 + round(40 * p))).astype(np.float16))
         d = self.last[1].astype(np.float32)
         say(45)
         done = {}
         t = threading.Thread(target=lambda: done.update(v=shift(v, semis, True)), daemon=True)
         t.start()
         y = d + shift(x - d, semis)
+        say(65)
         t.join()
         v = done['v']  # KeyError: sången gick inte att flytta
         say(75)
