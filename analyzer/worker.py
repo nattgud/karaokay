@@ -270,13 +270,14 @@ def loop(kind):
                 continue
             r.raise_for_status()
             job = r.json()
-            if down:
+            if down and not busy.is_set():
                 say('Ledig')
             down = False
         except (requests.RequestException, ValueError):
             if not down:
                 print('Väntar på servern ...')
-                say('Får inte kontakt med spelet')
+                if not busy.is_set():  # mitt i en låt fortsätter den visas
+                    say('Får inte kontakt med spelet')
             down = True
             time.sleep(2)
             continue
