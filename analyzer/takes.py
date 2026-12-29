@@ -1,11 +1,11 @@
-"""Inspelningarna: mikrofonljudet från låtar som sjungits. Det sparas i en vecka, och under tiden lär sig spelet av det.
+"""Inspelningarna: mikrofonljudet från låtar som sjungits. Spelet lär sig av det, och raderar det så fort det är genomlyssnat.
 
 Filerna ligger i mappen Karaokay-inspelningar bredvid låtarna. Till servern skickas bara siffror, aldrig ljud.
 """
 import calendar, hashlib, json, os, re, shutil, subprocess, sys, threading, time
 import requests
 
-FOLDER, DAYS, ROOM = 'Karaokay-inspelningar', 7, 10e9  # äldst försvinner först, efter en vecka eller när det tar mer plats än så
+FOLDER, DAYS, ROOM = 'Karaokay-inspelningar', 2, 10e9  # hinner datorn inte lyssna försvinner ljudet ändå, efter två dagar eller när det tar mer plats än så
 NAME, FILE = re.compile(r'\d{4}(-\d\d){5}-[A-Z0-9]{1,8}'), re.compile(r'(take\.json|\d{1,6}\.mic|svar\.json|sent)(\.part)?')
 
 
@@ -44,7 +44,7 @@ class Takes:
             left = []
             for d in self.all():
                 at = calendar.timegm(time.strptime(os.path.basename(d)[:19], '%Y-%m-%d-%H-%M-%S'))
-                if time.time() - at > DAYS * 86400:
+                if time.time() - at > DAYS * 86400 or os.path.isfile(os.path.join(d, 'sent')):  # sent: genomlyssnad av en äldre version
                     self.wipe(d)
                 else:
                     left.append((d, self.size(d)))
@@ -127,7 +127,7 @@ class Takes:
         """Gör en sak. Ger True om det kan finnas mer att göra."""
         for d in reversed(self.all()):
             has = lambda n: os.path.isfile(os.path.join(d, n))
-            if not has('take.json') or has('sent') or self.bad.get(d, 0) > 2:
+            if not has('take.json') or self.bad.get(d, 0) > 2:
                 continue
             try:
                 if not has('svar.json'):
@@ -135,15 +135,17 @@ class Takes:
                         return False
                     print('Lyssnar igenom en inspelning ...')
                     if not self.study(d, url, head):
-                        self.bad[d] = 9
-                        continue
+                        with self.lock:
+                            self.wipe(d)  # låten finns inte kvar, så det finns inget att lära
+                        return True
                 with open(os.path.join(d, 'svar.json'), encoding='utf8') as f:
                     r = requests.post(f'{url}/worker/learned', json=json.load(f), headers=head, timeout=30)
                 r.raise_for_status()
                 if r.json().get('again'):  # servern har fått en ny version av programmet
                     os.remove(os.path.join(d, 'svar.json'))
                 else:
-                    open(os.path.join(d, 'sent'), 'w').close()
+                    with self.lock:
+                        self.wipe(d)
                 return True
             except requests.RequestException:
                 return False

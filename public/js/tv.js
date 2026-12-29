@@ -6,6 +6,7 @@ import { Lane } from './lane.js';
 import { lineParts, noteParts } from './parts.js';
 import { points, standings, num } from './points.js';
 import { Clock, latency, picture, tuned, onTv } from './sync.js';
+import { waits, soon } from './eta.js';
 import { $, esc, LEVELS, rank, stars, awards, parts, sofar } from './ui.js';
 
 // solo: samma vy i sångarens egen telefon. Då sköter mobilsidan rummet, och bara själva låten visas här.
@@ -80,11 +81,12 @@ export function startTv(net, code, lan, solo = null) {
   // Sångtexten: raden som sjungs och nästa rad. Orden fylls i takt med sången.
   function lyric(t) {
     const L = lane.song?.lyrics || []; let i = -1; while (i + 1 < L.length && L[i + 1].t - 0.15 <= t) i++;
-    const over = i >= 0 && t > L[i].t + L[i].d + 1.2, cur = i < 0 || over ? null : L[i], next = L[i + 1], id = i * 2 + (over ? 1 : 0);
-    if (id !== line) { line = id; $('#t-now').innerHTML = cur ? cur.words.map((w) => `<span><b>${esc(w.w)}</b><i aria-hidden="true">${esc(w.w)}</i></span>`).join(' ') : ''; $('#t-next').textContent = next && next.t - t < 15 ? next.words.map((w) => w.w).join(' ') : ''; $('#t-now').style.setProperty('--w', rows && cur ? rows[i].color : ''); $('#t-next').style.color = rows && next ? rows[i + 1].color : ''; $('#t-who').textContent = rows ? (cur ? rows[i].name : next ? rows[i + 1].name : '') : ''; $('#t-who').style.color = rows ? (cur ? rows[i].color : next ? rows[i + 1].color : '') : ''; words = cur ? [...$('#t-now').querySelectorAll('i')].map((el, k) => [el, cur.words[k]]) : []; }
+    // Efter en paus visas nästa parti redan tio sekunder innan det börjar, på samma plats som det sedan sjungs
+    const end = i >= 0 ? L[i].t + L[i].d : -99, up = L[i + 1], over = i >= 0 && t > end + Math.max(0.3, Math.min(1.2, up ? up.t - end - 3.5 : 1.2)), cur = i < 0 || over ? null : L[i], pre = !cur && up && up.t - t < 10 ? up : null, row = cur || pre, k = cur ? i : i + 1, next = row && L[k + 1] && L[k + 1].t - t < 15 ? L[k + 1] : null, id = `${k} ${!!cur} ${!!pre} ${!!next}`;
+    if (id !== line) { line = id; $('#t-now').className = pre ? 'pre' : ''; $('#t-now').innerHTML = row ? row.words.map((w) => `<span><b>${esc(w.w)}</b><i aria-hidden="true">${esc(w.w)}</i></span>`).join(' ') : ''; $('#t-next').textContent = next ? next.words.map((w) => w.w).join(' ') : ''; $('#t-now').style.setProperty('--w', rows && row ? rows[k].color : ''); $('#t-next').style.color = rows && next ? rows[k + 1].color : ''; $('#t-who').textContent = rows && row ? rows[k].name : ''; $('#t-who').style.color = rows && row ? rows[k].color : ''; words = row ? [...$('#t-now').querySelectorAll('i')].map((el, n) => [el, row.words[n]]) : []; }
     for (const [el, w] of words) el.style.width = `${Math.max(0, Math.min(1, (t - w.t) / w.d)) * 100}%`;
     // Prickar som räknar ner efter en paus
-    const wait = next && !cur ? next.t - t : 9, prev = i >= 0 ? L[i].t + L[i].d : -9; $('#t-dots').textContent = next && wait < 3 && next.t - prev > 4 ? '●'.repeat(Math.ceil(Math.max(0.01, wait))) : '';
+    const wait = up && !cur ? up.t - t : 9; $('#t-dots').textContent = wait < 3 && up.t - Math.max(end, -9) > 4 ? '●'.repeat(Math.ceil(Math.max(0.01, wait))) : '';
   }
   // Liten fanfar när resultatet visas
   function fanfare() {
@@ -119,25 +121,39 @@ export function startTv(net, code, lan, solo = null) {
   function stage() {
     const c = room.contest, l = room.players.filter((x) => x.sing), ids = l.map((x) => x.id).join() + room.phase; if ($('#t-scores').dataset.ids !== ids) { $('#t-scores').dataset.ids = ids; $('#t-scores').innerHTML = l.map((x) => `<div data-id="${x.id}" style="--c:${x.color}"><b>${esc(x.name)}</b><span class="pts">0 p</span><small class="sub"></small><div class="beat" hidden><i></i><span></span></div><em class="fx"></em></div>`).join('') + (c ? '<ol id="t-race" class="stand"></ol>' : ''); passed = null; } scores(); if (!frame) draw();
   }
+  // Kön med ungefärliga tider. Så många låtar som får plats visas, och resten räknas.
+  function fill(ol, from, box, most = 12) {
+    const w = waits(room, songs), all = room.queue.length - from; for (let n = Math.min(most, all); ; n--) {
+      ol.innerHTML = n > 0 ? room.queue.slice(from, from + n).map((x, i) => `<li><span>${esc(songs.find((s) => s.id === x.id)?.title || '')}<small>${esc(crew(x))}</small></span><em data-i="${from + i}">${soon(w[from + i])}</em></li>`).join('') + (all > n ? `<li class="rest">och ${all - n} till</li>` : '') : '';
+      if (n < 2 || box.offsetHeight <= innerHeight * 0.92) return;
+    }
+  }
+  const crew = (q) => q.singers.map((i) => room.players.find((p) => p.id === i)?.name).filter(Boolean).join(' & ');
+  function coming() {
+    if (solo || !room) return; const el = $('#t-then'), w = waits(room, songs), on = !$('#t-play').hidden;
+    $('#t-lobby').classList.toggle('full', room.queue.length > 4); if (!$('#t-lobby').hidden) fill($('#t-queue'), 1, $('#t-lobby .left')); if (!$('#t-result').hidden) { fill($('#t-soon'), 0, $('#t-result aside'), 6); $('#t-soonhead').hidden = !room.queue.length; }
+    el.hidden = !on || room.queue.length < 2; if (on) el.innerHTML = room.queue.slice(1, 5).map((x, i) => `<span><b>${esc(crew(x))}</b> ${esc(songs.find((s) => s.id === x.id)?.title || '')} <em>${soon(w[i + 1])}</em></span>`).join('');
+  }
+  if (!solo) { setInterval(coming, 10000); addEventListener('resize', coming); }
   function show() {
     if (solo) return alone(); const p = room.phase, playing = p === 'load' || p === 'play'; $('#tv').hidden = false; const c = room.contest, won = c?.stage === 'done' && p === 'lobby', run = c?.stage === 'run'; $('#t-lobby').hidden = playing || p === 'result' || won; $('#t-podium').hidden = !won; if (won) podium(c); else $('#t-podium').dataset.h = ''; $('#t-play').hidden = !playing; $('#t-result').hidden = p !== 'result'; if (p !== 'play' && p !== 'load') halt();
     const url = `${lan || location.origin + BASE}?room=${room.code}&k=${room.key}`;
     if ($('#t-qr').dataset.u !== url) { $('#t-qr').dataset.u = url; const q = window.qrcode(0, 'M'); q.addData(url); q.make(); $('#t-qr').innerHTML = q.createSvgTag({ cellSize: 4, margin: 2, scalable: true }); }
     $('#t-code').textContent = room.code; const s = songs.find((x) => x.id === room.pick), title = (id) => songs.find((x) => x.id === id)?.title || '', names = (q) => q.singers.map((i) => room.players.find((p) => p.id === i)?.name).filter(Boolean).join(' & ');
-    $('#t-queue').innerHTML = room.queue.slice(1, run ? 3 : 5).map((x) => `<li>${esc(title(x.id))}<small>${esc(names(x))}</small></li>`).join(''); $('#t-qhead').hidden = room.queue.length < 2;
+    $('#t-qhead').hidden = room.queue.length < 2;
     $('#t-song').innerHTML = s ? `<b>${esc(s.title)}</b><span>${esc([s.artist, names(room.queue[0])].filter(Boolean).join(' · '))}</span>` : '<b>Ingen låt vald</b><span>Lägg till låtar från mobilen</span>'; $('#t-msg').textContent = room.error || '';
     $('#t-h1').textContent = run ? `Runda ${c.round} av ${c.rounds}` : c ? 'Tävling' : 'Karaokay'; $('#t-lead').textContent = !c ? 'Skanna koden med mobilen och sjung.' : run ? `Låt ${c.total - c.left + 1} av ${c.total}` : `${c.rounds} ${c.rounds === 1 ? 'låt' : 'låtar'} var. ${{ all: 'Låtarna slumpas bland alla.', genres: `Låtarna slumpas från ${c.genres.join(', ') || 'valda genrer'}.`, own: 'Välj dina låtar på mobilen.' }[c.source]} Skanna koden för att vara med.`;
     if (run && s) $('#t-song').innerHTML = `<b style="color:${room.players.find((x) => x.sing)?.color}">${esc(names(room.queue[0]))} sjunger</b><span>${esc(s.title)}, ${esc(s.artist)}</span>`; else if (c) $('#t-song').innerHTML = ''; $('#t-stand').hidden = !run; $('#t-stand').classList.toggle('many', !!run && c.who.length > 4); $('#t-players').hidden = run; if (run) $('#t-stand').innerHTML = rows3(standings(c, room.players), room.queue[0]?.singers[0]);
     $('#t-keeps').hidden = !room.keeps || !room.rec;
-    if (c && !run) $('#t-players').innerHTML = room.players.map((x) => `<li style="--c:${x.color}" class="${x.on && !c.out.includes(x.id) ? '' : 'off'}">${esc(x.name)}<small>${c.out.includes(x.id) ? 'I publiken' : c.source === 'own' ? `Har valt ${c.picks[x.id]?.length || 0} av ${c.rounds}` : 'Är med'}</small></li>`).join(''); else $('#t-players').innerHTML = room.players.map((x) => `<li style="--c:${x.color}" class="${x.on ? '' : 'off'}">${esc(x.name)}<small>${x.sing ? `Sjunger härnäst · ${x.mic ? 'mikrofonen är på' : 'väntar på mikrofon'}${x.uses !== null && x.uses !== x.id ? ` · mobil: ${esc(room.players.find((y) => y.id === x.uses)?.name || '')}` : ''}` : 'I publiken'}</small></li>`).join('');
-    if (playing) stage();
+    if (c && !run) $('#t-players').innerHTML = room.players.map((x) => `<li style="--c:${x.color}" class="${x.on && !c.out.includes(x.id) ? '' : 'off'}">${esc(x.name)}<small>${c.out.includes(x.id) ? 'I publiken' : c.source === 'own' ? `Har valt ${c.picks[x.id]?.length || 0} av ${c.rounds}` : 'Är med'}</small></li>`).join(''); else $('#t-players').innerHTML = room.players.map((x) => `<li style="--c:${x.color}" class="${x.on ? '' : 'off'}">${esc(x.name)}<small>${x.sing ? `Sjunger härnäst · ${x.mic ? 'mikrofonen är på' : 'väntar på mikrofon'}${x.uses !== null && x.uses !== x.id ? ` · mobil: ${esc(room.players.find((y) => y.id === x.uses)?.name || '')}` : ''}` : '<span>I publiken</span>'}</small></li>`).join('');
+    if (playing) stage(); if (p !== 'result') coming();
     if (p === 'result') {
       const aw = awards(room.result), rest = room.players.filter((x) => x.songs > 1 || (x.songs && room.players.filter((y) => y.songs).length > 1)).sort((x, y) => y.sum - x.sum);
       $('#t-done').textContent = room.done.whole ? room.done.title : `${room.done.title} (avbruten, ${c ? 'sjungs om' : 'räknas inte'})`;
       $('#t-duo').hidden = !room.done.duo; $('#t-duo').innerHTML = room.done.duo ? `<b>${esc(room.done.duo.name)}</b><span class="pts">${num(room.done.duo.pts)} p</span>${stars(room.done.duo.total)}` : '';
       $('#t-list').innerHTML = room.result.map((x, i) => `<li style="--c:${x.color};--i:${i}"><b>${esc(x.name)}</b><span class="pts">${num(x.pts)} p</span><span class="rk">${stars(x.total)} ${rank(x.total).name}</span><small>${parts(x, x.level)} · ${LEVELS[x.level]}</small>${(aw[x.id] || []).concat(x.rank === 1 ? ['Nytt rekord!'] : []).map((w) => `<em>${w}</em>`).join('')}</li>`).join('');
       $('#t-top').innerHTML = room.done.top.map((x) => `<li>${esc(x.name)}<b>${num(x.pts)} p</b></li>`).join(''); $('#t-tophead').hidden = !room.done.top.length;
-      $('#t-sum').className = c ? 'stand' : ''; $('#t-sumhead').textContent = c ? (c.left ? 'Ställningen' : 'Slutställningen') : 'Kvällens ställning'; $('#t-sum').innerHTML = c ? rows3(standings(c, room.players), room.result[0]?.id) : rest.map((x) => `<li>${esc(x.name)}<b>${num(x.sum)} p</b></li>`).join(''); $('#t-sumhead').hidden = !c && !rest.length; if (phase !== 'result') fanfare();
+      $('#t-sum').className = c ? 'stand' : ''; $('#t-sumhead').textContent = c ? (c.left ? 'Ställningen' : 'Slutställningen') : 'Kvällens ställning'; $('#t-sum').innerHTML = c ? rows3(standings(c, room.players), room.result[0]?.id) : rest.map((x) => `<li>${esc(x.name)}<b>${num(x.sum)} p</b></li>`).join(''); $('#t-sumhead').hidden = !c && !rest.length; coming(); if (phase !== 'result') fanfare();
     }
     phase = p;
   }

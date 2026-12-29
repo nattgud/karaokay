@@ -83,12 +83,14 @@ Glömt lösenordet? Är du fortfarande inloggad på någon dator eller mobil kan
 
 ## Spelet blir bättre av sig självt
 
-Ligger låtarna på en analysdator sparas mikrofonljudet från varje låt där, i mappen `Karaokay-inspelningar` bredvid låtarna. Det skrivs aldrig på serverns disk och raderas efter en vecka. När datorn är ledig lyssnar den igenom ljudet och skickar bara siffror till servern:
+Ligger låtarna på en analysdator sparas mikrofonljudet från varje låt där, i mappen `Karaokay-inspelningar` bredvid låtarna. Det skrivs aldrig på serverns disk. När datorn är ledig lyssnar den igenom ljudet, skickar bara siffror till servern och raderar ljudet direkt. Hinner den inte lyssna raderas ljudet ändå efter två dagar.
+
+Spelet lär sig två saker:
 
 - **Toner:** sjunger minst två personer, i minst tre inspelningar, samma andra ton än analysen, rättas tonen.
 - **Mikrofonen:** känsligheten ställs in så att rösten hörs utan att annat ljud räknas som sång.
 
-Telefonen och TV:n visar när ljudet sparas. Värden kan stänga av det för sitt rum. I adminpanelen, under Inställningar, stänger du av det helt, tar bort inspelningar eller låter spelet glömma det som lärts.
+Telefonen och TV:n visar när ljudet sparas. Varje spelare kan säga nej i sin mobil, under Inställningar. Sjunger den spelaren sparas inget från låten. Värden kan stänga av det för hela rummet. I adminpanelen, under Inställningar, stänger du av det helt, tar bort inspelningar eller låter spelet glömma det som lärts.
 
 ## Koppla en analysdator
 

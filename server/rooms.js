@@ -73,7 +73,7 @@ export class Lobby {
         const color = COLORS.find((c) => !r.players.some((x) => x.color === c));
         p = { id: r.nextId++, token: crypto.randomUUID(), name, color, mic: false, level: 'normal', sum: 0, songs: 0 }; r.players.push(p);
       }
-      if (p.sock && p.sock !== s) { p.sock.data.player = null; p.sock.data.room = null; p.sock.disconnect(true); }
+      if (d.norec) p.rec = false; if (p.sock && p.sock !== s) { p.sock.data.player = null; p.sock.data.room = null; p.sock.disconnect(true); }
       p.sock = s; s.data.room = r; s.data.player = p; s.join(r.code); if (!r.players.some((x) => x.id === r.owner)) r.owner = p.id; if (p.id === r.owner || !r.players.some((x) => x.id === r.host && x.sock)) r.host = p.id; // den som startade rummet är värd igen så fort mobilen är tillbaka
       if (r.solo === p.id) r.tvs.add(s); r.heard(p, true); r.sync(); return { full: s.data.full, me: p.id, token: p.token, room: r.view(), song: slim(r.song), t0: r.t0, lag: r.seen() };
     });
@@ -123,6 +123,7 @@ export class Lobby {
     on('dismiss', (d) => { room(); this.jobs.dismiss(d.id); });
     on('top', (d) => ({ top: this.scores.top(String(d.id)) }));
     on('trim', (d) => { const r = host(), v = Number(d.v); if (!r.kind || !Number.isFinite(v)) return; r.trim = Math.max(-0.4, Math.min(0.4, v)); r.sync(); });
+    on('keep', (d) => { const r = room(), p = who(r, d.id); if (!mine(r, p.id) && !(p.local && r.host === s.data.player.id)) throw new Error('Var och en väljer själv'); p.rec = !!d.on; if (!p.rec && r.singers?.includes(p.id)) r.take = null; r.sync(); }); // får mikrofonljudet sparas när spelaren sjunger?
     on('mic', (d) => { s.data.player.mic = !!d.on; s.data.player.ext = !!d.ext; s.data.player.late = d.late > 0 && d.late < 0.4 ? +d.late : null; const r = room(); r.sync(); r.tryGo(); });
     on('set', (d) => { const r = host(); if (r.phase !== 'lobby') return; if ('guide' in d) r.guide = [0, 0.25, 0.6].includes(d.guide) ? d.guide : 0; if ('rec' in d) r.rec = !!d.rec; r.sync(); });
     on('search', async (d) => { may(); const q = text(d.q, 120); if (!q) throw new Error('Skriv något att söka efter'); if (!this.jobs.online) throw new Error('Analysdatorn är inte igång'); if (s.data.searching) throw new Error('Vänta på förra sökningen'); s.data.searching = true; try { return { hits: (await this.jobs.add('search', { q }).done).map(tell) }; } finally { s.data.searching = false; } });
@@ -162,7 +163,7 @@ export class Lobby {
 
 class Room {
   constructor(lobby, code) { Object.assign(this, { lobby, code, key: crypto.randomBytes(12).toString('base64url'), players: [], tvs: new Set(), solo: null, host: null, nextId: 1, phase: 'lobby', queue: [], contest: null, asked: new Set(), guide: 0, rec: true, run: 0, touched: Date.now(), error: null, result: null }); }
-  view() { return { code: this.code, key: this.key, phase: this.phase, host: this.host, pick: this.queue[0]?.id || null, fetch: this.fetching && this.fetching === this.queue[0]?.id ? this.lobby.store.pct(this.fetching) ?? 0 : null, queue: this.queue, next: this.next(), guide: this.guide, rec: this.rec, keeps: this.lobby.keeps(), tv: this.tvs.size, kind: this.kind || null, trim: this.trim ?? null, solo: this.solo, error: this.error, result: this.result, done: this.done || null, contest: this.contest?.view() || null, players: this.players.map((p) => { const { id, name, color, level, sum, songs } = p, m = this.phone(p); return { id, name, color, sing: this.turn().includes(id), mic: !!(m?.sock && m.mic), uses: m?.id ?? null, local: !!p.local, by: p.by ?? null, phone: !!p.sock, level, sum, songs, on: !!(p.sock || m?.sock) }; }) }; }
+  view() { return { code: this.code, key: this.key, phase: this.phase, host: this.host, pick: this.queue[0]?.id || null, fetch: this.fetching && this.fetching === this.queue[0]?.id ? this.lobby.store.pct(this.fetching) ?? 0 : null, queue: this.queue, left: this.phase === 'play' && this.t0 ? Math.max(0, Math.round((this.t0 - Date.now()) / 1000 + this.song.duration)) : null, next: this.next(), guide: this.guide, rec: this.rec, taping: !!this.take, keeps: this.lobby.keeps(), tv: this.tvs.size, kind: this.kind || null, trim: this.trim ?? null, solo: this.solo, error: this.error, result: this.result, done: this.done || null, contest: this.contest?.view() || null, players: this.players.map((p) => { const { id, name, color, level, sum, songs } = p, m = this.phone(p); return { id, name, color, sing: this.turn().includes(id), mic: !!(m?.sock && m.mic), uses: m?.id ?? null, local: !!p.local, by: p.by ?? null, phone: !!p.sock, level, sum, songs, rec: p.rec !== false, on: !!(p.sock || m?.sock) }; }) }; }
   next() { // låten som sjungs härnäst: TV:n laddar den i förväg, så att den startar direkt
     const id = this.queue[['load', 'play'].includes(this.phase) ? 1 : 0]?.id, { lib, store } = this.lobby; if (!id || !lib.has(id) || !store.ready(id)) return null; const s = lib.get(id); return { id, v: s.v || 1, files: s.files };
   }
@@ -207,7 +208,7 @@ class Room {
     if (this.phase !== 'load' || !Number.isFinite(t0) || Math.abs(t0 - Date.now()) > 15000) return;
     clearTimeout(this.timer); this.t0 = t0; this.phase = 'play'; this.whole = new Map(); this.match = new Match(this.song, this.ref, t0, this.lag ?? null, this.solo !== null, this.lobby.learn.tune); this.mics = new Map(); // sångare -> mobil, låst under låten
     const duet = this.singers.length === 2; this.singers.forEach((i, k) => { const p = this.players.find((x) => x.id === i), m = p && this.phone(p); if (m?.sock && m.mic) { this.match.add(i, p.level, duet ? 'ab'[k] : null, !!m.ext, m.late ?? (m.ext ? EXT : INPUT)); this.mics.set(i, m.id); } });
-    if (this.rec && this.lobby.keeps()) this.take = this.newTake();
+    if (this.rec && this.lobby.keeps() && this.players.every((p) => p.rec !== false || !this.singers.includes(p.id))) this.take = this.newTake(); // säger en av sångarna nej sparas inget: rösterna hörs i varandras mikrofoner
     this.emit('play', { run: this.run, t0 }); this.sync();
     this.tick = setInterval(() => { const now = (Date.now() - t0) / 1000; this.match.step(now); const lag = this.match.lag(); if (lag !== null && lag !== this.lag) { this.lag = lag; this.air = this.match.air(); this.emit('sync', { run: this.run, lag: this.seen() }); } this.emit('live', this.match.live(Math.max(0, now - 1.5 - (this.lag || 0)))); if (now > this.song.duration + 6) this.end(false); }, 50);
   }
@@ -222,7 +223,7 @@ class Room {
     const c = (this.whole ||= new Map()).get(id); if (!c) this.whole.set(id, { got: pcm.length, from: first, to: first + pcm.length }); else { c.got += pcm.length; c.to = Math.max(c.to, first + pcm.length); } // hur mycket av rösten som kom fram
     const f = this.take?.mics.get(id); if (f && this.take.size < 80e6) { const h = Buffer.alloc(16); h.writeUInt32LE(first, 0); h.writeDoubleLE(t, 4); h.writeUInt32LE(pcm.length, 12); f.push(h, Buffer.from(buf)); this.take.size += 16 + buf.length; }
   }
-  // Mikrofonljudet samlas i minnet under låten och skickas sedan till analysdatorn, som sparar det i en vecka och lär av det
+  // Mikrofonljudet samlas i minnet under låten och skickas sedan till analysdatorn, som lyssnar igenom det, lär av det och raderar det
   newTake() {
     const P = this.players.filter((p) => this.match.p.has(p.id)), { heard, was, ear, lyrics, ...song } = this.base, who = (n) => crypto.createHash('sha256').update(n.trim().toLowerCase()).digest('hex').slice(0, 12);
     return { size: 0, mics: new Map(P.map((p) => [p.id, []])), info: { song: { ...song, lyrics }, sig: sigOf(this.base), guide: this.guide, t0: this.t0, lag: this.lag ?? null, air: this.air ?? null, trim: this.trim ?? null, own: this.solo !== null, sound: this.sound || null, players: P.map((p) => ({ id: p.id, who: who(p.name), name: p.name, level: p.level, part: this.match.p.get(p.id).part, ext: !!this.phone(p)?.ext, late: this.phone(p)?.late ?? null })) } };
