@@ -5,8 +5,14 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REMOVED, UPDATED = 76, 75
 
 
+def source():
+    with open(os.path.abspath(__file__), 'rb') as f:
+        return f.read()
+
+
 def main():
     import msvcrt
+    mine = source()
     lock = open(os.path.join(ROOT, 'lock'), 'w')
     try:
         msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)  # bara en i taget
@@ -35,6 +41,10 @@ def main():
                 os.remove(c['start'])
             except (OSError, KeyError):
                 pass
+            return
+        if code == UPDATED and source() != mine:  # även den här filen har uppdaterats
+            lock.close()
+            subprocess.Popen([sys.executable, os.path.abspath(__file__)], cwd=ROOT)
             return
         time.sleep(1 if code == UPDATED else 10)
 

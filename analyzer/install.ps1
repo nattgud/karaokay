@@ -47,6 +47,7 @@ try {
   $c = $null; if (Test-Path "$root\config.json") { $c = Get-Content -Raw -Encoding UTF8 "$root\config.json" | ConvertFrom-Json }
   Get-CimInstance Win32_Process -Filter "Name='python.exe' or Name='pythonw.exe' or Name='deno.exe'" | Where-Object { ($_.ExecutablePath -and $_.ExecutablePath.StartsWith("$root\")) -or ($_.CommandLine -and $_.CommandLine.Contains("$root\app\")) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }; Start-Sleep 1
   if ($c) { try { $null = Invoke-RestMethod -Method Post "$($c.url)/worker/leave" -Headers @{ Authorization = "Bearer $($c.key)" } -TimeoutSec 10 } catch {}; if ($c.start -and (Test-Path $c.start)) { Remove-Item $c.start -Force } }
+  $menu = Join-Path ([Environment]::GetFolderPath('Programs')) 'Karaokay analysdator.lnk'; if ((Test-Path $menu) -and (New-Object -ComObject WScript.Shell).CreateShortcut($menu).Arguments.Contains("$root\app\")) { Remove-Item $menu -Force }
   # Mikrofonljudet ska inte bli kvar när inget längre raderar det efter en vecka. Bara spelets egna filer rörs.
   foreach ($t in $takes) { Get-ChildItem $t -Directory | Where-Object Name -match '^\d{4}(-\d\d){5}-[A-Z0-9]{1,8}$' | ForEach-Object { Get-ChildItem $_.FullName -File | Where-Object Name -match '^(take\.json|\d{1,6}\.mic|svar\.json|sent)(\.part)?$' | Remove-Item -Force; if (-not (Get-ChildItem -Force $_.FullName)) { Remove-Item $_.FullName } }; if (-not (Get-ChildItem -Force $t)) { Remove-Item $t } }
   foreach ($n in 'app', 'larande', 'venv', 'python', 'cache', 'modeller', 'uv.exe', 'uvx.exe', 'uvw.exe', 'lock', 'logg.txt', 'logg.txt.old', 'yt-dlp.txt', 'lagring.json', 'config.json', 'avinstallera.ps1') { if (Test-Path "$root\$n") { Remove-Item "$root\$n" -Recurse -Force } }
@@ -95,6 +96,7 @@ try {
     }
     Start-Process $pyw $arg -WorkingDirectory $root
     Write-Host "`nKlart! Datorn är kopplad och startar själv när du loggar in i Windows." -ForegroundColor Green
+    Write-Host "Ikonen vid klockan visar vad den gör. Där väljer du också om den ska starta med Windows."
     Write-Host "Avinstallera i Windows under Installerade appar: Karaokay (analysdator)."
   } catch { Write-Host "`nDet gick inte: $($_.Exception.Message)" -ForegroundColor Red; Write-Host 'Kör samma rad igen för att fortsätta där det slutade.' }
 }

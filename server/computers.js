@@ -21,6 +21,7 @@ export class Computers {
   // Analysprogrammets filer. v ändras när någon fil ändras, och då uppdaterar datorerna sig själva.
   bundle() {
     if (this.b) return this.b; const files = {}; for (const f of fs.readdirSync(this.src).filter((x) => /^[\w-]+\.(py|txt)$/.test(x)).sort()) files[f] = fs.readFileSync(path.join(this.src, f), 'utf8').replace(/\r\n/g, '\n');
+    const un = /avinstallera\.ps1'\), @'\n([\s\S]*?)\n'@/.exec(fs.readFileSync(path.join(this.src, 'install.ps1'), 'utf8').replace(/\r\n/g, '\n')); if (un) files['uninstall.txt'] = `${un[1]}\n`; // så att redan installerade datorer får den senaste avinstallationen
     return (this.b = { v: sha(JSON.stringify(files)).slice(0, 16), files });
   }
 }

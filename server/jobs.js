@@ -26,7 +26,7 @@ export class Jobs {
   // Datorn berättar om sig själv vid varje fråga
   hello(id, i = {}) {
     let p = this.pcs.get(id); const fresh = !p || !this.up(p); if (!p) this.pcs.set(id, (p = { id, wait: {} })); const n = (x, a, z, d) => (Number.isFinite(x) ? Math.max(a, Math.min(z, x)) : d);
-    if ('name' in i) Object.assign(p, { name: String(i.name).slice(0, 40), gpu: String(i.gpu || '').slice(0, 60), away: !!i.away, bench: n(i.speed, 0.02, 100, 2), load: n(i.load, 0, 1, 0), cramped: !!i.cramped }); p.seen = Date.now(); p.asked ??= p.seen; if (fresh && p.name && !p.away) console.log(`${p.name} är igång: ${p.gpu || 'inget Nvidia-kort'}, prov ${p.bench}, räknas som ${this.speed(p)}`); if (fresh) this.onPcs(); return p;
+    if ('name' in i) Object.assign(p, { name: String(i.name).slice(0, 40), gpu: String(i.gpu || '').slice(0, 60), away: !!i.away, bench: n(i.speed, 0.02, 100, 2), load: n(i.load, 0, 1, 0), cramped: !!i.cramped, v: String(i.v || '').slice(0, 40) }); p.seen = Date.now(); p.asked ??= p.seen; if (fresh && p.name && !p.away) console.log(`${p.name} är igång: ${p.gpu || 'inget Nvidia-kort'}, prov ${p.bench}, räknas som ${this.speed(p)}`); if (fresh) this.onPcs(); return p;
   }
   // En dator kan höra av sig fast analysen har hängt sig. Då frågar den aldrig efter nästa låt och ska inte få någon.
   ready(p) { return !!p.wait.song || !!this.active(p) || Date.now() - p.asked < 60000; }

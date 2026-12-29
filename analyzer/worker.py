@@ -26,6 +26,35 @@ born = time.time()
 OPTS = {'quiet': True, 'no_warnings': True, 'noprogress': True, 'js_runtimes': {'node': {}, 'deno': {}}}
 
 
+def say(text):
+    """Visas av ikonen vid klockan (tray.py)"""
+    if not HOME:
+        return
+    try:
+        with open(os.path.join(HERE, 'status.new'), 'w', encoding='utf8') as f:
+            f.write(text)
+        os.replace(os.path.join(HERE, 'status.new'), os.path.join(HERE, 'status'))
+    except OSError:  # ikonen läser den just nu
+        pass
+
+
+def tray():
+    """Startar ikonen vid klockan om den inte redan är igång, och ser till att avinstallationen är den senaste"""
+    pyw = os.path.join(os.path.dirname(sys.executable), 'pythonw.exe')
+    try:
+        if os.path.exists(os.path.join(HERE, 'uninstall.txt')):
+            with open(os.path.join(HERE, 'uninstall.txt'), encoding='utf8') as f:
+                new = f.read()
+            to = os.path.join(HOME, 'avinstallera.ps1')
+            with open(to + '.new', 'w', encoding='utf-8-sig', newline='\r\n') as f:
+                f.write(new)
+            os.replace(to + '.new', to)
+        if sys.platform == 'win32' and os.path.exists(pyw):
+            subprocess.Popen([pyw, os.path.join(HERE, 'tray.py')], cwd=HOME)
+    except OSError as e:
+        print('Ikonen vid klockan startade inte:', e)
+
+
 def smi():
     """Grafikkortets namn, belastning och lediga minne i MB"""
     try:
@@ -88,6 +117,7 @@ def version():
 def update():
     """Hämtar nya programfiler från servern och startar om"""
     print('Hämtar en ny version ...')
+    say('Uppdaterar')
     r = requests.get(f'{URL}/worker/bundle', headers=HEAD, timeout=60)
     r.raise_for_status()
     b = r.json()
@@ -192,6 +222,7 @@ def handle(job):
 
     def progress(step, pct):
         state[:] = [step, pct]
+        say(f"Gör {job['title'][:60]}, {pct} %")
         print(f"  {pct:3d} % {step}")
         try:
             ok = post(job['id'], 'progress', step=step, pct=pct)['ok']
@@ -221,6 +252,7 @@ def handle(job):
         busy.clear()
         stop.set()
         shutil.rmtree(tmp, ignore_errors=True)
+        say('Ledig')
     stubborn(lambda: post(job['id'], 'done', result=None, secs=secs))
 
 
@@ -237,10 +269,14 @@ def loop(kind):
                 time.sleep(30)
                 continue
             r.raise_for_status()
-            job, down = r.json(), False
+            job = r.json()
+            if down:
+                say('Ledig')
+            down = False
         except (requests.RequestException, ValueError):
             if not down:
                 print('Väntar på servern ...')
+                say('Får inte kontakt med spelet')
             down = True
             time.sleep(2)
             continue
@@ -273,9 +309,13 @@ if __name__ == '__main__':
     except Exception:
         pass
     me['v'] = version()
+    if HOME:
+        say('Startar')
+        tray()
     threading.Thread(target=serve, args=(URL, HEAD, NAME, HOME or HERE, HOME or os.path.expanduser('~'), lambda: not busy.is_set() and me['load'] < 0.5), daemon=True).start()
     measure_speed()
     threading.Thread(target=watch, daemon=True).start()
     print(f'Analysdatorn är igång mot {URL}')
+    say('Ledig')
     threading.Thread(target=loop, args=('search',), daemon=True).start()
     loop('song')
