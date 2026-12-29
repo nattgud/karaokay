@@ -12,8 +12,9 @@ const conn = () => { const s = io(`http://localhost:${PORT}`, { transports: ['we
 const song = demoSong(), { back } = demoAudio(song), PRE = 5, SUNG = 14, AHEAD = 16, LEN = Math.round((PRE + SUNG) * RATE), r = rng(9), noise = Float32Array.from({ length: LEN }, () => r() * 0.003), LAG = 0.15, room = delay(convolve(tvStream(down(back), PRE, LEN), roomIR()), LAG);
 const SING = toPcm(mix([room.slice(0, LEN), 0.3], [noise, 1], [delay(voice(song.notes, LEN, PRE), LAG), 1])), QUIET = toPcm(mix([room.slice(0, LEN), 0.3], [noise, 1]));
 // Sjunger början av låten. Den räknas som startad för AHEAD sekunder sedan, så att nästan allt ljud kan skickas på en gång. feeds: [mobil, ljud]
+let begun = 0; const SONGS = 6; // allt ljud på en gång tynger servern, så alla låtar startar först. Annars kan en start komma fram för sent och räknas inte.
 async function sing(host, tv, feeds) {
-  let res; host.on('room', (x) => { if (x.phase === 'result') res = x; }); tv.on('load', (d) => tv.emit('tvReady', { run: d.run })); const go = new Promise((ok) => tv.on('go', (d) => ok(d.run))), st = await call(host, 'start'); if (!st.ok) throw new Error(st.error); const run = await go, t0 = Date.now() + (PRE - AHEAD) * 1000; tv.emit('started', { run, t0 }); await wait(100);
+  let res; host.on('room', (x) => { if (x.phase === 'result') res = x; }); tv.on('load', (d) => tv.emit('tvReady', { run: d.run })); const go = new Promise((ok) => tv.on('go', (d) => ok(d.run))), st = await call(host, 'start'); if (!st.ok) throw new Error(st.error); const run = await go, t0 = Date.now() + (PRE - AHEAD) * 1000; const plays = new Promise((ok) => tv.on('play', ok)); tv.emit('started', { run, t0 }); await plays; begun++; for (let i = 0; i < 200 && begun < SONGS; i++) await wait(50);
   for (let i = 0; i < LEN - 640;) { const now = ((Date.now() - t0) / 1000 + PRE) * RATE; for (; i + 640 <= now && i < LEN - 640; i += 640) for (const [s, pcm] of feeds) s.emit('a', i, t0 + (i / RATE - PRE) * 1000, Buffer.from(pcm.slice(i, i + 640).buffer)); await wait(20); }
   await wait(300); tv.emit('ended', { run }); for (let i = 0; i < 200 && !res; i++) await wait(100); await wait(200); return res;
 }
