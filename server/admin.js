@@ -4,7 +4,7 @@ import path from 'path';
 const size = (p) => { let n = 0; try { for (const e of fs.readdirSync(p, { withFileTypes: true })) { const f = path.join(p, e.name); n += e.isDirectory() ? size(f) : fs.statSync(f).size; } } catch {} return n; };
 
 export class Settings {
-  constructor(file) { this.file = file; this.d = { guests: true, rec: true }; try { this.d = { ...this.d, ...JSON.parse(fs.readFileSync(file, 'utf8')) }; } catch {} }
+  constructor(file) { this.file = file; this.d = { guests: true, rec: true, keys: true }; try { this.d = { ...this.d, ...JSON.parse(fs.readFileSync(file, 'utf8')) }; } catch {} }
   set(k, v) { this.d[k] = v; fs.writeFileSync(`${this.file}.part`, JSON.stringify(this.d)); fs.renameSync(`${this.file}.part`, this.file); }
 }
 
@@ -12,7 +12,7 @@ export function admin(lobby, s, on) {
   const { jobs, lib, scores, settings } = lobby, add = (ev, f) => on(ev, (d) => { if (!s.data.full) throw new Error('Det kräver att du är inloggad'); return f(d); });
   add('admin', async () => {
     const v = await fs.promises.statfs(lib.dir).catch(() => null), n = { active: 0, failed: 1, queued: 2 };
-    return { pass: lobby.auth.need, guests: settings.d.guests, up: Math.round(process.uptime()), songs: lib.list().length, disk: v ? { free: v.bavail * v.bsize, total: v.blocks * v.bsize } : null, rec: settings.d.rec, takes: lobby.store.takes(), wiping: !!lobby.store.d.wipe?.length, learn: lobby.learn.view(lib), place: process.env.SONGS_PLACE || (process.env.SONGS_DIR === '/songs' ? '' : lib.dir), how: process.env.KARAOKAY_HOME ? 'windows' : 'SONGS_PLACE' in process.env ? 'linux' : '',
+    return { pass: lobby.auth.need, guests: settings.d.guests, up: Math.round(process.uptime()), songs: lib.list().length, disk: v ? { free: v.bavail * v.bsize, total: v.blocks * v.bsize } : null, rec: settings.d.rec, keys: settings.d.keys, takes: lobby.store.takes(), wiping: !!lobby.store.d.wipe?.length, learn: lobby.learn.view(lib), place: process.env.SONGS_PLACE || (process.env.SONGS_DIR === '/songs' ? '' : lib.dir), how: process.env.KARAOKAY_HOME ? 'windows' : 'SONGS_PLACE' in process.env ? 'linux' : '',
       store: lobby.store.view(), jobs: jobs.songs().sort((a, b) => n[a.state] - n[b.state]).slice(0, 500), online: jobs.online, lists: lobby.lists.d.lists.map((l) => ({ id: l.id, name: l.name, n: l.tracks.length })),
       rooms: [...lobby.rooms.values()].map((r) => ({ code: r.code, phase: r.phase, tv: r.tvs.size, queue: r.queue.length, song: ['load', 'play'].includes(r.phase) ? r.song?.title || '' : '', players: r.players.map((p) => ({ name: p.name, on: !!p.sock })) })) };
   });
@@ -23,6 +23,7 @@ export function admin(lobby, s, on) {
   add('admin-scores', (d) => { if (d.id) scores.remove(String(d.id)); else { scores.d = {}; scores.save(); } });
   add('admin-takes', () => { lobby.store.wipe(); });
   add('admin-rec', (d) => { settings.set('rec', !!d.on); for (const r of lobby.rooms.values()) r.sync(); });
+  add('admin-keys', (d) => { settings.set('keys', !!d.on); for (const r of lobby.rooms.values()) r.sync(); });
   add('admin-unlearn', () => { lobby.learn.reset(); });
   add('admin-store', (d) => { lobby.store.set({ pc: d.pc ? String(d.pc) : null, place: d.place, limit: d.limit }); });
   add('admin-guests', (d) => settings.set('guests', !!d.on) || {});

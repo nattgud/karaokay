@@ -148,6 +148,12 @@ Ingen TV behövs. Tryck på **Spela själv på telefonen** när du startar, elle
 - Samma poäng, nivåer och topplista som på TV:n. Tävling kräver en TV.
 - Öppnas en TV i rummet tar den över. Mitt i en låt får den vänta.
 
+## Byt tonart
+
+Passar låten inte rösten väljer du en annan tonart i kön, upp till sex halvtoner högre eller lägre. Datorn där låten ligger gör en kopia: trummorna lämnas orörda och resten av musiken och sången flyttas. Det tar ungefär en minut, och görs i förväg medan andra sjunger. Tonerna på skärmen flyttas med. Kopiorna raderas efter ett dygn.
+
+Valet stängs av i adminpanelen, under Inställningar. Vill du ta bort funktionen helt ligger den i `server/keys.js` och `analyzer/pitch.py`, och ändringen är en egen commit.
+
 ## Dela på mobiler
 
 Alla behöver inte en egen mobil. En räcker till hela sällskapet.

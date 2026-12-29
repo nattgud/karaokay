@@ -46,7 +46,7 @@ export class Contest {
     const x = this.room.queue[0]; if (this.stage !== 'run' || !x) throw new Error('Ingen låt att byta'); if (!this.canSwap() && this.room.lobby.store.can(x.id)) throw new Error(this.source === 'own' ? 'Låten är vald av spelaren' : 'Låten är redan bytt en gång');
     if (!this.change(x)) throw new Error('Det finns inga fler låtar att byta till'); x.swapped = true;
   }
-  change(x) { const [id] = this.draw(1, this.used); if (!id) return false; x.id = id; this.used.add(id); return true; }
+  change(x) { const [id] = this.draw(1, this.used); if (!id) return false; x.id = id; delete x.key; this.used.add(id); return true; }
   // En låt är sjungen till slut (eller överhoppad med 0 poäng)
   score(id, total, level, song) { const pts = points(total, level); this.points[id] += pts; this.sung[id]++; this.log.push({ id, name: this.room.players.find((p) => p.id === id)?.name, title: song.title, pts }); this.heard.add(song.id); return pts; }
   next() { // låten är klar. I en ny runda sjunger den som leder sist.
