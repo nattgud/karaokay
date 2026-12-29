@@ -9,7 +9,7 @@ export const kindOf = (label, rate = 0) => (/^(default|standard)$/i.test(label.t
 export async function devices() { const l = (await Promise.race([navigator.mediaDevices?.enumerateDevices?.().catch(() => []), new Promise((r) => setTimeout(r, 1500))])) || []; return l.filter((d) => d.kind === 'audioinput' && d.label && !['default', 'communications', ''].includes(d.deviceId)).map((d) => ({ id: d.deviceId, label: d.label.replace(/\s*\([0-9a-f]{4}:[0-9a-f]{4}\)/i, ''), kind: kindOf(d.label) })); }
 const find = async (w) => { const l = await devices(); return (l.find((d) => d.id === w.id) || l.find((d) => d.label === w.label))?.id || null; }; // id kan bytas när den kopplas in igen
 export class Mic {
-  constructor(net) { this.net = net; this.on = false; this.n = 0; this.queue = []; this.level = 0; this.late0 = 0; this.kind = 'own'; this.label = this.id = ''; this.next = null; this.onLost = this.onSwap = () => {}; this.keep = null; this.size = recall(); this.skips = []; this.want = null; this.probe = null; this.tried = {}; }
+  constructor(net) { this.net = net; this.on = false; this.n = 0; this.queue = []; this.level = 0; this.late0 = 0; this.kind = 'own'; this.label = this.id = ''; this.next = null; this.onLost = this.onSwap = () => {}; this.keep = null; this.size = recall(); this.skips = []; this.want = null; this.probe = this.ear = null; this.tried = {}; }
   // Hur sent mikrofonen är, i sekunder. Beror på telefonen och ljudbufferten. null: inte uppmätt
   get spot() { return `${this.label}|${this.size}`; }
   get input() { try { const v = JSON.parse(localStorage.getItem(OWNLATE) || '{}')[this.spot]; return this.kind === 'own' && v > 0 ? v : null; } catch { return null; } }
@@ -60,7 +60,7 @@ export class Mic {
     const d = performance.now() - this.ac.currentTime * 1000; this.off = this.off === null ? d : Math.min(this.off + 0.002, d);
     // Har telefonen pausat ljudet (släckt skärm, samtal, byte av app) står ljudklockan still medan tiden går. Hoppa fram lika långt, annars hamnar resten av låten ur takt.
     this.late = d - this.off > 40 + BUFFER[this.size] * 500 ? [...this.late, d] : []; if (this.late.length >= 20) { const off = Math.min(...this.late), now = performance.now(); if (off - this.off < 500) { this.skips = [...this.skips.filter((x) => now - x < 8000), now]; if (this.skips.length >= 3) this.grow(); } this.n += Math.round((off - this.off) * 16); this.off = off; this.late = []; }
-    const x = new Int16Array(pcm); this.probe?.push([at, x.slice()]); let s = 0; for (let i = 0; i < x.length; i += 4) s += x[i] * x[i]; this.level = Math.max(Math.sqrt((s * 4) / x.length) / 32768, this.level * 0.94);
+    const x = new Int16Array(pcm); this.probe?.push([at, x.slice()]); this.ear?.(x); let s = 0; for (let i = 0; i < x.length; i += 4) s += x[i] * x[i]; this.level = Math.max(Math.sqrt((s * 4) / x.length) / 32768, this.level * 0.94);
     const t = at * 1000 + this.off - this.late0; if (this.jump) { this.n = Math.max(0, this.n + Math.round((t - this.next) * 16)); this.jump = false; } // bytt mikrofon: hoppa över tiden som bytet tog
     if (this.keep && !this.whole) this.keep.add(this.net.toServer(t), x, 16000); // reserv om ljudet i full kvalitet inte kommer
     const first = this.n; this.n += x.length; this.next = t + x.length / 16; if (!this.sending) { this.queue = []; return; }

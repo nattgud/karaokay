@@ -3,6 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import { VERSION, rhythm } from './rhythm.js';
 import { chordTones, keyOf } from '../public/js/chords.js';
+import { middle } from '../public/js/viloton.js';
 
 export const ID = /^[a-z0-9_-]{1,40}$/i;
 export const FILES = new Set(['song.json', 'backing.wav', 'vocals.wav', 'backing.ogg', 'vocals.ogg', 'ref_b.pcm', 'ref_v.pcm']);
@@ -18,7 +19,7 @@ export class Library {
   list() {
     return this.ids().map((d) => { // läser bara om filer som har ändrats
       const { mtimeMs, size } = fs.statSync(this.path(d, 'song.json')), old = this.rows.get(d), v = `${mtimeMs}:${size}`; if (old?.v === v) return { ...old.row };
-      const { id, title, artist, duration, key, bpm, image, lyrics, lang } = this.raw(d), row = { id, lang, title, artist, duration, key: key.name, bpm, image, text: !!lyrics?.length }; this.rows.set(d, { v, row }); return { ...row }; }).map((r) => ({ ...r, ...this.names?.(r.id, r) })).map((r) => (this.mark ? this.mark(r) : r))
+      const { id, title, artist, duration, key, bpm, image, lyrics, lang, notes } = this.raw(d), row = { id, lang, title, artist, duration, key: key.name, bpm, image, text: !!lyrics?.length, mid: middle(notes) }; this.rows.set(d, { v, row }); return { ...row }; }).map((r) => ({ ...r, ...this.names?.(r.id, r) })).map((r) => (this.mark ? this.mark(r) : r))
       .sort((a, b) => (a.id === 'demo') - (b.id === 'demo') || a.title.localeCompare(b.title, 'sv'));
   }
   remove(id) { if (!this.has(id) || id === 'demo') throw new Error('Låten går inte att ta bort'); fs.rmSync(path.join(this.dir, id), { recursive: true, force: true }); }
