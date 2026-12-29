@@ -2,6 +2,7 @@
 import { chordTones, keyOf, NAMES } from './chords.js';
 import { $, $$, esc, fmt } from './ui.js';
 import { toast } from './toast.js';
+import './help.js';
 import { lineParts } from './parts.js';
 import { Net } from './net.js';
 import { place } from './align.js';

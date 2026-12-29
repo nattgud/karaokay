@@ -2,6 +2,7 @@
 import { Net, BASE } from './net.js';
 import { $, $$, esc, fmt } from './ui.js';
 import { toast } from './toast.js';
+import './help.js';
 const post = async (p, b) => { const r = await fetch(`${BASE}${p}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b || {}) }), j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'Det gick inte'); return j; };
 const gb = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(1).replace('.', ',')} GB` : `${Math.max(1, Math.round(n / 1e6))} MB`), err = (e) => toast(e, { bad: true, key: 'err' }), ok = (t) => toast(t), act = (f) => async (e) => { err(''); try { await f(e); } catch (x) { err(x); } };
 fetch(`${BASE}config.json`).then((r) => r.json()).then((c) => { if (c.login) return start(); $('#login').hidden = false; $('#login').onsubmit = async (e) => { e.preventDefault(); try { await post('login', { password: $('#pw').value }); location.reload(); } catch (x) { toast(x, { bad: true, key: 'err' }); } }; });
@@ -43,7 +44,7 @@ function start() {
 
   // Analysdatorer
   async function pcs() {
-    const { list, group: g } = await net.call('computers'); $('#g-on').checked = g.on; $('#g-info').textContent = `Servrar i gruppen hjälper varandra att göra i ordning låtar från YouTube. Dina uppladdade filer skickas aldrig. ${g.on ? (g.n ? `Just nu kan ${g.n} datorer hjälpa till.` : 'Ingen annan dator är ledig just nu.') : ''}`;
+    const { list, group: g } = await net.call('computers'); $('#g-on').checked = g.on; $('#g-info').textContent = g.on ? (g.n ? `Just nu kan ${g.n} datorer hjälpa till.` : 'Ingen annan dator är ledig just nu.') : '';
     $('#c-list').innerHTML = list.map((c) => `<li><span><b>${esc(c.name)}</b><small>${esc(!c.on ? 'Avstängd' : [c.song ? `Gör ${c.song}, ${Math.round(c.pct)} %` : c.load > 0.5 ? 'Används till annat' : 'Ledig', c.gpu || 'utan grafikkort', `ca ${c.min} min per låt`, ...(c.fresh === undefined ? [] : [c.fresh ? 'senaste versionen' : c.song ? 'uppdateras efter låten' : 'uppdateras nu'])].join(' · '))}</small></span>${g.on ? `<label class="mini"><input type="checkbox" data-share="${esc(c.id)}" ${c.share ? 'checked' : ''}> Hjälper gruppen</label>` : ''}${c.fixed ? '' : `<button data-pc="${esc(c.id)}" data-name="${esc(c.name)}" aria-label="Koppla bort ${esc(c.name)}">✕</button>`}</li>`).join('') || '<li><small>Ingen dator är kopplad än.</small></li>';
   }
   $('#c-list').onclick = act(async (e) => { const b = e.target.closest('[data-pc]'); if (b && confirm(`Koppla bort ${b.dataset.name}? Programmet på datorn stängs av.`)) { await net.call('unpair', { id: b.dataset.pc }); await load(); ok('Datorn är bortkopplad.'); } }); $('#c-list').onchange = act((e) => e.target.dataset.share && net.call('share', { id: e.target.dataset.share, on: e.target.checked }));
