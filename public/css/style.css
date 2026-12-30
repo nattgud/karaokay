@@ -143,3 +143,11 @@ body.solo #t-stop { display: block; margin-top: 10px; } body.solo #t-low { margi
 .like { display: block; font-style: normal; font-size: .85rem; font-weight: 600; color: var(--spot); overflow-wrap: anywhere; }
 .film.own { height: auto; padding: .5rem; background: none; } .film.own audio { width: 100%; } #admin .rows li.twin { min-height: 0; margin-top: 1rem; padding: .3rem .7rem; border: 0; border-radius: 10px; background: var(--line); font-weight: 700; }
 #s-row { flex-wrap: wrap; } @media (max-width: 560px) { #s-row #s-pick { flex: 1 0 100%; } } #s-fresh { white-space: nowrap; } #s-fresh i { display: inline-block; font-style: normal; font-weight: 700; width: 1.3em; color: var(--dim); } #s-fresh i::before { content: '◷'; } #s-fresh.new i { color: #4fd08a; } #s-fresh.new i::before { content: '✓'; } #s-fresh.busy i::before { content: '…'; }
+/* Mobilen: titeln får hela bredden och knappen ligger i hörnet, annars blir långa titlar en smal hög remsa */
+.song .add b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; } #a-tabs { scrollbar-width: none; } #admin .rows span b { white-space: normal; overflow-wrap: anywhere; } .bar2 .mini { white-space: nowrap; }
+@media (max-width: 560px) {
+  .song:not(.job) { position: relative; min-height: 92px; align-items: flex-start; } .song .add { align-items: flex-start; } .song .add small { display: block; padding-right: 4.6rem; min-height: 38px; } .song .add .like { padding: 0; } .song .do1 { position: absolute; right: .5rem; bottom: .5rem; } .add:disabled .do1 { display: none; } .add:disabled small { padding: 0; } .song > .more { margin-top: -.4rem; } #l-list .btn.sm:disabled { display: none; }
+  #t-scores .fx { background: var(--bg); border-radius: 8px; padding: 0 .4em; z-index: 1; } #p-guide button { padding: .5em .45em; } #p-guidebox { flex-wrap: wrap; } #p-guide { flex: 1 1 9.5rem; } #a-tabs { flex-wrap: wrap; overflow: visible; } #a-tabs button { flex: 1 1 30%; padding: .5em .3em; } #a-sum { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .4rem; } #a-sum div { padding: .5rem .6rem; } #a-sum b { font-size: 1.05em; } #a-sum small { display: block; font-size: .78em; line-height: 1.25; }
+  #l-list .row { gap: .4rem; } #l-list .btn.sm { font-size: .85em; min-height: 40px; }
+}
+input[type=checkbox] { flex: none; }

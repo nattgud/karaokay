@@ -11,7 +11,7 @@
 #pbox { display: grid; gap: .6rem; margin: .6rem 0; } #pbox[hidden] { display: none; } .line.loose .tm, .line.loose .txt { border-color: #ffd23f !important; }
 #sure[hidden] { display: none; } .meter { display: flex; flex: 1 1 120px; max-width: 260px; height: 12px; border-radius: 6px; overflow: hidden; background: var(--line); }
 @media (max-width: 600px) {
-  .edit { padding: .7rem; gap: .5rem; } #roll { height: 54vh; } .edit header { gap: .4rem; } .edit header #title, .edit header #artist { flex: 1 1 40%; min-width: 0; } .edit header #back { order: -2; } .edit header #save { order: -1; margin-left: auto; }
-  .edit > .bar { flex-wrap: nowrap; overflow-x: auto; margin-right: -.7rem; padding-right: .7rem; scrollbar-width: none; } .edit > .bar > * { flex: none; white-space: nowrap; } .bar input[type=range] { width: 80px; } .edit > .bar .legend { flex-wrap: nowrap; font-size: .9em; } .edit > .bar .meter { width: 90px; }
+  .edit { padding: .7rem; gap: .5rem; } #roll { height: 54vh; } .edit header { gap: .4rem; } .edit header #title { flex: 1 0 100%; } .edit header #artist { flex: 1 1 40%; min-width: 0; } .edit header #back { order: -2; } .edit header #save { order: -1; margin-left: auto; }
+  .edit > .bar { flex-wrap: nowrap; overflow-x: auto; margin-right: -.7rem; padding-right: .7rem; scrollbar-width: none; } .edit > .bar > * { flex: none; white-space: nowrap; } .bar input[type=range] { width: 80px; } .edit > #mix { flex-wrap: wrap; gap: .2rem .8rem; } .edit > .bar:not(#mix):not([hidden]) { -webkit-mask: linear-gradient(90deg, #000 88%, transparent); mask: linear-gradient(90deg, #000 88%, transparent); padding-right: 3rem; } .edit > .bar .legend { flex-wrap: nowrap; font-size: .9em; } .edit > .bar .meter { width: 90px; }
   #hint { font-size: .85em; } #rev { padding: .7rem .8rem; } #s-next { order: -1; } #lines, .edit > section { min-width: 0; }
 }
