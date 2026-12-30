@@ -43,3 +43,9 @@ export function shelf(songs) {
 export const names = (l, artist) => l.slice(0, 2).map((s) => { const p = people(artist), q = people(s.artist); return p.length && q.length && !p.some((x) => q.some((y) => near(x, y))) ? `${s.title} med ${s.artist}` : s.title; }).map((x, i) => (l[i].soon ? `${x} (på väg in)` : x));
 // Låtar som väntar i kön räknas också. Finns artisten inte för sig står den först i klippets namn
 export const coming = (jobs) => jobs.filter((j) => j.kind === 'song' && !j.data.group && !j.data.from && ['queued', 'active'].includes(j.state)).map((j) => { const { songId, artist, name, title } = j.data, m = !name && /^(.+?)\s+[-–—]\s+(.+)$/.exec(title || ''); return { id: songId, artist: artist || m?.[1] || '', title: name || m?.[2] || title || '', soon: true }; });
+// Dubletter i biblioteket: { id: { n, sure } }, där n är paret och sure att det är samma låt och inte bara ett liknande namn. Andra versioner, som live, är inga dubletter
+export function twins(songs) {
+  const { find } = shelf(songs), up = new Map(songs.map((s) => [s.id, s.id])), root = (x) => { while (up.get(x) !== x) x = up.get(x); return x; }, sure = new Set(), out = {};
+  for (const s of songs) for (const x of find(s.artist, s.title).like) if (x.id !== s.id && x.w > 1 && version(x.title) === version(s.title)) { up.set(root(x.id), root(s.id)); if (x.w > 2) sure.add(s.id).add(x.id); }
+  const m = new Map(); for (const s of songs) add(m, root(s.id), s.id); const l = [...m.values()].filter((g) => g.length > 1), certain = (g) => g.every((id) => sure.has(id)); l.sort((a, b) => certain(b) - certain(a)).forEach((g, i) => { for (const id of g) out[id] = { n: i + 1, sure: certain(g) }; }); return out;
+}

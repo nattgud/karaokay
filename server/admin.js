@@ -1,6 +1,7 @@
 // Adminpanelens åtgärder. Alla kräver att man är inloggad med lösenordet.
 import fs from 'fs';
 import path from 'path';
+import { twins } from './alike.js';
 const size = (p) => { let n = 0; try { for (const e of fs.readdirSync(p, { withFileTypes: true })) { const f = path.join(p, e.name); n += e.isDirectory() ? size(f) : fs.statSync(f).size; } } catch {} return n; };
 
 export class Settings {
@@ -16,7 +17,7 @@ export function admin(lobby, s, on) {
       store: lobby.store.view(), jobs: jobs.songs().sort((a, b) => n[a.state] - n[b.state]).slice(0, 500), online: jobs.online, lists: lobby.lists.d.lists.map((l) => ({ id: l.id, name: l.name, n: l.tracks.length })),
       rooms: [...lobby.rooms.values()].map((r) => ({ code: r.code, phase: r.phase, tv: r.tvs.size, queue: r.queue.length, song: ['load', 'play'].includes(r.phase) ? r.song?.title || '' : '', players: r.players.map((p) => ({ name: p.name, on: !!p.sock })) })) };
   });
-  add('admin-songs', () => ({ songs: lib.list().map((x) => { const d = path.join(lib.dir, x.id); let at = 0; try { at = fs.statSync(path.join(d, 'ref_b.pcm')).mtimeMs; } catch {} return { id: x.id, title: x.title, artist: x.artist, duration: x.duration, text: x.text, rec: x.rec, sure: x.sure, ok: x.ok, want: x.want, off: !!x.off, away: lobby.store.d.songs[x.id] ? lobby.store.nameOf(lobby.store.d.songs[x.id].pc) : '', size: Math.max(size(d), Object.values(lobby.store.d.songs[x.id]?.files || {}).reduce((n, f) => n + f.size, 0)), at, top: scores.top(x.id)[0] || null }; }) }));
+  add('admin-songs', () => { const all = lib.list(), dup = twins(all.filter((x) => x.id !== 'demo')); return { songs: all.map((x) => { const d = path.join(lib.dir, x.id); let at = 0; try { at = fs.statSync(path.join(d, 'ref_b.pcm')).mtimeMs; } catch {} return { id: x.id, title: x.title, artist: x.artist, duration: x.duration, text: x.text, rec: x.rec, sure: x.sure, ok: x.ok, want: x.want, off: !!x.off, away: lobby.store.d.songs[x.id] ? lobby.store.nameOf(lobby.store.d.songs[x.id].pc) : '', size: Math.max(size(d), Object.values(lobby.store.d.songs[x.id]?.files || {}).reduce((n, f) => n + f.size, 0)), at, top: scores.top(x.id)[0] || null, dup: dup[x.id] }; }) }; });
   // Någon har lyssnat och godkänner klippet som rätt, eller ångrar det
   add('admin-ok', (d) => { const id = String(d.id), s = /^yt-/.test(id) && lib.raw(id); if (!s) throw new Error('Låten finns inte'); const { ok, ...x } = s; if (x.rec === 'vald') delete x.rec; lib.put(id, d.on ? { ...x, ok: true } : x); lobby.io.emit('library', lib.list()); });
   add('admin-delete', (d) => { const ids = (Array.isArray(d.ids) ? d.ids : []).slice(0, 5000).map(String), bad = []; let n = 0; for (const id of ids) try { lobby.removeSong(id); n++; } catch (e) { bad.push(`${lib.get(id)?.title || id}: ${e.message}`); } lobby.io.emit('library', lib.list()); return { n, bad }; });
