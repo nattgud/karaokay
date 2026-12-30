@@ -65,7 +65,7 @@ export class Jobs {
     j.done = new Promise((ok, no) => { j.ok = ok; j.no = no; }); j.done.catch(() => {});
     this.jobs.set(j.id, j); this.deal(); this.changed(j); return j;
   }
-  take(j, p) { j.state = 'active'; j.at = j.start = j.moved = Date.now(); j.by = p.id; j.power = this.power(p); j.pc = p.name; j.step = 'Startar'; j.free = j.slow = j.since = undefined; this.changed(j); this.onPcs(); return { id: j.id, kind: j.kind, ...j.data }; }
+  take(j, p) { j.state = 'active'; j.at = j.start = j.moved = Date.now(); j.by = p.id; j.power = this.power(p); j.pc = p.name; j.step = 'Startar'; j.free = j.slow = j.since = j.left = undefined; this.changed(j); this.onPcs(); return { id: j.id, kind: j.kind, ...j.data }; }
   // Ger nästa jobb till datorn, eller null efter ms millisekunder
   next(kind, p, ms, gone) {
     p.wait[kind]?.(null); if (kind === 'song') p.asked = Date.now();
@@ -76,8 +76,8 @@ export class Jobs {
   }
   owns(id, by) { const j = this.jobs.get(id); return !!j && j.state === 'active' && j.by === by; }
   dismiss(id) { const j = this.jobs.get(id); if (j?.state === 'failed') { this.jobs.delete(id); this.changed(j); } }
-  progress(id, by, step, pct, free) {
-    if (!this.owns(id, by)) return false; const j = this.jobs.get(id); j.at = Date.now(); if (Number.isFinite(free) && free >= 0) j.free = Math.min(j.free ?? Infinity, Math.round(free));
+  progress(id, by, step, pct, free, left) {
+    if (!this.owns(id, by)) return false; const j = this.jobs.get(id); j.at = Date.now(); j.left = Number.isFinite(left) ? Math.max(0, Math.min(86400, Math.round(left))) : undefined; // ungefär så många sekunder kvar if (Number.isFinite(free) && free >= 0) j.free = Math.min(j.free ?? Infinity, Math.round(free));
     if (step) { const s = Math.round((j.at - (j.since || j.start)) / 1000); if (j.step !== String(step).slice(0, 120)) { if (!(j.slow?.[1] >= s)) j.slow = [j.step, s]; j.since = j.at; } if (j.step !== String(step).slice(0, 120) || j.pct !== (Number(pct) || 0)) j.moved = j.at; j.step = String(step).slice(0, 120); j.pct = Number(pct) || 0; this.changed(j); } return true;
   }
   finish(id, by, result, secs) {
@@ -111,6 +111,6 @@ export class Jobs {
   get free() { return Math.max(0, ROOM - this.count(false)); }
   // Till skärmarna: det som pågår, felen, alla låtar någon valt och början av mappimporten
   brief() { const l = this.songs(), all = l.filter((j) => j.state === 'queued'), own = all.filter((j) => !j.bulk), q = [...own, ...all.filter((j) => j.bulk)], f = l.filter((j) => j.state === 'failed'); return { list: [...l.filter((j) => j.state === 'active'), ...f.slice(-20), ...q.slice(0, Math.max(5, own.length))], more: Math.max(0, q.length - Math.max(5, own.length)), left: this.free, room: ROOM }; }
-  songs() { return [...this.jobs.values()].filter((j) => j.kind === 'song' && !j.data.group && (j.state !== 'done')).map((j) => ({ id: j.id, songId: j.data.songId, title: j.data.title, state: j.state, step: j.step, pct: j.pct, yt: j.data.yt, pc: j.pc, bulk: !!j.data.bulk, ...(j.data.was ? { was: j.data.was } : {}), ...(j.data.from ? { from: j.data.from } : {}) })); }
-  state(id) { const p = this.pcs.get(id); if (!p || !this.up(p)) return { on: false }; const j = this.active(p); return { on: true, power: this.power(p), gpu: p.gpu, load: p.load, min: Math.max(1, Math.round((20 + 240 * this.speed(p)) / 60)), ...(j ? { song: j.data.group ? 'en låt åt gruppen' : j.data.title, pct: j.pct } : {}) }; }
+  songs() { return [...this.jobs.values()].filter((j) => j.kind === 'song' && !j.data.group && (j.state !== 'done')).map((j) => ({ id: j.id, songId: j.data.songId, title: j.data.title, state: j.state, step: j.step, pct: j.pct, yt: j.data.yt, pc: j.pc, bulk: !!j.data.bulk, ...(j.state === 'active' && j.left !== undefined ? { left: j.left } : {}), ...(j.data.was ? { was: j.data.was } : {}), ...(j.data.from ? { from: j.data.from } : {}) })); }
+  state(id) { const p = this.pcs.get(id); if (!p || !this.up(p)) return { on: false }; const j = this.active(p); return { on: true, power: this.power(p), gpu: p.gpu, load: p.load, min: Math.max(1, Math.round((20 + 240 * this.speed(p)) / 60)), ...(j ? { song: j.data.group ? 'en låt åt gruppen' : j.data.title, pct: j.pct, left: j.left } : {}) }; }
 }

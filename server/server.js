@@ -138,7 +138,7 @@ w.post('/next/:kind', express.json({ limit: '4kb' }), async (q, r) => {
 });
 w.post('/job/:id/:what', express.json({ limit: '2mb' }), (q, r) => {
   const { id, what } = q.params, b = q.body, by = who(q); jobs.hello(by);
-  if (what === 'progress') return r.json({ ok: jobs.progress(id, by, b.step, b.pct, b.free) });
+  if (what === 'progress') return r.json({ ok: jobs.progress(id, by, b.step, b.pct, b.free, b.left) });
   if (what === 'swap') return r.json(jobs.owns(id, by) ? lobby.swap(jobs.jobs.get(id), b.yt) : {});
   if (what === 'fail') jobs.fail(id, by, b.error); else if (what === 'done') jobs.finish(id, by, b.result, b.secs); else return r.sendStatus(404); r.json({ ok: true });
 });

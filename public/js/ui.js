@@ -1,6 +1,7 @@
 import { points, num } from './points.js';
 export const $ = (s) => document.querySelector(s), $$ = (s) => [...document.querySelectorAll(s)];
 export const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+export const togo = (s) => (s === undefined ? '' : s < 15 ? 'strax klar' : s < 90 ? `ca ${Math.max(20, Math.round(s / 10) * 10)} s kvar` : `ca ${Math.round(s / 60)} min kvar`); // ungefär, så att siffran inte hoppar
 export const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 export const LEVELS = { easy: 'Lätt', normal: 'Medel', hard: 'Svår' };
 const RANKS = [[92, 5, 'Legend'], [75, 4, 'Stjärna'], [55, 3, 'Solist'], [35, 2, 'Körsångare'], [15, 1, 'Duschsångare'], [0, 0, 'Uppvärmning']];

@@ -11,6 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 import requests
 import yt_dlp
 import power
+from steps import Clock
 from files import serve
 from spotify import playlist
 from apart import Apart
@@ -342,25 +343,41 @@ def handle(job):
             lines, score = find(q['artist'], q['title'], q['duration'], q['heard'])
             return post(job['id'], 'done', result={'lines': lines, 'score': round(score, 2)})
         return post(job['id'], 'done', result=search(job['q']))
-    state, stop = ['Startar', 1], threading.Event()
+    state, stop = ['Startar'], threading.Event()
+    clock = Clock(os.path.join(HERE, 'models', 'steg.json'), job.get('duration'), power.now['level'], me['speed'] / 0.42)
 
-    def progress(step, pct):
-        state[:] = [step, pct]
+    def tell(**more):
+        pct, left = clock.view()
         say(f"Gör {job['title'][:60]}, {pct} %")
-        print(f"  {pct:3d} % {step}")
+        return post(job['id'], 'progress', step=state[0], pct=pct, left=left, **more)['ok']
+
+    def progress(step, pct=0):
+        if not step:  # hur stor del av steget som är klar
+            return clock.within(pct)
+        state[0] = step
+        clock.step(step)
+        print(f"  {clock.view()[0]:3d} % {step}")
         try:
-            ok = post(job['id'], 'progress', step=step, pct=pct)['ok']
+            ok = tell()
         except requests.RequestException:
             return
         if not ok:
             raise RuntimeError('Servern har gett låten till en annan dator')
 
-    def beat():  # visar servern att vi lever under långa steg
-        while not stop.wait(15):
-            faulthandler.dump_traceback_later(600, exit=True)  # står hela programmet still avslutas det ändå
+    def beat():  # varje ny procent visas direkt, och servern ser att vi lever under långa steg
+        shown, last = 0, time.time()
+        while not stop.wait(1):
+            clock.speed(power.now['level'])
+            long = time.time() - last > 15
+            if not long and clock.view()[0] == shown:
+                continue
+            shown = clock.view()[0]
+            if long:
+                last = time.time()
+                faulthandler.dump_traceback_later(600, exit=True)  # står hela programmet still avslutas det ändå
             try:
-                g = smi() if me['gpu'] else None  # visar i serverns logg om ett spel har tagit grafikkortets minne
-                ok = post(job['id'], 'progress', step=state[0], pct=state[1], free=g[2] if g else None)['ok']
+                g = smi() if long and me['gpu'] else None  # visar i serverns logg om ett spel har tagit grafikkortets minne
+                ok = tell(free=g[2] if g else None)
             except (requests.RequestException, ValueError):
                 continue
             if not ok and not stop.wait(60):  # servern har tagit låten, men analysen kommer inte loss själv
@@ -372,6 +389,7 @@ def handle(job):
     busy.set()
     try:
         secs = song(job, tmp, progress)
+        clock.done()
     finally:
         busy.clear()
         stop.set()

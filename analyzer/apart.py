@@ -132,7 +132,7 @@ def child(c, w, h, lev, cores):
     def say(*x):
         send('say', *x)
         power.apply()
-        if len(x) == 2:  # analysen, mellan två steg
+        if len(x) == 2 and x[0]:  # analysen, mellan två steg
             ease()
             pitch.step_aside()  # någon kan vänta på en ny tonart
     while True:
@@ -186,9 +186,10 @@ def speed(say):
     import torch
     from analyze import separate
     x = np.random.default_rng(1).normal(0, .1, (2, 44100 * 10)).astype(np.float32)
-    separate(x, print)  # första gången laddas modellen
+    hush = lambda *_: None
+    separate(x, hush)  # första gången laddas modellen
     a = time.time()
-    separate(x, print)
+    separate(x, hush)
     return torch.cuda.get_device_name(0) if torch.cuda.is_available() else '', (time.time() - a) / 10
 
 

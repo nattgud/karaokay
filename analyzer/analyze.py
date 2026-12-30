@@ -3,6 +3,7 @@
 Direkt på en fil:  python analyze.py låt.mp3 utmapp "Titel" "Artist"
 """
 import json, os, subprocess, sys, time
+from types import SimpleNamespace
 import numpy as np
 import imageio_ffmpeg
 import harmony, melody
@@ -49,8 +50,15 @@ def separate(x, progress):
         _model.eval()
     ref = x.mean(0)
     m, s = ref.mean(), ref.std() + 1e-8
+    core, n = (_model.models[0] if hasattr(_model, 'models') else _model), [0, np.ceil((x.shape[1] / SR + 0.5) / (7.8 * 0.75))]
+
+    def tick(*_):
+        n[0] += 1
+        progress('', min(1, n[0] / n[1]))
+    hook = core.register_forward_hook(tick)
     with torch.no_grad():
         out = apply_model(_model, torch.from_numpy((x - m) / s)[None], device=dev, shifts=1, split=True, overlap=0.25)[0]
+    hook.remove()
     stems = {n: (out[i].cpu().numpy() * s + m) for i, n in enumerate(_model.sources)}
     if dev == 'cuda':
         torch.cuda.empty_cache()
@@ -92,16 +100,37 @@ def language(m, y):
     return best[0]
 
 
-def listen(voc):
+class Bar:
+    """Whisper visar hur långt den har kommit med en tqdm-mätare. Vi läser av den i stället för att visa den."""
+    to = None
+
+    def __init__(self, total=0, **_):
+        self.total, self.n = total or 1, 0
+
+    def update(self, n):
+        self.n += n
+        if Bar.to:
+            Bar.to('', min(1, self.n / self.total))
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        pass
+
+
+def listen(voc, progress=None):
     """Sångtexten med tid för varje ord, rad för rad. Körs lokalt med Whisper på den separerade sången."""
     import librosa, torch, whisper
     y = librosa.resample(voc.mean(0), orig_sr=SR, target_sr=16000).astype(np.float32)
     cuda = torch.cuda.is_available()
+    Bar.to = progress
+    sys.modules['whisper.transcribe'].tqdm = SimpleNamespace(tqdm=Bar)
     try:
         m = ear()
         res = m.transcribe(y, language=language(m, y), word_timestamps=True, condition_on_previous_text=False, fp16=cuda, verbose=None)
     finally:
-        m = None
+        m = Bar.to = None
         if cuda:
             torch.cuda.empty_cache()
     rms = librosa.feature.rms(y=y, frame_length=1600, hop_length=800)[0]
@@ -318,7 +347,7 @@ def analyze(src, out, meta, progress=lambda step, pct: None):
         print('Ackordmodellen gick inte att köra:', e)
     progress('Lyssnar på sångtexten', 84)
     try:
-        text, lang = listen(voc)
+        text, lang = listen(voc, progress)
     except Exception as e:  # spelet fungerar utan text
         print('Kunde inte höra sångtexten:', e)
         text, lang = [], None
@@ -344,7 +373,7 @@ def analyze(src, out, meta, progress=lambda step, pct: None):
         if torch.cuda.is_available():
             progress('Skiljer sångaren från kören', 89)
             import lead
-            found, line = lead.melody(voc + back, voc, SR, (midi, sure, fine), tuning, set(key['pcs']), heard, text)
+            found, line = lead.melody(voc + back, voc, SR, (midi, sure, fine), tuning, set(key['pcs']), heard, text, lambda p: progress('', p * 0.9))
             if sum(n['d'] for n in found) > 0.5 * sum(n['d'] for n in notes):
                 notes, midi, alone = found, line, True
     except Exception as e:
