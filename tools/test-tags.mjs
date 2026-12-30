@@ -20,6 +20,13 @@ check(a({'title': 'Track 03', 'artist': 'Unknown Artist', 'genre': 'Other'}, 'A 
 check(a({'title': 'A - B (Official Video)'}, 'x'), ('A', 'B', ''), 'artisten kan stå i titeln'); check(a({'title': 'A - B', 'artist': 'A'}, 'x'), ('A', 'B', ''), 'artisten upprepas inte'); check(a({'title': 'B'}, 'A - B'), ('A', 'B', ''), 'filnamnet fyller i artisten')
 check(a({'title': 'B', 'artist': 'A'}, 'A - B (Live)'), ('A', 'B (Live)', ''), 'versionen följer med från filnamnet'); check(a({'title': 'B (Alive)', 'artist': 'A', 'genre': 'Rock;Pop'}, 'x'), ('A', 'B (Alive)', 'Rock'), 'titeln stympas inte')
 check(a({}, 'Unknown Artist - Titel'), ('', 'Titel', ''), 'okänd artist i filnamnet är ingen artist'); check(a({'title': 'Hello'}, 'Hello'), ('', 'Hello', ''), 'saknas artisten gissas ingen')
+import spotify, worker
+S = [{'title': 'Dancing Queen', 'artist': 'ABBA', 'duration': 230}, {'title': 'Dancing Queen - Video', 'artist': 'A*Teens', 'duration': 226}, {'title': 'Beat It - 2012 Remaster', 'artist': 'Michael Jackson', 'duration': 258}, {'title': 'Help!', 'artist': 'The Beatles', 'duration': 139}]; asked = []
+spotify.look = lambda q: asked.append(q) or S
+w = lambda title, channel='Nisse', job={}, **i: worker.whose({'title': 'x', **job}, {'title': title, 'channel': channel, 'duration': 231, **i})
+check(w('Dancing Queen'), ('', 'Dancing Queen'), 'uppladdaren blir aldrig artist'); check(w('Dancing Queen', 'AbbaVEVO'), ('ABBA', 'Dancing Queen'), 'artisten kommer från Spotify'); check(w('Beat It - Michael Jackson (Official Video)'), ('Michael Jackson', 'Beat It'), 'ombytt ordning rättas')
+check(w('Beatles Help! lyrics'), ('The Beatles', 'Help!'), 'artist i titeln utan streck'); check(w('Okänt band - Egen låt'), ('Okänt band', 'Egen låt'), 'finns låten inte hos Spotify gäller videons titel'); check(w('Beat It - Michael Jackson (Live)'), ('Michael Jackson', 'Beat It (Live)'), 'versionen följer med')
+check(w('y', artist='Michael Jackson, Q. Jones, S. Porcaro', track='Beat It'), ('Michael Jackson', 'Beat It'), 'låtskrivare räknas inte som artister'); n = len(asked); check((w('vad som helst', job={'artist': 'Kent', 'name': 'Utan dina andetag'}), len(asked) - n), (('Kent', 'Utan dina andetag'), 0), 'är artisten känd ställs ingen fråga')
 print(f'{bad} fel' if bad else 'Allt stämmer'); sys.exit(bool(bad))
 `;
 const r = spawnSync(py, ['-X', 'utf8', '-c', code, A], { encoding: 'utf8' }); console.log(r.stdout + r.stderr); process.exit(r.status ?? 1);

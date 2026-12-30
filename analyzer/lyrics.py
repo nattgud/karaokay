@@ -24,20 +24,19 @@ def extra(title, name):
     return f" ({' '.join(hit.split())[:40]})" if hit.strip() else ''
 
 
-def split_title(title, channel=''):
-    artist, name = _split(title, channel)
+def split_title(title):
+    artist, name = _split(title)
     return artist, name + extra(title, name)
 
 
-def _split(title, channel=''):
+def _split(title):
     """'Artist - Låt (Official Video) | Winner 1991' -> ('Artist', 'Låt')"""
     t = re.sub(r'\s+', ' ', JUNK.sub('', title)).strip(' -|')
     parts = [p.strip(' "\'') for p in re.split(r'\s+[-–—]\s+|\s*[|•]\s*', t) if p.strip(' "\'')]
-    chan = re.sub(r'(\s*-\s*Topic|VEVO)$', '', channel or '').strip()
     if len(parts) >= 2 and re.search(r'\s[-–—]\s', t.split('|')[0]):
         artist, name = parts[0], parts[1]
     else:
-        artist, name = chan, parts[0] if parts else t
+        artist, name = '', parts[0] if parts else t
     return artist, re.sub(r'\s+(official|lyrics?|music)[\w ]*video\s*$|\s+(with |\+ ?)?(lyrics|text)\s*$|\s+[(\[]?(ft|feat)\.? .*$', '', name, flags=re.I).strip() or name
 
 

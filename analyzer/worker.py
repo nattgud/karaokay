@@ -194,6 +194,23 @@ def search(q):
              'image': f"https://i.ytimg.com/vi/{e['id']}/mqdefault.jpg"} for e, a in zip(hits, old) if not a][:12]
 
 
+def whose(job, i):
+    """Artist och titel för en video. Den som laddade upp den räknas aldrig som artist. Högst en fråga till Spotify per låt."""
+    video = i.get('title') or job['title']
+    if job.get('artist') and job.get('name'):  # vald ur en lista, eller namnet ska behållas
+        return job['artist'], job['name'] + extra(video, job['name'])
+    artist, title = split_title(video)
+    if i.get('track') and i.get('artist'):  # skivbolagets egna uppgifter
+        artist, title = i['artist'], i['track'] + extra(video, i['track'])
+    import spotify
+    first = artist.split(',')[0].strip()
+    h = spotify.choose(spotify.look(f'{first} {title}'.strip()), f'{first} - {title}' if i.get('track') and i.get('artist') else video, i.get('channel') or '', i.get('duration') or 0)
+    if h:
+        name = spotify.core(h['title'])
+        artist, title = h['artist'], name + extra(video, name)
+    return artist, title
+
+
 def song(job, tmp, progress):
     progress('Startar', 1)
     from analyze import analyze
@@ -206,9 +223,7 @@ def song(job, tmp, progress):
         if not files:
             raise RuntimeError('Låten är längre än 10 minuter eller går inte att hämta')
         src = os.path.join(tmp, files[0])
-        artist, title = split_title(i.get('title') or job['title'], i.get('channel') or '')
-        if i.get('track') and i.get('artist'):
-            artist, title = i['artist'], i['track'] + extra(i.get('title') or '', i['track'])
+        artist, title = whose(job, i)
         meta.update(title=title, artist=artist, image=f"https://i.ytimg.com/vi/{job['yt']}/mqdefault.jpg")
     else:
         src = os.path.join(tmp, 'src')

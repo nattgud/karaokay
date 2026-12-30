@@ -1,7 +1,9 @@
 """Läser en offentlig Spotify-spellista genom att öppna den vanliga sidan i en osynlig webbläsare och bläddra igenom den.
 Den inbäddade sidan som servern läser stannar vid 100 låtar. Inget konto och ingen nyckel används.
 """
-import base64, json, os, re, shutil, socket, struct, subprocess, sys, tempfile, time
+import base64, json, os, re, shutil, socket, struct, subprocess, sys, tempfile, time, unicodedata
+from contextlib import contextmanager
+from urllib.parse import quote
 import requests
 
 MOST = 3000
@@ -87,12 +89,13 @@ def seconds(t):
     return s
 
 
-def playlist(ref, wait=300, alive=lambda n: None):
-    """ref är playlist/<id>. alive(n) anropas ibland, med antalet hittills. Ger {name, all, rows, tracks}: så många låtar listan säger sig ha, så många rader som gick att läsa, och låtarna."""
+@contextmanager
+def opened():
+    """En osynlig webbläsare med en tom sida, som städas bort efteråt"""
     exe = browser()
     if not exe:
         raise RuntimeError('Ingen webbläsare hittades')
-    home, end = tempfile.mkdtemp(prefix='karaokay-lista-'), time.time() + wait
+    home, end = tempfile.mkdtemp(prefix='karaokay-lista-'), time.time() + 30
     p = subprocess.Popen([exe, '--headless=new', '--disable-gpu', '--mute-audio', '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--blink-settings=imagesEnabled=false', '--remote-debugging-port=0', f'--user-data-dir={home}', '--window-size=1300,6000', 'about:blank'],
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
     try:
@@ -104,7 +107,24 @@ def playlist(ref, wait=300, alive=lambda n: None):
         with open(f, encoding='utf8') as h:
             port = int(h.readline())
         tab = next(t for t in requests.get(f'http://127.0.0.1:{port}/json/list', timeout=5).json() if t['type'] == 'page')
-        page = Page(port, '/devtools/page/' + tab['id'])
+        yield Page(port, '/devtools/page/' + tab['id'])
+    finally:
+        if sys.platform == 'win32':  # webbläsaren har flera processer
+            subprocess.run(['taskkill', '/pid', str(p.pid), '/t', '/f'], capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
+        else:
+            p.kill()
+        p.wait(10)
+        for _ in range(10):
+            shutil.rmtree(home, ignore_errors=True)
+            if not os.path.exists(home):
+                break
+            time.sleep(0.3)
+
+
+def playlist(ref, wait=300, alive=lambda n: None):
+    """ref är playlist/<id>. alive(n) anropas ibland, med antalet hittills. Ger {name, all, rows, tracks}: så många låtar listan säger sig ha, så många rader som gick att läsa, och låtarna."""
+    end = time.time() + wait
+    with opened() as page:
         page.call('Page.navigate', url=f'https://open.spotify.com/{ref}')
         got, name, total, moved, told = {}, '', 0, time.time(), time.time()
         while time.time() < end:
@@ -132,14 +152,64 @@ def playlist(ref, wait=300, alive=lambda n: None):
                 seen.add(i)
                 tracks.append({'id': i, 'title': title, 'artist': artist, 'duration': seconds(t)})
         return {'name': name, 'all': total, 'rows': len(got), 'tracks': tracks[:MOST]}
-    finally:
-        if sys.platform == 'win32':  # webbläsaren har flera processer
-            subprocess.run(['taskkill', '/pid', str(p.pid), '/t', '/f'], capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
+
+
+# Träffarna på söksidan: titel, artister och längd
+HITS = r"""(() => [...document.querySelectorAll('[role=row][aria-rowindex]')].map((r) => { const a = r.querySelector('a[href*="/track/"]'); return a && [a.textContent, [...new Set([...r.querySelectorAll('a[href*="/artist/"]')].map((x) => x.textContent))].join(', '), [...r.querySelectorAll('div,span')].map((x) => x.children.length ? '' : x.textContent.trim()).filter((x) => /^\d+(:\d\d)+$/.test(x)).pop() || '']; }).filter(Boolean))()"""
+rest = 0  # svarar Spotify inte lämnas det i fred ett tag
+
+
+def look(q, wait=20):
+    """En sökning på den vanliga söksidan. Ger [{title, artist, duration}], eller [] om det inte gick."""
+    global rest
+    if time.time() < rest:
+        return []
+    try:
+        end = time.time() + wait
+        with opened() as page:
+            page.call('Page.navigate', url='https://open.spotify.com/search/' + quote(q[:120], safe='') + '/tracks')
+            while time.time() < end:
+                time.sleep(0.4)
+                v = page.call('Runtime.evaluate', expression=HITS, returnByValue=True).get('result', {}).get('value')
+                if v:
+                    return [{'title': t, 'artist': a, 'duration': seconds(d)} for t, a, d in v if t and a]
+        raise RuntimeError('inga träffar visades')
+    except Exception as e:
+        rest = time.time() + 1800
+        print('Spotify svarade inte, försöker igen om en halvtimme:', e)
+        return []
+
+
+def fold(x):
+    x = unicodedata.normalize('NFKD', x.lower().replace('&', ' and '))
+    return ' '.join(re.sub(r"[^\w]+", ' ', re.sub(r"[\u0300-\u036f'’´`]", '', x)).split())
+
+
+def core(title):
+    """Titeln utan '- Remastered 2011' och '(feat. …)'"""
+    return re.sub(r'\s*[(\[](feat|ft|with)\b[^)\]]*[)\]]', '', re.split(r'\s+[-–—]\s+', title)[0], flags=re.I).strip() or title
+
+
+def choose(hits, title, channel='', duration=0):
+    """Träffen som videon säger att den är. Artisten ska stå i videons titel. Står bara låten där räcker det att kanalen heter som artisten hos Spotify och att längden stämmer.
+    Annars None: många låtar heter lika, så titeln ensam säger inte vem som sjunger."""
+    has = lambda a, b: f' {b} ' in f' {a} '
+    full, plain = fold(title), fold(re.sub(r'[(\[][^)\]]*[)\]]', ' ', title))
+    chan, best, top = fold(channel).replace(' ', ''), None, 0
+    for h in hits:
+        t, a = fold(core(h['title'])), re.sub(r'^the ', '', fold(h['artist'].split(',')[0]))
+        bare = fold(re.sub(r'[(\[][^)\]]*[)\]]', ' ', core(h['title']))) or t
+        if not t or not a:
+            continue
+        rest_ = f' {full} '.replace(f' {a} ', ' ', 1)
+        name = next((x for x in (t, bare) if has(rest_, x)), None)
+        if has(full, a) and name:
+            share = (len(name) + len(a)) / max(1, len(plain))
+            n = 2 + min(share, 1) if share >= 0.5 else 0
+        elif bare == plain and len(a) > 2 and chan.startswith(re.sub(r'^the', '', a.replace(' ', ''))) and duration and abs(h['duration'] - duration) <= 15:
+            n = 1
         else:
-            p.kill()
-        p.wait(10)
-        for _ in range(10):
-            shutil.rmtree(home, ignore_errors=True)
-            if not os.path.exists(home):
-                break
-            time.sleep(0.3)
+            n = 0
+        if n > top:
+            best, top = h, n
+    return best
