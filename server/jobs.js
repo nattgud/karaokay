@@ -18,7 +18,7 @@ export class Jobs {
   }
   pause(j) { const n = j.noes || 0; if (n >= PAUSE.length) return false; Object.assign(j, { state: 'queued', by: null, pc: null, pct: 0, noes: n + 1, until: Date.now() + PAUSE[n] * 60000, step: 'YouTube sa nej just nu. Försöker igen av sig själv.', at: Date.now() }); return true; }
   changed(j) {
-    if (this.file) { const l = [...this.jobs.values()].filter((x) => x.kind === 'song' && !x.data.group && x.state !== 'done'), v = l.map((x) => `${x.id}${x.state}${x.by}`).join(); if (v !== this.saved) try { fs.writeFileSync(`${this.file}.part`, JSON.stringify(l.map(({ id, kind, data, state, step, pct, at, start, by, pc, tried, lost, hung, noes, until }) => ({ id, kind, data, state, step, pct, at, start, by, pc, lost, hung, noes, until, tried: [...tried] })))); fs.renameSync(`${this.file}.part`, this.file); this.saved = v; } catch (e) { console.log(`Kön gick inte att spara: ${e.message}`); } }
+    if (this.file) { const l = [...this.jobs.values()].filter((x) => x.kind === 'song' && !x.data.group && x.state !== 'done'), v = l.map((x) => `${x.id}${x.state}${x.by}${x.data.songId}`).join(); if (v !== this.saved) try { fs.writeFileSync(`${this.file}.part`, JSON.stringify(l.map(({ id, kind, data, state, step, pct, at, start, by, pc, tried, lost, hung, noes, until }) => ({ id, kind, data, state, step, pct, at, start, by, pc, lost, hung, noes, until, tried: [...tried] })))); fs.renameSync(`${this.file}.part`, this.file); this.saved = v; } catch (e) { console.log(`Kön gick inte att spara: ${e.message}`); } }
     this.onChange(j);
   }
   get online() { return [...this.pcs.values()].some((p) => this.up(p)); }
@@ -109,6 +109,6 @@ export class Jobs {
   get free() { return Math.max(0, ROOM - this.count(false)); }
   // Till skärmarna: det som pågår, felen, alla låtar någon valt och början av mappimporten
   brief() { const l = this.songs(), all = l.filter((j) => j.state === 'queued'), own = all.filter((j) => !j.bulk), q = [...own, ...all.filter((j) => j.bulk)], f = l.filter((j) => j.state === 'failed'); return { list: [...l.filter((j) => j.state === 'active'), ...f.slice(-20), ...q.slice(0, Math.max(5, own.length))], more: Math.max(0, q.length - Math.max(5, own.length)), left: this.free, room: ROOM }; }
-  songs() { return [...this.jobs.values()].filter((j) => j.kind === 'song' && !j.data.group && (j.state !== 'done')).map((j) => ({ id: j.id, songId: j.data.songId, title: j.data.title, state: j.state, step: j.step, pct: j.pct, yt: j.data.yt, pc: j.pc, bulk: !!j.data.bulk })); }
+  songs() { return [...this.jobs.values()].filter((j) => j.kind === 'song' && !j.data.group && (j.state !== 'done')).map((j) => ({ id: j.id, songId: j.data.songId, title: j.data.title, state: j.state, step: j.step, pct: j.pct, yt: j.data.yt, pc: j.pc, bulk: !!j.data.bulk, ...(j.data.was ? { was: j.data.was } : {}) })); }
   state(id) { const p = this.pcs.get(id); if (!p || !this.up(p)) return { on: false }; const j = this.active(p); return { on: true, gpu: p.gpu, load: p.load, min: Math.max(1, Math.round((20 + 240 * this.speed(p)) / 60)), ...(j ? { song: j.data.group ? 'en låt åt gruppen' : j.data.title, pct: j.pct } : {}) }; }
 }

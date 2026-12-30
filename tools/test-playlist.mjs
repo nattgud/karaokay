@@ -2,7 +2,7 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { Playlists, query, rank, read, split, tell } from '../server/playlist.js';
+import { Playlists, others, query, rank, read, split, tell } from '../server/playlist.js';
 import { version } from '../server/versions.js';
 let bad = 0; const check = (ok, m) => { if (!ok) bad++; console.log(ok ? '  ok ' : ' FEL ', m); }, h = (title, channel, duration) => ({ yt: title, title, channel, duration }), T = (title, artist, duration) => ({ title, artist, duration }), best = (t, l) => rank(t, l).best?.yt;
 const L = [h('Band - Sången (Live at Wembley)', 'Band', 262), h('Band - Sången (Official Video)', 'BandVEVO', 243), h('Sången', 'Band - Topic', 240), h('Sången (Karaoke Version) Band', 'Sing King', 240), h('Band - Sången (Cover by Kim)', 'Kim', 240), h('Band - Sången sped up', 'x', 200)];
@@ -25,4 +25,5 @@ const page = (l) => `<script id="__NEXT_DATA__" type="application/json">${JSON.s
 { const L = [{ id: 'k', artist: 'Madonna', title: 'Like a Prayer (Körversion)' }], P = new Playlists('finns-inte.json', null), a = P.see(L)(T('Like a Prayer', 'Madonna', 340)), b = P.see(L)(T('Like A Prayer (Choir Version From “Film”)', 'Madonna, Kör', 152)), c = P.see([...L, { id: 'o', artist: 'Madonna', title: 'Like a Prayer' }]);
   check(a.song === null && a.other.join() === 'Körversion' && b.song === 'k' && !b.other, 'körversionen är inte originalet, men samma version känns igen'); check(c(T('Like a Prayer - 2015 Remaster', 'Madonna', 340)).song === 'o' && c(T('Like a Prayer (Choir)', 'Madonna', 150)).song === 'k', 'båda får plats bredvid varandra');
   check([['X (Choral)', 'Körversion'], ['X (Körversion)', 'Körversion'], ["X (Taylor's Version)", "Taylor's Version"], ['X (Version Bachata)', 'Version Bachata'], ['X (7" Version)', ''], ['X (2021 Stereo Mix)', ''], ['Live Is Life', ''], ['X (Live, Akustisk)', 'Live, Akustisk']].every(([t, v]) => version(t) === v), 'versionens namn läses ur titeln'); check(query(T('Like a Prayer (Körversion)', 'Madonna', 1)) === 'Madonna Like a Prayer choir version', 'sökningen letar efter rätt version'); }
+{ const r = rank(T('Sången', 'Band', 240), L); check(others(r.hits, r.best).join() === L[1].title, 'andra klipp av samma version följer med att pröva'); }
 console.log(bad ? `${bad} fel` : 'Allt stämmer'); process.exit(bad ? 1 : 0);

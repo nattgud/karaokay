@@ -21,6 +21,9 @@ export function score(t, h) {
 }
 export function rank(t, hits) { const l = hits.map((h) => ({ ...h, p: score(t, h) })).sort((a, b) => b.p - a.p); return { hits: l, best: l[0]?.p >= 0.8 ? l[0] : null }; }
 
+// Fler klipp att pröva om ljudet i det bästa inte är studioinspelningen
+export const others = (hits, best) => hits.filter((h) => h !== best && h.p >= 0.5).slice(0, 3).map((h) => h.yt);
+
 export function read(html) {
   const m = /<script id="__NEXT_DATA__"[^>]*>(.*?)<\/script>/s.exec(html), e = m && JSON.parse(m[1]).props?.pageProps?.state?.data?.entity, clean = (x, n) => String(x ?? '').replace(/[\u0000-\u001f<>]/g, '').replace(/\u00a0/g, ' ').trim().slice(0, n);
   const tracks = (e?.trackList || []).filter((x) => /^spotify:track:\w{22}$/.test(x.uri) && x.title).slice(0, 500).map((x) => ({ id: x.uri.slice(14), title: clean(x.title, 150), artist: clean(x.subtitle, 150), duration: Math.round((Number(x.duration) || 0) / 1000) }));

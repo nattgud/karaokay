@@ -27,6 +27,23 @@ w = lambda title, channel='Nisse', job={}, **i: worker.whose({'title': 'x', **jo
 check(w('Dancing Queen'), ('', 'Dancing Queen'), 'uppladdaren blir aldrig artist'); check(w('Dancing Queen', 'AbbaVEVO'), ('ABBA', 'Dancing Queen'), 'artisten kommer från Spotify'); check(w('Beat It - Michael Jackson (Official Video)'), ('Michael Jackson', 'Beat It'), 'ombytt ordning rättas')
 check(w('Beatles Help! lyrics'), ('The Beatles', 'Help!'), 'artist i titeln utan streck'); check(w('Okänt band - Egen låt'), ('Okänt band', 'Egen låt'), 'finns låten inte hos Spotify gäller videons titel'); check(w('Beat It - Michael Jackson (Live)'), ('Michael Jackson', 'Beat It (Live)'), 'versionen följer med')
 check(w('y', artist='Michael Jackson, Q. Jones, S. Porcaro', track='Beat It'), ('Michael Jackson', 'Beat It'), 'låtskrivare räknas inte som artister'); n = len(asked); check((w('vad som helst', job={'artist': 'Kent', 'name': 'Utan dina andetag'}), len(asked) - n), (('Kent', 'Utan dina andetag'), 0), 'är artisten känd ställs ingen fråga')
+import numpy as np, same
+r = np.random.default_rng(1); R = same.RATE
+def music(seed, secs=60, late=0):
+    q = np.random.default_rng(seed); x = np.zeros(int(secs * R), np.float32)
+    for k in range(int(secs * 4)):
+        i = int((k / 4 + late * r.uniform(-1, 1)) * R); i = max(0, i); t = np.arange(int(.4 * R)) / R; y = sum(np.sin(2 * np.pi * f * (1 + (r.normal(0, .012) if late else 0)) * t) for f in q.uniform(200, 4000, 4)) * np.exp(-6 * t); n = min(len(y), len(x) - i); x[i:i + n] += y[:n].astype(np.float32)
+    return x
+a_, live_ = music(1), music(1, late=.1); song_ = same.prints(a_ + r.normal(0, .05, len(a_)).astype(np.float32)); part = same.prints(a_[int(20.37 * R):int(45 * R)] * .5)
+check(same.found(song_, part), True, 'samma inspelning känns igen mitt i låten, med brus'); check(same.found(same.prints(live_), part), False, 'samma låt spelad på nytt är en annan inspelning'); check(same.found(same.prints(music(2)), part), False, 'en annan låt likaså')
+class D:
+    lengths = [200]
+    def __init__(self, *a): pass
+    def judge(self, src): return kinds[src]
+worker.fetch = lambda yt, tmp: ({'title': yt}, yt); same.Disc = D; J = {'yt': 'a', 'artist': 'K', 'name': 'L', 'title': 'L', 'alts': ['b', 'c']}; p = lambda **x: worker.pick({**J, **x}, '', lambda *a: None)
+kinds = {'a': 'live', 'b': 'annan', 'c': 'studio'}; check(p()[0], 'c', 'är klippet live prövas nästa'); kinds['c'] = 'live'; check(p()[::4], ('a', 'live'), 'finns ingen studioversion gäller det första'); kinds['a'] = None; check(p()[0], 'a', 'går det inte att jämföra duger det')
+hit = lambda yt, title, d, ch='x': {'yt': yt, 'title': title, 'duration': d, 'channel': ch}; worker.search = lambda q: [hit('a', 'K - L', 200), hit('d', 'K - L (Live)', 200), hit('e', 'K - L', 290), hit('f', 'K - L', 203), hit('g', 'L', 200, 'K - Topic'), hit('h', 'Annat', 200)]
+check(worker.rivals(J, D()), ['g', 'f'], 'bara klipp som kan vara studioversionen prövas')
 print(f'{bad} fel' if bad else 'Allt stämmer'); sys.exit(bool(bad))
 `;
 const r = spawnSync(py, ['-X', 'utf8', '-c', code, A], { encoding: 'utf8' }); console.log(r.stdout + r.stderr); process.exit(r.status ?? 1);

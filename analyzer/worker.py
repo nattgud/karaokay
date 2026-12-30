@@ -13,7 +13,7 @@ import yt_dlp
 from files import serve
 from spotify import playlist
 from pitch import step_aside
-from lyrics import extra, find, split_title
+from lyrics import KIND, extra, find, split_title
 
 URL = os.environ.get('KARAOKAY_URL', 'http://localhost:3200').rstrip('/')
 KEY = os.environ.get('WORKER_KEY', '')
@@ -211,20 +211,87 @@ def whose(job, i):
     return artist, title
 
 
+def fetch(yt, tmp):
+    """Ljudet från ett klipp: (det YouTube säger om det, filen)"""
+    d = tempfile.mkdtemp(dir=tmp)
+    with yt_dlp.YoutubeDL({**OPTS, 'format': 'bestaudio/best', 'noplaylist': True, 'outtmpl': os.path.join(d, 'src.%(ext)s'), 'match_filter': yt_dlp.utils.match_filter_func('duration <= 600 & !is_live')}) as y:
+        i = y.extract_info(f'https://www.youtube.com/watch?v={yt}', download=True)
+    files = [f for f in os.listdir(d) if f.startswith('src.')]
+    if not files:
+        raise RuntimeError('Låten är längre än 10 minuter eller går inte att hämta')
+    return i, os.path.join(d, files[0])
+
+
+def rivals(job, disc):
+    """Klipp som kan vara studioversionen av en låt i spelet"""
+    import same
+    from spotify import core, fold
+    name, out = fold(re.sub(r'[(\[][^)\]]*[)\]]', ' ', core(job['name']))) or fold(job['name']), []
+    for h in search(f"{job['artist'].split(',')[0]} {core(job['name'])}"):
+        t = f" {fold(h['title'])} "
+        more = t.replace(f' {name} ', ' ', 1)
+        off = min((abs(h['duration'] - x) for x in disc.lengths), default=0)
+        if h['yt'] != job['yt'] and more != t and off <= 45 and not same.LIVE.search(more) and not same.OTHER.search(more):
+            out.append((off > 6, not h['channel'].endswith('- Topic'), h['yt']))
+    return [yt for *_, yt in sorted(out, key=lambda x: x[:2])][:5]
+
+
+def pick(job, tmp, progress):
+    """Hämtar klippet och jämför ljudet med skivan. Är det inte studioinspelningen prövas nästa klipp, om servern har skickat med några."""
+    first, disc, swap = None, None, job.get('studio')
+    def compare(src, artist, title, secs):
+        nonlocal disc
+        try:
+            if disc is None:
+                import same
+                disc = same.Disc(artist, title, secs)
+            return disc.judge(src)
+        except Exception as e:  # Deezer svarar inte: då duger klippet som det är
+            print('Inspelningen gick inte att kontrollera:', e)
+            return None
+    if swap:
+        import same
+        disc = same.Disc(job['artist'], job['name'])
+    todo = rivals(job, disc) if swap else [job['yt'], *job.get('alts', [])[:3]]
+    for n, yt in enumerate(todo):
+        progress('Hämtar från YouTube' if not n else 'Prövar ett annat klipp', 3)
+        try:
+            i, src = fetch(yt, tmp)
+        except Exception as e:
+            if not n and not swap:
+                raise
+            print(f'{yt} gick inte att hämta:', str(e)[:200])
+            continue
+        artist, title = whose(job, i)
+        progress('Jämför med studioversionen', 4)
+        kind = compare(src, artist, title, job.get('duration') or i.get('duration') or 0)
+        print(f"  {yt}: {kind or 'går inte att jämföra'}")
+        got = yt, src, artist, title, kind
+        first = first or got
+        if kind == 'studio' or kind is None and not swap:
+            return got
+    if swap:
+        raise RuntimeError('Hittade ingen studioversion på YouTube. Låten är kvar som den var.')
+    return first
+
+
 def song(job, tmp, progress):
     progress('Startar', 1)
     from analyze import analyze
     meta = {'id': job['songId'], 'title': job['title'], 'artist': ''}
     if job.get('yt'):
         progress('Hämtar från YouTube', 3)
-        with yt_dlp.YoutubeDL({**OPTS, 'format': 'bestaudio/best', 'noplaylist': True, 'outtmpl': os.path.join(tmp, 'src.%(ext)s'), 'match_filter': yt_dlp.utils.match_filter_func('duration <= 600 & !is_live')}) as y:
-            i = y.extract_info(f"https://www.youtube.com/watch?v={job['yt']}", download=True)
-        files = [f for f in os.listdir(tmp) if f.startswith('src.')]
-        if not files:
-            raise RuntimeError('Låten är längre än 10 minuter eller går inte att hämta')
-        src = os.path.join(tmp, files[0])
-        artist, title = whose(job, i)
-        meta.update(title=title, artist=artist, image=f"https://i.ytimg.com/vi/{job['yt']}/mqdefault.jpg")
+        yt, src, artist, title, kind = pick(job, tmp, progress)
+        if yt != job['yt']:  # ett annat klipp än det servern föreslog
+            r = post(job['id'], 'swap', yt=yt)
+            if not r.get('songId'):
+                raise RuntimeError(r.get('error') or 'Servern har gett låten till en annan dator')
+            job.update(yt=yt, songId=r['songId'])
+        if kind == 'live' and not re.search(KIND, title, re.I):
+            title += ' (Live)'
+        if kind:
+            meta['rec'] = 'vald' if job.get('own') and kind != 'studio' else kind
+        meta.update(id=job['songId'], title=title, artist=artist, image=f"https://i.ytimg.com/vi/{job['yt']}/mqdefault.jpg")
     else:
         src = os.path.join(tmp, 'src')
         with requests.get(f"{URL}/worker/upload/{job['upload']}", headers=HEAD, stream=True, timeout=60) as r:
