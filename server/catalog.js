@@ -1,6 +1,7 @@
 // Genre, årtal, teman och popularitet för låtarna. Deezer och iTunes: gratis, utan nyckel. Bara artist och titel skickas.
 import fs from 'fs';
 import { named, version } from './versions.js';
+import { NONE, artist as known } from '../public/js/artists.js';
 
 const DAY = 864e5, wait = (ms) => new Promise((r) => setTimeout(r, ms));
 // Ett tema är låtar som flera olika spellistor med det namnet är överens om
@@ -19,7 +20,7 @@ const has = (a, b) => ` ${a} `.includes(` ${b} `), alike = (a, b) => !!a && !!b 
 export function choose(hits, title, artist) {
   const t = norm(bare(title)), a = norm(bare(artist)); let best = null;
   for (const h of hits) {
-    const ht = norm(bare(h.title)), ha = norm(h.artist), straight = ht === t && (alike(ha, a) || !a), swapped = ht === a && alike(ha, t), loose = alike(ht, t) && alike(ha, a), s = straight ? 3 : swapped ? 2 : loose ? 1 : 0;
+    const ht = norm(bare(h.title)), ha = norm(h.artist), straight = ht === t && alike(ha, a), swapped = ht === a && alike(ha, t), loose = alike(ht, t) && alike(ha, a), s = straight ? 3 : swapped ? 2 : loose ? 1 : 0;
     if (s && (!best || s > best.s || (s === best.s && (h.pop || 0) > (best.h.pop || 0)))) best = { s, h };
   }
   return best?.h || null;
@@ -33,7 +34,7 @@ export class Catalog {
   }
   save() { fs.writeFileSync(`${this.file}.part`, JSON.stringify(this.d)); fs.renameSync(`${this.file}.part`, this.file); }
   // Rätt namn på låten. Det som någon själv har ändrat i redigeraren rörs inte.
-  names(id, s) { const c = this.d.songs[id]; return c?.name && c.src === `${s.artist}|${s.title}` && !s.named && !this.lib.edited(id) ? { ...c.name, title: named(c.name.title, version(s.title)) } : null; } // en körversion ska inte se ut som originalet
+  names(id, s) { const c = this.d.songs[id]; return c?.name && known(s) !== NONE && c.src === `${s.artist}|${s.title}` && !s.named && !this.lib.edited(id) ? { ...c.name, title: named(c.name.title, version(s.title)) } : null; } // en körversion ska inte se ut som originalet
   row(r) {
     const c = this.d.songs[r.id] || {}, th = []; if (c.key) for (const k in THEMES) if (this.d.themes[k]?.keys?.includes(c.key)) th.push(THEMES[k][0]);
     if (c.year) th.push(c.year < 1960 ? 'Före 60-talet' : c.year < 2000 ? `${Math.floor(c.year / 10) * 10 - 1900}-tal` : `${Math.floor(c.year / 10) * 10}-tal`); if (r.lang === 'sv') th.push('Svenska låtar');
@@ -60,7 +61,7 @@ export class Catalog {
     if (this.busy) return; this.busy = true; let fails = 0, dirty = false; const push = () => { this.save(); this.onChange(); dirty = false; };
     try {
       const ids = this.lib.ids().filter((id) => id !== 'demo'); for (const id of Object.keys(this.d.songs)) if (!ids.includes(id)) delete this.d.songs[id];
-      let n = 0; for (const id of ids) { const s = this.lib.raw(id); if (!s) continue; const c = this.d.songs[id]; if (c && c.src === `${s.artist}|${s.title}` && Date.now() - c.at < (c.key ? 30 : 3) * DAY) continue; try { await this.song(id, s); dirty = true; if (++n % 5 === 0) push(); } catch (e) { if (++fails > 3) throw e; await wait(this.gap); } }
+      let n = 0; for (const id of ids) { const s = this.lib.raw(id); if (!s) continue; const c = this.d.songs[id]; if (known(s) === NONE) { if (c) { delete this.d.songs[id]; dirty = true; } continue; } /* utan artist kan titeln vara vems låt som helst, så inget gissas */ if (c && c.src === `${s.artist}|${s.title}` && Date.now() - c.at < (c.key ? 30 : 3) * DAY) continue; try { await this.song(id, s); dirty = true; if (++n % 5 === 0) push(); } catch (e) { if (++fails > 3) throw e; await wait(this.gap); } }
       if (dirty) push(); if (!ids.length) return;
       for (const k in THEMES) if (Date.now() - (this.d.themes[k]?.at || 0) > 30 * DAY) try { await this.theme(k); push(); } catch (e) { if (++fails > 3) throw e; }
     } catch (e) { this.pause = Date.now() + 36e5; console.log(`Genrer och teman: tjänsten svarar inte (${e.message}). Nytt försök om en timme.`); } finally { this.busy = false; }

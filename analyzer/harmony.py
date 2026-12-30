@@ -115,6 +115,8 @@ def ask(url, params):
 
 def key_db(artist, title, dur):
     """Tonarten enligt AcousticBrainz: {(grundton, 'dur'/'moll'): vikt}."""
+    if not artist:  # titeln ensam kan vara vems låt som helst
+        return Counter()
     q = lambda s: s.replace('\\', ' ').replace('"', ' ')
     r = ask('https://musicbrainz.org/ws/2/recording', params={'query': f'recording:"{q(title)}" AND artist:"{q(artist)}"', 'fmt': 'json', 'limit': 25})
     ids = [x['id'] for x in r.get('recordings', []) if x.get('score', 0) >= 90]

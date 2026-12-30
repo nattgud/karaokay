@@ -43,6 +43,8 @@ def about(tags, filename):
         return '' if EMPTY.fullmatch(v) else v
     name = NUMBER.sub('', filename)
     artist, title = split_title(name)
+    if EMPTY.fullmatch(artist):
+        artist = ''
     a = re.sub(r'(\s*-\s*Topic|VEVO)$', '', get('artist') or get('album_artist')).replace(';', ', ').strip()
     t = get('title')
     if t and not a:
