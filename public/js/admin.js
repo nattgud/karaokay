@@ -2,7 +2,7 @@
 import { Net, BASE } from './net.js';
 import { $, $$, esc, fmt } from './ui.js';
 import { toast } from './toast.js';
-import { match, unsure, swappable } from './sure.js';
+import { FILTERS, match, swappable } from './sure.js';
 import { card, play } from './clips.js';
 import './help.js';
 const post = async (p, b) => { const r = await fetch(`${BASE}${p}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b || {}) }), j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'Det gick inte'); return j; };
@@ -17,7 +17,7 @@ function start() {
   async function load() {
     a = await net.call('admin'); const act = a.jobs.filter((j) => j.state === 'active').length, wait = a.jobs.filter((j) => j.state === 'queued').length, bad = a.jobs.filter((j) => j.state === 'failed').length;
     $('#a-sum').innerHTML = [['Låtar', a.songs], ['Ledigt utrymme', a.disk ? gb(a.disk.free) : 'okänt', a.disk && a.disk.free < 5e9], ['Analysdator', a.online ? 'Igång' : 'Ingen igång', !a.online], ['Görs i ordning', act + wait], ['Öppna rum', a.rooms.length]].map(([k, v, w]) => `<div class="${w ? 'warn' : ''}"><b>${esc(v)}</b><small>${k}</small></div>`).join('');
-    if (tab === 'songs') drawOdd();
+    if (tab === 'songs') drawSongs();
     if (tab === 'jobs') {
       $('#j-info').textContent = `${act} pågår, ${wait} väntar, ${bad} misslyckades.${a.online || !wait ? '' : ' Ingen analysdator är igång, så kön står still.'}`; $('#j-stop').disabled = !wait; $('#j-hide').disabled = !bad;
       $('#j-list').innerHTML = a.jobs.map((j) => `<li class="job ${j.state}"><span><b>${esc(j.title)}</b><small>${esc(j.step)}${j.state === 'active' ? ` · ${Math.round(j.pct)} %${j.pc ? ` · ${esc(j.pc)}` : ''}` : ''}</small></span>${j.state === 'failed' && /^yt-/.test(j.songId) ? `<button class="btn sm" data-pick="${esc(j.id)}">Välj klipp</button>` : ''}<button data-job="${esc(j.id)}" aria-label="${j.state === 'failed' ? 'Dölj' : 'Avbryt'} ${esc(j.title)}">✕</button></li>`).join('') || '<li><small>Inget på gång.</small></li>';
@@ -30,22 +30,19 @@ function start() {
   }
 
   // Låtar
-  const shown = () => { const f = $('#l-filter').value.toLowerCase().trim(), k = $('#l-sort').value; return songs.filter((s) => !f || `${s.title} ${s.artist}`.toLowerCase().includes(f)).sort((x, y) => (k === 'at' || k === 'size' ? y[k] - x[k] : String(x[k]).localeCompare(String(y[k]), 'sv')) || x.title.localeCompare(y.title, 'sv')); };
+  let pickd = null; // valt filter. Från början de som inte är säkra, om det finns några
+  const worst = (x, y) => (match(x)?.[0] ?? 4) - (match(y)?.[0] ?? 4) || (match(x)?.[0] < 2 ? !swappable(x) - !swappable(y) || (x.sure ?? 50) - (y.sure ?? 50) : 0);
+  const pick = () => FILTERS.find(([k]) => k === pickd) || FILTERS[0];
+  const shown = () => { const f = $('#l-filter').value.toLowerCase().trim(), k = $('#l-sort').value, [, , fits] = pick(); return songs.filter((s) => fits(s) && (!f || `${s.title} ${s.artist}`.toLowerCase().includes(f))).sort((x, y) => (k === 'match' ? worst(x, y) : k === 'at' || k === 'size' ? y[k] - x[k] : String(x[k]).localeCompare(String(y[k]), 'sv')) || x.title.localeCompare(y.title, 'sv')); };
   // Osäkra matchningar
   const chip = (s) => { const m = match(s); return m ? (m[1] === 'Godkänd' ? `<button class="sure s3" type="button" data-undo="${esc(s.id)}"><i></i>Godkänd</button>` : `<span class="sure s${m[0]}"><i></i>${m[1]}</span>`) : ''; };
-  let every = false; $('#o-more').onclick = () => { every = true; drawOdd(true); };
-  function drawOdd(now) {
-    const l = songs.filter(unsure).sort((x, y) => match(x)[0] - match(y)[0] || !swappable(x) - !swappable(y) || (x.sure ?? 50) - (y.sure ?? 50) || x.title.localeCompare(y.title, 'sv')), n = l.filter(swappable).length, h = (every ? l : l.slice(0, 10)).map((s) => { const j = a?.jobs.find((y) => y.songId === s.id || y.from === s.id || y.was?.includes(s.id)), on = j && j.state !== 'failed'; return `<li><span><b>${esc(s.title)}</b><small>${esc(s.artist)} · ${fmt(s.duration)}</small>${chip(s)}${j ? `<small>${esc(j.step)}</small>` : ''}</span><div class="row"><button class="btn sm" data-play="${esc(s.id)}">Lyssna</button><button class="btn sm" data-own="${esc(s.id)}" ${a?.online ? '' : 'disabled'}>Välj själv</button>${swappable(s) ? `<button class="btn sm" data-swap="${esc(s.id)}" ${on || !a?.online ? 'disabled' : ''}>Byt</button>` : ''}<button class="btn sm" data-ok="${esc(s.id)}" ${on ? 'disabled' : ''}>Godkänn</button></div></li>`; }).join('');
-    $('#o-more').hidden = every || l.length <= 10; $('#o-more').textContent = `Visa alla ${l.length}`; $('#a-odd').hidden = !l.length; $('#o-sum').textContent = `${l.length} ${l.length === 1 ? 'osäker låt' : 'osäkra låtar'}`; $('#o-all').hidden = !n; $('#o-all').textContent = `Byt ${n} till studioversionen`; $('#o-all').disabled = !a?.online; if ($('#o-list').dataset.h !== h && (now || !$('#o-list .film'))) { /* ritas inte om medan man lyssnar */ $('#o-list').innerHTML = h; $('#o-list').dataset.h = h; }
-  }
   const swap = async (ids) => { const r = await net.call('studio', { ids }); await load(); ok(r.n === 1 ? 'Letar efter studioversionen.' : `Letar efter studioversionen av ${r.n} låtar. Andra låtar går före i kön.`); };
-  const approve = async (id, on) => { await net.call('admin-ok', { id, on }); await getSongs(); drawOdd(true); };
-  $('#o-all').onclick = act(async () => { const l = songs.filter(swappable); if (confirm(`Byta ${l.length} ${l.length === 1 ? 'låt' : 'låtar'} till studioversionen? Toner och text du ändrat i dem försvinner. Hittas ingen studioversion är låten kvar som den var.`)) await swap(l.map((s) => s.id)); });
-  $('#o-list').onclick = act(async (e) => { const d = e.target.closest('button')?.dataset || {}; if (d.ok) { await approve(d.ok, true); ok('Godkänd. Du kan ångra i listan Låtar.'); } else if (d.swap) await swap([d.swap]); else if (d.own) own({ song: songs.find((x) => x.id === d.own) }); else if (d.play) play(e.target.closest('li'), $('#o-list'), d.play.slice(3)); });
+  const approve = async (id, on) => { await net.call('admin-ok', { id, on }); await getSongs(); drawSongs(true); };
+  $('#o-all').onclick = act(async () => { const l = shown().filter(swappable); if (confirm(`Byta ${l.length} ${l.length === 1 ? 'låt' : 'låtar'} till studioversionen? Toner och text du ändrat i dem försvinner. Hittas ingen studioversion är låten kvar som den var.`)) await swap(l.map((s) => s.id)); });
   // Välj klipp själv: till en låt i spelet, eller till en som inte gick att göra i ordning (job)
   const box = $('#p-own'); let goal = null, turn = 0; const hush = () => { turn++; $('#w-hits').innerHTML = $('#w-now').innerHTML = ''; if (box.open) box.close(); }; $('#w-close').onclick = hush; box.onclick = (e) => { if (e.target === box) hush(); }; box.onclose = () => { if (!box.open) hush(); }; /* tystnar direkt */
   function own(g) {
-    goal = g; const x = g.song || g.job, name = [x.artist, x.title].filter(Boolean).join(' – '); $('#w-for').textContent = `Till ”${name}”.${g.song ? ' Låten analyseras på nytt, och går att sjunga som förut tills det är klart.' : ''}`; $('#w-same').hidden = !g.song || !x.artist; $('#w-keep').checked = true; for (const f of $$('#o-list .film')) f.outerHTML = '';
+    goal = g; const x = g.song || g.job, name = [x.artist, x.title].filter(Boolean).join(' – '); $('#w-for').textContent = `Till ”${name}”.${g.song ? ' Låten analyseras på nytt, och går att sjunga som förut tills det är klart.' : ''}`; $('#w-same').hidden = !g.song || !x.artist; $('#w-keep').checked = true; for (const f of $$('#l-list .film')) f.outerHTML = '';
     const yt = g.song?.id.slice(3); $('#w-now').innerHTML = yt ? card({ yt, title: x.title, channel: x.artist, duration: x.duration, image: `https://i.ytimg.com/vi/${yt}/mqdefault.jpg` }, null, '', 'Används nu') : ''; $('#w-q').value = `${(x.artist || '').split(',')[0]} ${x.title}`.trim(); if (!box.open) box.showModal(); $('#w-form').requestSubmit();
   }
   $('#w-form').onsubmit = async (e) => {
@@ -56,13 +53,26 @@ function start() {
     const l = e.target.closest('[data-hear]'), b = e.target.closest('[data-v]'); if (l) return play(l.closest('.video'), $('#w-all'), l.dataset.hear); if (!b) return;
     const { song, job } = goal; if (song && !confirm(`Byta klipp till ”${song.title}”? Toner och text du ändrat i redigeraren försvinner.`)) return; hush(); await net.call('match', { yt: b.dataset.v, song: song?.id, job: job?.id, keep: !!song && !$('#w-same').hidden && $('#w-keep').checked }); await load(); ok(`”${(song || job).title}” görs i ordning med klippet du valde.`);
   });
-  function drawSongs() {
-    drawOdd();
-    const l = shown(), can = l.filter((s) => s.id !== 'demo'); $('#l-all').checked = !!can.length && can.every((s) => marked.has(s.id)); $('#l-all').disabled = !can.length; $('#l-del').disabled = !marked.size; $('#l-del').textContent = marked.size ? `Ta bort ${marked.size} markerade` : 'Ta bort markerade';
-    $('#l-list').innerHTML = l.map((s) => `<li><input type="checkbox" data-id="${esc(s.id)}" aria-label="Markera ${esc(s.title)}" ${marked.has(s.id) ? 'checked' : ''} ${s.id === 'demo' ? 'disabled' : ''}><span><b>${esc(s.title)}</b>${chip(s)}<small>${esc([s.artist, fmt(s.duration), gb(s.size), s.text ? '' : 'utan sångtext', s.away ? `på ${s.away}${s.off ? ' (går inte att nå)' : ''}` : '', s.top ? `bäst: ${s.top.name} ${s.top.pts} p` : ''].filter(Boolean).join(' · '))}</small></span>${/^yt-/.test(s.id) ? `<button class="btn sm" data-own="${esc(s.id)}">Välj klipp</button>` : ''}<a class="btn sm" href="edit.html?id=${encodeURIComponent(s.id)}">Redigera</a></li>`).join('') || '<li><small>Inga låtar.</small></li>';
+  let drawn = '';
+  function drawSongs(now) {
+    if (pickd === null && songs.length) pickd = songs.some(FILTERS[1][2]) ? 'inte' : '';
+    const opts = FILTERS.map(([k, name, fits]) => [k, name, songs.filter(fits).length]).filter(([k, , n]) => n || !k || k === 'inte' || k === pickd).map(([k, name, n]) => `<option value="${k}">${name} (${n})</option>`).join(''); if ($('#l-match').dataset.h !== opts) { $('#l-match').innerHTML = opts; $('#l-match').dataset.h = opts; } $('#l-match').value = pickd || '';
+    const l = shown(), can = l.filter((s) => s.id !== 'demo'), odd = l.filter(swappable).length; $('#l-all').checked = !!can.length && can.every((s) => marked.has(s.id)); $('#l-all').disabled = !can.length; $('#l-del').disabled = !marked.size; $('#l-del').textContent = marked.size ? `Ta bort ${marked.size} markerade` : 'Ta bort markerade';
+    $('#o-all').hidden = !pickd || !odd; $('#o-all').disabled = !a?.online; $('#o-all').textContent = `Byt ${odd} till studioversionen`;
+    if (now !== true && $('#l-list .film')) return; // ritas inte om medan man lyssnar
+    const jobOf = new Map(); for (const j of a?.jobs || []) for (const id of [j.songId, j.from, ...(j.was || [])]) if (id) jobOf.set(id, j);
+    const h = l.map((s) => {
+      const j = jobOf.get(s.id), on = j && j.state !== 'failed', yt = /^yt-/.test(s.id), id = esc(s.id);
+      return `<li><input type="checkbox" data-id="${id}" aria-label="Markera ${esc(s.title)}" ${marked.has(s.id) ? 'checked' : ''} ${s.id === 'demo' ? 'disabled' : ''}><span><b>${esc(s.title)}</b>${chip(s)}<small>${esc([s.artist, fmt(s.duration), gb(s.size), s.text ? '' : 'utan sångtext', s.away ? `på ${s.away}${s.off ? ' (går inte att nå)' : ''}` : '', s.top ? `bäst: ${s.top.name} ${s.top.pts} p` : ''].filter(Boolean).join(' · '))}</small>${j ? `<small>${esc(j.step)}</small>` : ''}</span><div class="row">${yt ? `<button class="btn sm" data-play="${id}">Lyssna</button><button class="btn sm" data-own="${id}">Välj klipp</button>` : ''}${swappable(s) ? `<button class="btn sm" data-swap="${id}" ${on || !a?.online ? 'disabled' : ''}>Byt</button>` : ''}${(match(s)?.[0] ?? 3) < 3 ? `<button class="btn sm" data-ok="${id}" ${on ? 'disabled' : ''}>Godkänn</button>` : ''}<a class="btn sm" href="edit.html?id=${encodeURIComponent(s.id)}">Redigera</a></div></li>`;
+    }).join('') || '<li><small>Inga låtar.</small></li>'; if (h !== drawn) { drawn = h; $('#l-list').innerHTML = h; }
   }
-  $('#l-filter').oninput = drawSongs; $('#l-sort').onchange = drawSongs; $('#l-list').onclick = act(async (e) => { const w = e.target.closest('[data-own]'); if (w) return own({ song: songs.find((x) => x.id === w.dataset.own) }); const b = e.target.closest('[data-undo]'); if (b && confirm('Ta bort godkännandet? Då visas låten som osäker igen om den är det.')) await approve(b.dataset.undo, false); }); $('#l-list').onchange = (e) => { const { id } = e.target.dataset; if (id) { e.target.checked ? marked.add(id) : marked.delete(id); drawSongs(); $(`#l-list [data-id="${CSS.escape(id)}"]`)?.focus(); } };
-  $('#l-all').onchange = (e) => { for (const s of shown()) if (s.id !== 'demo') e.target.checked ? marked.add(s.id) : marked.delete(s.id); drawSongs(); };
+  const redraw = () => drawSongs(true); $('#l-filter').oninput = redraw; $('#l-sort').onchange = redraw; $('#l-match').onchange = () => { pickd = $('#l-match').value; redraw(); };
+  $('#l-list').onclick = act(async (e) => {
+    const d = e.target.closest('button')?.dataset || {}; if (d.play) { play(e.target.closest('li'), $('#l-list'), d.play.slice(3)); drawn = ''; } else if (d.own) own({ song: songs.find((x) => x.id === d.own) }); else if (d.swap) await swap([d.swap]);
+    else if (d.ok) { await approve(d.ok, true); ok('Godkänd. Du kan ångra genom att trycka på Godkänd vid låten.'); } else if (d.undo && confirm('Ta bort godkännandet? Då visas låten som osäker igen om den är det.')) await approve(d.undo, false);
+  });
+  $('#l-list').onchange = (e) => { const { id } = e.target.dataset; if (id) { e.target.checked ? marked.add(id) : marked.delete(id); drawSongs(); $(`#l-list [data-id="${CSS.escape(id)}"]`)?.focus(); } };
+  $('#l-all').onchange = (e) => { for (const s of shown()) if (s.id !== 'demo') e.target.checked ? marked.add(s.id) : marked.delete(s.id); drawSongs(true); };
   $('#l-del').onclick = act(async () => { const l = songs.filter((s) => marked.has(s.id)), n = l.slice(0, 5).map((s) => s.title).join(', '); if (!confirm(`Ta bort ${l.length} ${l.length === 1 ? 'låt' : 'låtar'} med topplistor?\n\n${n}${l.length > 5 ? ` och ${l.length - 5} till` : ''}\n\nDet går inte att ångra.`)) return; const r = await net.call('admin-delete', { ids: l.map((s) => s.id) }); marked.clear(); await getSongs(); await load(); if (r.bad.length) throw new Error(`Gick inte att ta bort: ${r.bad.join(', ')}`); });
 
   // Nya låtar, rum
