@@ -2,9 +2,11 @@
 import { esc, fmt } from './ui.js';
 const many = (n) => { const [d, w] = n >= 1e9 ? [1e9, 'miljarder'] : n >= 1e6 ? [1e6, 'miljoner'] : n >= 1e4 ? [1e3, 'tusen'] : [1, '']; const x = n / d; return `${(d > 1 && x < 10 ? Math.round(x * 10) / 10 : Math.round(x)).toLocaleString('sv-SE')} ${w}`.trim(); };
 // Kanalen, längden, visningarna och sådant som skiljer klippet från originalet. t: låten det ska passa, om den är känd
+// Liknande låtar som redan finns. Bara en upplysning: det kan vara en annan version man vill ha
+export const likes = (x) => (x.like?.length ? `<em class="like">Finns kanske redan: ${esc(x.like.join(' och '))}</em>` : '');
 export function facts(h, t) {
   const d = t?.duration && h.duration ? Math.round(h.duration - t.duration) : null, long = h.duration > 600;
-  return `<small>${esc(h.channel)}${h.real ? ' <em class="real">Verifierad kanal</em>' : ''}</small><small>${[h.duration && fmt(h.duration), h.views ? `${many(h.views)} visningar` : ''].filter(Boolean).join(' · ')}</small>${long || d !== null || h.tags?.length ? `<span class="tags">${long ? '<i class="odd">För lång, högst 10 minuter</i>' : d === null ? '' : Math.abs(d) <= 4 ? '<i class="same">Samma längd som originalet</i>' : `<i>${Math.abs(d) < 60 ? `${Math.abs(d)} s` : `${fmt(Math.abs(d))} min`} ${d > 0 ? 'längre' : 'kortare'} än originalet</i>`}${(h.tags || []).map((x) => `<i class="odd">${esc(x)}</i>`).join('')}</span>` : ''}`;
+  return `<small>${esc(h.channel)}${h.real ? ' <em class="real">Verifierad kanal</em>' : ''}</small><small>${[h.duration && fmt(h.duration), h.views ? `${many(h.views)} visningar` : ''].filter(Boolean).join(' · ')}</small>${long || d !== null || h.tags?.length ? `<span class="tags">${long ? '<i class="odd">För lång, högst 10 minuter</i>' : d === null ? '' : Math.abs(d) <= 4 ? '<i class="same">Samma längd som originalet</i>' : `<i>${Math.abs(d) < 60 ? `${Math.abs(d)} s` : `${fmt(Math.abs(d))} min`} ${d > 0 ? 'längre' : 'kortare'} än originalet</i>`}${(h.tags || []).map((x) => `<i class="odd">${esc(x)}</i>`).join('')}</span>` : ''}${t ? '' : likes(h)}`;
 }
 export const ytPage = (yt) => `https://www.youtube.com/watch?v=${encodeURIComponent(yt)}`;
 // had: klippet går inte att välja, true eller orsaken

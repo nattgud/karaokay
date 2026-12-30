@@ -1,7 +1,8 @@
 // Spotify-spellistor: läser den öppna spellistesidan (ingen nyckel) och hittar samma version av en låt på YouTube.
 import fs from 'fs';
 
-import { abroad, fold, kinds, split, version, work } from './versions.js';
+import { names, shelf } from './alike.js';
+import { abroad, fold, kinds, split, version } from './versions.js';
 export { fold, split };
 
 export function query(t) { const s = split(t.title), v = version(t.title) ? ` ${abroad(s.tail)}` : ''; return `${t.artist.split(',')[0]} ${s.core}${v}`.slice(0, 120); }
@@ -59,11 +60,11 @@ export class Playlists {
   track(id) { return this.ready?.track(id) || this.browse?.track(id) || this.d.lists.flatMap((l) => l.tracks).find((t) => t.id === id); }
   set(id, song) { this.d.map[id] = song; this.save(); }
   // Vad finns redan: antingen vald härifrån, eller samma artist och titel i biblioteket
-  view(songs) {
-    const see = this.see(songs); return this.d.lists.map((l) => ({ id: l.id, name: l.name, cut: this.short(l) && this.busy !== l.id, busy: this.busy === l.id, tracks: l.tracks.map(see) }));
+  view(songs, soon) {
+    const see = this.see(songs, soon); return this.d.lists.map((l) => ({ id: l.id, name: l.name, cut: this.short(l) && this.busy !== l.id, busy: this.busy === l.id, tracks: l.tracks.map(see) }));
   }
-  see(songs) {
-    const ids = new Set(songs.map((s) => s.id)), by = new Map(songs.map((s) => [fold(`${s.artist} ${s.title}`), s.id])), sort = (a, t) => `${work(a, t)}|${version(t)}`, same = new Map(songs.map((s) => [sort(s.artist, s.title), s.id])), all = new Map(); for (const s of songs) { const k = work(s.artist, s.title); all.set(k, [...(all.get(k) || []), version(s.title) || 'originalet']); }
-    return (t) => { const m = this.d.map[t.id], live = split(t.title).kinds.includes('live'), song = ids.has(m) ? m : by.get(fold(`${t.artist.split(',')[0]} ${t.title}`)) || (!live && same.get(sort(t.artist, t.title))) || null, other = song ? [] : [...new Set(all.get(work(t.artist, t.title)) || [])]; return { ...t, ...(other.length ? { other } : {}), tones: !!(t.ready || this.ready?.find(t.artist, t.title)), song, wait: ids.has(m) ? null : m || null }; };
+  see(songs, soon = []) { // soon: låtar som är på väg in
+    const ids = new Set(songs.map((s) => s.id)), by = new Map(songs.map((s) => [fold(`${s.artist} ${s.title}`), s.id])), { find } = shelf([...songs, ...soon.filter((s) => !ids.has(s.id))]);
+    return (t) => { const m = this.d.map[t.id], r = find(t.artist, t.title), song = ids.has(m) ? m : by.get(fold(`${t.artist.split(',')[0]} ${t.title}`)) || r.same?.id || null, like = song ? [] : names(r.like.filter((x) => x.id !== m), t.artist); return { ...t, ...(like.length ? { like } : {}), tones: !!(t.ready || this.ready?.find(t.artist, t.title)), song, wait: ids.has(m) ? null : m || null }; };
   }
 }

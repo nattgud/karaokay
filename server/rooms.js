@@ -3,6 +3,7 @@ import crypto from 'crypto';
 import { points } from '../public/js/points.js';
 import fs from 'fs';
 import path from 'path';
+import { coming, names, shelf } from './alike.js';
 import { NONE, artist as known } from '../public/js/artists.js';
 import { clip, link } from './clip.js';
 import { fileURLToPath } from 'url';
@@ -148,14 +149,15 @@ export class Lobby {
     on('keep', (d) => { const r = room(), p = who(r, d.id); if (!mine(r, p.id) && !(p.local && r.host === s.data.player.id)) throw new Error('Var och en väljer själv'); p.rec = !!d.on; if (!p.rec && r.singers?.includes(p.id)) r.take = null; r.sync(); }); // får mikrofonljudet sparas när spelaren sjunger?
     on('mic', (d) => { s.data.player.mic = !!d.on; s.data.player.ext = !!d.ext; s.data.player.late = d.late > 0 && d.late < 0.4 ? +d.late : null; const r = room(); r.sync(); r.tryGo(); });
     on('set', (d) => { const r = host(); if (r.phase !== 'lobby') return; if ('guide' in d) r.guide = [0, 0.25, 0.6].includes(d.guide) ? d.guide : 0; if ('rec' in d) r.rec = !!d.rec; r.sync(); });
-    on('search', async (d) => { may(); const q = text(d.q, 120); if (!q) throw new Error('Skriv något att söka efter'); const at = link(text(d.q, 300)); if (at === '') throw new Error('Länken går inte till ett klipp'); if (at) return { hits: [await clip(at)].map(tell) }; if (!this.jobs.online) throw new Error('Analysdatorn är inte igång'); if (s.data.searching) throw new Error('Vänta på förra sökningen'); s.data.searching = true; try { return { hits: (await this.jobs.add('search', { q }).done).map(tell) }; } finally { s.data.searching = false; } });
+    const alike = () => { const x = shelf([...this.lib.list(), ...coming([...this.jobs.jobs.values()])]); return (h) => { const like = names(x.clip(h.title, h.channel).filter((s) => s.id !== `yt-${h.yt}`)); return { ...tell(h), ...(like.length && { like }) }; }; };
+    on('search', async (d) => { may(); const q = text(d.q, 120); if (!q) throw new Error('Skriv något att söka efter'); const at = link(text(d.q, 300)); if (at === '') throw new Error('Länken går inte till ett klipp'); if (at) return { hits: [await clip(at)].map(alike()) }; if (!this.jobs.online) throw new Error('Analysdatorn är inte igång'); if (s.data.searching) throw new Error('Vänta på förra sökningen'); s.data.searching = true; try { return { hits: (await this.jobs.add('search', { q }).done).map(alike()) }; } finally { s.data.searching = false; } });
     // Spellistor: en låt görs i ordning först när någon väljer den
-    const lists = () => ({ lists: this.lists.view(this.lib.list()) }), space = () => { if (!this.jobs.free) throw new Error('Kön är full. Välj fler när en låt är klar.'); };
+    const lists = () => ({ lists: this.lists.view(this.lib.list(), coming([...this.jobs.jobs.values()])) }), space = () => { if (!this.jobs.free) throw new Error('Kön är full. Välj fler när en låt är klar.'); };
     on('lists', () => { room(); this.grow(); return lists(); });
     on('list-add', async (d) => { may(); if (s.data.adding) throw new Error('Vänta på förra spellistan'); s.data.adding = true; try { const open = await this.lists.add(text(d.url, 300), this.jobs.online); this.grow(open); return { ...lists(), open }; } finally { s.data.adding = false; } });
     // Bläddra efter genre, tema, årtionde, språk eller fria ord
     on('browse', () => { room(); return { menu: this.lists.browse.menu() }; });
-    on('browse-open', async (d) => { room(); const x = await this.lists.browse.open(String(d.id || ''), text(d.word, 60)), see = this.lists.see(this.lib.list()); return { id: x.k, name: x.name, tracks: x.tracks.map(see) }; });
+    on('browse-open', async (d) => { room(); const x = await this.lists.browse.open(String(d.id || ''), text(d.word, 60)), see = this.lists.see(this.lib.list(), coming([...this.jobs.jobs.values()])); return { id: x.k, name: x.name, tracks: x.tracks.map(see) }; });
     on('list-drop', (d) => { if (!s.data.full) throw new Error('Det kräver att du är inloggad'); this.lists.drop(String(d.id)); return lists(); });
     on('track', async (d) => {
       may(); const t = this.lists.track(String(d.id)); if (!t) throw new Error('Låten finns inte i spellistan'); if (!this.jobs.online) throw new Error('Analysdatorn är inte igång'); space();

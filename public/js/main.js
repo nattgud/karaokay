@@ -1,6 +1,6 @@
 // Mobilen: gå med, välj låt, sjung.
 import { match as certain } from './sure.js';
-import { card, facts, ytPage } from './clips.js';
+import { card, facts, likes, ytPage } from './clips.js';
 import { Net, BASE } from './net.js';
 import { Mic, devices } from './mic.js';
 import { Lane } from './lane.js';
@@ -201,7 +201,7 @@ function phone() {
   const shelfTracks = () => shelf?.tracks || [], every = () => [...lists.flatMap((l) => l.tracks), ...shelfTracks()];
   function trackRow(t) {
     const w = t.wait && jobs.list.find((x) => x.songId === t.wait), j = w && w.state !== 'failed' && w, look = asking === t.id || todo.some((x) => x.id === t.id), n = notes.get(t.id), st = t.song ? 'Finns i spelet' : j ? (j.pct ? [`${j.step} ${j.pct} %`, togo(j.left)].filter(Boolean).join(' · ') : j.step) : asking === t.id ? 'Letar efter rätt version …' : look ? 'Letar strax …' : w ? 'Gick inte att göra i ordning. Tryck för att försöka igen.' : '';
-    return `<div class="song${t.song ? ' had' : ''}">${ear(t)}<button class="add" type="button" data-t="${esc(t.id)}" ${t.song || j || look ? 'disabled' : ''}><span><b>${esc(t.title)}</b><small>${esc(t.artist)} · ${st ? `<strong>${esc(st)}</strong>` : `${fmt(t.duration)}${t.tones ? '<br>Färdiga toner' : ''}${t.other ? `<br>I spelet finns ${esc(t.other.join(' och ').toLowerCase())}` : ''}`}</small></span><i class="do1">${t.song ? 'Finns redan' : j || look ? 'Väntar' : 'Hämta'}</i></button>${jobs.online && (!t.song || (full && /^yt-/.test(t.song))) ? `<button class="more" type="button" data-own="${esc(t.id)}" aria-label="Välj YouTube-klipp till ${esc(t.title)}" title="Välj YouTube-klipp">⋯</button>` : ''}</div>${n ? `<div class="maybe" data-for="${esc(t.id)}"><p class="note">Vilken är rätt? Lyssna om du är osäker.</p>${n.hits.map((h) => video(h, t)).join('')}<button class="btn" type="button" data-own="${esc(t.id)}">Sök själv</button></div>` : ''}`;
+    return `<div class="song${t.song ? ' had' : ''}">${ear(t)}<button class="add" type="button" data-t="${esc(t.id)}" ${t.song || j || look ? 'disabled' : ''}><span><b>${esc(t.title)}</b><small>${esc(t.artist)} · ${st ? `<strong>${esc(st)}</strong>` : `${fmt(t.duration)}${t.tones ? '<br>Färdiga toner' : ''}${likes(t)}`}</small></span><i class="do1">${t.song ? 'Finns redan' : j || look ? 'Väntar' : 'Hämta'}</i></button>${jobs.online && (!t.song || (full && /^yt-/.test(t.song))) ? `<button class="more" type="button" data-own="${esc(t.id)}" aria-label="Välj YouTube-klipp till ${esc(t.title)}" title="Välj YouTube-klipp">⋯</button>` : ''}</div>${n ? `<div class="maybe" data-for="${esc(t.id)}"><p class="note">Vilken är rätt? Lyssna om du är osäker.</p>${n.hits.map((h) => video(h, t)).join('')}<button class="btn" type="button" data-own="${esc(t.id)}">Sök själv</button></div>` : ''}`;
   }
   // Bläddra: menyn med genrer och teman, och låtarna i det som är valt
   let shelf = null, menu = null, cat = 0, sheet = 0, turnNo = 0;
