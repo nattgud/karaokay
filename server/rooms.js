@@ -171,8 +171,8 @@ export class Lobby {
     });
     // Låtar som är live eller en annan inspelning: byt till studioversionen, eller behåll
     on('studio', (d) => {
-      full(); const ids = (Array.isArray(d.ids) ? d.ids : []).slice(0, 2000).map(String).filter((id) => /^yt-/.test(id) && this.lib.has(id)); if (d.keep) { for (const id of ids) this.lib.put(id, { ...this.lib.raw(id), rec: 'vald' }); this.io.emit('library', this.lib.list()); return { n: ids.length }; }
-      if (!this.jobs.online) throw new Error('Analysdatorn är inte igång'); let n = 0; for (const id of ids) { const s = this.lib.get(id); if (known(s) === NONE) continue; this.jobs.add('song', { songId: id, yt: id.slice(3), title: s.title, from: id, keep: true, studio: true, bulk: true, artist: s.artist, name: s.title.replace(/\s*\(Live\)$/i, '') }); n++; } return { n };
+      full(); const ids = (Array.isArray(d.ids) ? d.ids : []).slice(0, 2000).map(String).filter((id) => id !== 'demo' && this.lib.has(id)); if (d.keep) { for (const id of ids) this.lib.put(id, { ...this.lib.raw(id), rec: 'vald' }); this.io.emit('library', this.lib.list()); return { n: ids.length }; }
+      if (!this.jobs.online) throw new Error('Analysdatorn är inte igång'); let n = 0; for (const id of ids) { const s = this.lib.get(id); if (known(s) === NONE) continue; this.jobs.add('song', { songId: id, yt: /^yt-/.test(id) ? id.slice(3) : '00000000000', title: s.title, from: id, keep: true, studio: true, bulk: true, artist: s.artist, name: s.title.replace(/\s*\(Live\)$/i, '') }); n++; } return { n };
     });
     // Låtkön: alla får lägga till, även medan någon sjunger
     on('pick', (d) => { const r = calm(room()); if (!this.lib.has(String(d.id))) throw new Error('Låten finns inte'); if (r.queue.some((x) => x.id === d.id)) throw new Error('Låten ligger redan i kön'); if (!this.store.can(d.id)) throw new Error('Datorn där låten ligger är avstängd'); if (r.queue.length >= 30) throw new Error('Kön är full'); r.queue.push({ id: d.id, by: s.data.player.id, name: s.data.player.name, singers: [d.who === undefined ? s.data.player.id : who(r, d.who).id] }); r.sync(); });
