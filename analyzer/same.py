@@ -63,7 +63,7 @@ def hits(song, clip):
 
 def found(song, clip):
     best, second = hits(song, clip)
-    return best >= 20 and best >= 3 * second
+    return best >= 100 or best >= 20 and best >= 3 * second  # slingor som upprepas stämmer på flera ställen
 
 
 def records(artist, title, duration=0, lengths=None):

@@ -36,6 +36,7 @@ def music(seed, secs=60, late=0):
     return x
 a_, live_ = music(1), music(1, late=.1); song_ = same.prints(a_ + r.normal(0, .05, len(a_)).astype(np.float32)); part = same.prints(a_[int(20.37 * R):int(45 * R)] * .5)
 check(same.found(song_, part), True, 'samma inspelning känns igen mitt i låten, med brus'); check(same.found(same.prints(live_), part), False, 'samma låt spelad på nytt är en annan inspelning'); check(same.found(same.prints(music(2)), part), False, 'en annan låt likaså')
+loop = np.tile(a_[:4 * R], 12); check(same.found(same.prints(loop + r.normal(0, .02, len(loop)).astype(np.float32)), same.prints(loop[int(8.3 * R):int(30 * R)])), True, 'en slinga som upprepas är ändå samma inspelning')
 class D:
     lengths = [200]
     def __init__(self, *a): pass
