@@ -98,7 +98,7 @@ Telefonen och TV:n visar när ljudet sparas. Varje spelare kan säga nej i sin m
 2. Tryck på **Koppla en dator** och kopiera raden.
 3. Klistra in den i PowerShell på datorn som ska hjälpa till, och välj var programmet ska ligga.
 
-Det är allt. Datorn hämtar det den behöver (3 till 8 GB, ingen administratör krävs), startar själv med Windows och uppdaterar sig när servern uppdateras. I adminpanelen står det om den har senaste versionen. Ikonen vid klockan visar vad datorn gör, och där väljer du om programmet ska starta med Windows. Koppla gärna flera. Varje låt går till den dator som blir klar först, med hänsyn till hur snabb och hur upptagen den är. Stängs en dator av tar en annan över.
+Det är allt. Datorn hämtar det den behöver (3 till 8 GB, ingen administratör krävs), startar själv med Windows och uppdaterar sig när servern uppdateras. I adminpanelen står det om den har senaste versionen. I adminpanelen eller i ikonen vid klockan väljer du hur mycket av datorn som får användas: full fart, halv fart, låg fart eller pausad. Ikonen visar vad datorn gör, och där väljer du också om programmet ska starta med Windows. Koppla gärna flera. Varje låt går till den dator som blir klar först, med hänsyn till hur snabb och hur upptagen den är. Stängs en dator av tar en annan över.
 
 Med ett Nvidia-kort tar en låt ett par minuter. Utan kort fungerar det, men tar längre tid. Koppla bort en dator med ✕ i samma lista.
 

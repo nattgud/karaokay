@@ -10,6 +10,7 @@ if os.environ.get('KARAOKAY_HOME'):  # modellerna ska ligga i samma mapp som all
 from concurrent.futures import ThreadPoolExecutor
 import requests
 import yt_dlp
+import power
 from files import serve
 from spotify import playlist
 from pitch import step_aside
@@ -148,6 +149,7 @@ def update():
 def post(job, what, **data):
     r = requests.post(f'{URL}/worker/job/{job}/{what}', json=data, headers=HEAD, timeout=20)
     r.raise_for_status()
+    power.use(r.headers.get('X-Power'))
     return r.json()
 
 
@@ -357,6 +359,7 @@ def handle(job):
             return
         if not ok:
             raise RuntimeError('Servern har gett låten till en annan dator')
+        power.apply()
         step_aside()  # någon väntar på en ny tonart
 
     def beat():  # visar servern att vi lever under långa steg
@@ -397,6 +400,7 @@ def loop(kind):
                 time.sleep(30)
                 continue
             r.raise_for_status()
+            power.use(r.headers.get('X-Power'))
             job = r.json()
             if down and not busy.is_set():
                 say('Ledig')
@@ -441,7 +445,7 @@ if __name__ == '__main__':
     if HOME:
         say('Startar')
         tray()
-    threading.Thread(target=serve, args=(URL, HEAD, NAME, HOME or HERE, HOME or os.path.expanduser('~'), lambda: not busy.is_set() and me['load'] < 0.5), daemon=True).start()
+    threading.Thread(target=serve, args=(URL, HEAD, NAME, HOME or HERE, HOME or os.path.expanduser('~'), lambda: not busy.is_set() and me['load'] < 0.5 and power.now['level'] != 'off'), daemon=True).start()
     measure_speed()
     threading.Thread(target=watch, daemon=True).start()
     print(f'Analysdatorn är igång mot {URL}')

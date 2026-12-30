@@ -128,6 +128,8 @@ w.use((q, r, next) => { // huvudnyckeln (deploy.json) eller en kopplad dators eg
   const k = /^Bearer (.+)$/.exec(q.headers.authorization || '')?.[1] || ''; if (WKEY && same(k, WKEY)) return next(); const c = k && pcs.find(k); if (!c) return r.sendStatus(403); if (c.gone) return r.sendStatus(410); q.pc = c; next();
 });
 const who = (q) => q.pc?.id || `egen-${String(q.headers['x-dator'] || 'dator').replace(/[^\w-]/g, '').slice(0, 40)}`;
+w.use((q, r, next) => { r.set('X-Power', pcs.power(who(q))); next(); }); // datorn får veta hur mycket den får användas med varje svar
+w.post('/power', express.json({ limit: '1kb' }), (q, r) => { try { pcs.setPower(who(q), q.body?.level); } catch (e) { return r.status(400).json({ error: e.message }); } jobs.onPcs(); jobs.deal(); r.json({ ok: true }); }); // valt i ikonen vid klockan
 w.post('/next/:kind', express.json({ limit: '4kb' }), async (q, r) => {
   const { kind } = q.params, b = q.body || {}; if (!['search', 'song'].includes(kind)) return r.sendStatus(404); const p = jobs.hello(who(q), b);
   if (q.pc && kind === 'song' && b.v !== pcs.bundle().v) return r.json({ kind: 'update' });

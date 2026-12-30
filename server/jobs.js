@@ -3,6 +3,7 @@
 import crypto from 'crypto';
 import fs from 'fs';
 
+const SLOW = { full: 1, half: 1.7, low: 3, off: 3 }; // så mycket längre tid tar en låt när datorn är begränsad
 const rank = (j) => (j.data.group ? 2 : j.data.bulk ? 1 : 0);
 export const ROOM = 50; // så många valda låtar får vänta samtidigt. Mappimporten räknas inte.
 // YouTube säger ibland nej en stund. Då väntar låten och försöker igen, i stället för att tjata eller ge upp.
@@ -34,17 +35,18 @@ export class Jobs {
   hangs(p) { return !p.wait.song && !this.active(p) && Date.now() - p.asked > 600000; }
   // Så länge får ett steg ta: tre gånger hela låtens väntade tid, minst 20 minuter
   limit(j) { const p = this.pcs.get(j.by); return Math.max(1200, 3 * this.need({ id: j.by, ...p, load: 0, cramped: false }, j)) * 1000; }
-  speed(p) { return this.speeds.get(p.id) || p.bench || 2; } // sekunder per sekund musik
+  power(p) { return this.speeds.power?.(p.id) || 'full'; }
+  speed(p) { return (this.speeds.get(p.id) || p.bench || 2) * SLOW[this.power(p)]; } // sekunder per sekund musik
   need(p, j) { return (20 + (j.data.duration || 240) * this.speed(p)) * (p.cramped ? 4 : 1) / (1 - 0.75 * (p.load || 0)); }
   left(p) { const j = this.active(p); if (!j) return 0; const all = this.need({ ...p, load: 0, cramped: false }, j), gone = (Date.now() - j.start) / 1000; return Math.max(all - gone, all * 0.1); }
   // Egna låtar görs av egna datorer. Gruppens datorer tar dem bara när ingen egen är igång, och aldrig uppladdade filer.
   can(p, j) { if (p.away && (j.data.upload || p.id === `grupp-${j.data.group}` || (p.id === 'gruppen' && j.data.group))) return false; if (j.data.group) return p.away || this.speeds.share?.(p.id); return !p.away || ![...this.pcs.values()].some((x) => !x.away && x.name !== undefined && this.up(x)); }
   helpers(but) { return [...this.pcs.values()].filter((p) => p.id !== but && p.id !== 'gruppen' && this.up(p) && (p.away || this.speeds.share?.(p.id))).length; }
-  spare() { if ([...this.jobs.values()].some((j) => j.kind === 'song' && j.state === 'queued' && !(j.until > Date.now()))) return null; return [...this.pcs.values()].filter((p) => !p.away && p.wait.song && this.speeds.share?.(p.id) && !(p.load > 0.5) && !p.cramped).sort((a, b) => this.speed(a) - this.speed(b))[0] || null; }
+  spare() { if ([...this.jobs.values()].some((j) => j.kind === 'song' && j.state === 'queued' && !(j.until > Date.now()))) return null; return [...this.pcs.values()].filter((p) => !p.away && p.wait.song && this.power(p) !== 'off' && this.speeds.share?.(p.id) && !(p.load > 0.5) && !p.cramped).sort((a, b) => this.speed(a) - this.speed(b))[0] || null; }
   cancel(id) { const j = this.jobs.get(id); if (!j) return; if (['queued', 'active'].includes(j.state)) { j.state = 'failed'; j.no(new Error('Avbruten')); } this.jobs.delete(id); this.changed(j); }
   // Planerar kön: varje låt till den som blir klar först. Ger ut dem vars dator väntar just nu.
   plan() {
-    const on = [...this.pcs.values()].filter((p) => p.name !== undefined && this.up(p) && this.ready(p)), at = new Map(on.map((p) => [p.id, this.left(p)])), out = new Map();
+    const on = [...this.pcs.values()].filter((p) => p.name !== undefined && this.up(p) && this.ready(p) && this.power(p) !== 'off'), at = new Map(on.map((p) => [p.id, this.left(p)])), out = new Map();
     for (const j of [...this.jobs.values()].sort((a, b) => rank(a) - rank(b))) { // önskade låtar först, sedan mappimporten och sist gruppens
       if (j.kind !== 'song' || j.state !== 'queued' || j.until > Date.now()) continue; const ok = on.filter((p) => this.can(p, j)); let l = ok.filter((p) => !j.tried.has(p.id)); if (!l.length) l = ok; if (!l.length) continue;
       const best = l.reduce((a, b) => (at.get(b.id) + this.need(b, j) < at.get(a.id) + this.need(a, j) ? b : a)); if (!at.get(best.id) && !out.has(best.id)) out.set(best.id, j); at.set(best.id, at.get(best.id) + this.need(best, j)); j.plan = best.id;
@@ -63,7 +65,7 @@ export class Jobs {
     j.done = new Promise((ok, no) => { j.ok = ok; j.no = no; }); j.done.catch(() => {});
     this.jobs.set(j.id, j); this.deal(); this.changed(j); return j;
   }
-  take(j, p) { j.state = 'active'; j.at = j.start = j.moved = Date.now(); j.by = p.id; j.pc = p.name; j.step = 'Startar'; j.free = j.slow = j.since = undefined; this.changed(j); this.onPcs(); return { id: j.id, kind: j.kind, ...j.data }; }
+  take(j, p) { j.state = 'active'; j.at = j.start = j.moved = Date.now(); j.by = p.id; j.power = this.power(p); j.pc = p.name; j.step = 'Startar'; j.free = j.slow = j.since = undefined; this.changed(j); this.onPcs(); return { id: j.id, kind: j.kind, ...j.data }; }
   // Ger nästa jobb till datorn, eller null efter ms millisekunder
   next(kind, p, ms, gone) {
     p.wait[kind]?.(null); if (kind === 'song') p.asked = Date.now();
@@ -80,7 +82,7 @@ export class Jobs {
   }
   finish(id, by, result, secs) {
     if (!this.owns(id, by)) return; const j = this.jobs.get(id); if (this.pcs.has(by)) this.pcs.get(by).asked = Date.now(); j.state = 'done'; j.pct = 100; j.step = 'Klar'; j.at = Date.now();
-    if (j.kind === 'song' && secs > 30) { const p = this.pcs.get(by), v = Math.max(0.05, ((Date.now() - j.start) / 1000 - 20) / secs), o = this.speeds.get(by), from = o || p?.bench; if (p && !(p.load > 0.5)) this.speeds.set(by, !from ? v : v < from ? (from + v) / 2 : from * 0.9 + Math.min(v, from * 2) * 0.1); console.log(`${p?.name || by}: ${j.data.title} tog ${Math.round((Date.now() - j.start) / 1000)} s${j.slow ? `, längst ${j.slow[1]} s på "${j.slow[0]}"` : ''}${j.free >= 0 ? `, minst ${j.free} MB ledigt på grafikkortet` : ''}`); } // Lär sig hur snabb datorn är på riktigt. Går det långsamt används den oftast till annat just då, och det ska knappt märkas: en dator som räknas som långsam får inga låtar och kan aldrig visa att det var fel.
+    if (j.kind === 'song' && secs > 30) { const p = this.pcs.get(by), v = Math.max(0.05, ((Date.now() - j.start) / 1000 - 20) / secs / SLOW[j.power || 'full']), o = this.speeds.get(by), from = o || p?.bench; if (p && !(p.load > 0.5) && (j.power || 'full') === this.power(p)) this.speeds.set(by, !from ? v : v < from ? (from + v) / 2 : from * 0.9 + Math.min(v, from * 2) * 0.1); console.log(`${p?.name || by}: ${j.data.title} tog ${Math.round((Date.now() - j.start) / 1000)} s${j.slow ? `, längst ${j.slow[1]} s på "${j.slow[0]}"` : ''}${j.free >= 0 ? `, minst ${j.free} MB ledigt på grafikkortet` : ''}`); } // Lär sig hur snabb datorn är på riktigt. Går det långsamt används den oftast till annat just då, och det ska knappt märkas: en dator som räknas som långsam får inga låtar och kan aldrig visa att det var fel.
     if (j.kind === 'song' && !j.data.group) try { this.onDone(j); } catch (e) { console.log(`Efterarbete: ${j.data.title}: ${e.message}`); }
     j.ok(result); this.changed(j); this.onPcs(); this.deal();
   }
@@ -110,5 +112,5 @@ export class Jobs {
   // Till skärmarna: det som pågår, felen, alla låtar någon valt och början av mappimporten
   brief() { const l = this.songs(), all = l.filter((j) => j.state === 'queued'), own = all.filter((j) => !j.bulk), q = [...own, ...all.filter((j) => j.bulk)], f = l.filter((j) => j.state === 'failed'); return { list: [...l.filter((j) => j.state === 'active'), ...f.slice(-20), ...q.slice(0, Math.max(5, own.length))], more: Math.max(0, q.length - Math.max(5, own.length)), left: this.free, room: ROOM }; }
   songs() { return [...this.jobs.values()].filter((j) => j.kind === 'song' && !j.data.group && (j.state !== 'done')).map((j) => ({ id: j.id, songId: j.data.songId, title: j.data.title, state: j.state, step: j.step, pct: j.pct, yt: j.data.yt, pc: j.pc, bulk: !!j.data.bulk, ...(j.data.was ? { was: j.data.was } : {}), ...(j.data.from ? { from: j.data.from } : {}) })); }
-  state(id) { const p = this.pcs.get(id); if (!p || !this.up(p)) return { on: false }; const j = this.active(p); return { on: true, gpu: p.gpu, load: p.load, min: Math.max(1, Math.round((20 + 240 * this.speed(p)) / 60)), ...(j ? { song: j.data.group ? 'en låt åt gruppen' : j.data.title, pct: j.pct } : {}) }; }
+  state(id) { const p = this.pcs.get(id); if (!p || !this.up(p)) return { on: false }; const j = this.active(p); return { on: true, power: this.power(p), gpu: p.gpu, load: p.load, min: Math.max(1, Math.round((20 + 240 * this.speed(p)) / 60)), ...(j ? { song: j.data.group ? 'en låt åt gruppen' : j.data.title, pct: j.pct } : {}) }; }
 }

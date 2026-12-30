@@ -9,7 +9,10 @@ export class Computers {
     this.d.keep ||= {}; }
   save() { fs.writeFileSync(`${this.file}.part`, JSON.stringify(this.d), { mode: 0o600 }); fs.renameSync(`${this.file}.part`, this.file); }
   shares(id) { return !!this.d.group?.on && !this.d.keep?.[id]; }
-  get speeds() { return { share: (id) => this.shares(id), get: (id) => this.d.speed[id] || null, set: (id, v) => { this.d.speed[id] = Math.round(v * 1000) / 1000; this.save(); } }; }
+  get speeds() { return { share: (id) => this.shares(id), power: (id) => this.power(id), get: (id) => this.d.speed[id] || null, set: (id, v) => { this.d.speed[id] = Math.round(v * 1000) / 1000; this.save(); } }; }
+  // Hur mycket av datorn analysen får använda. off: den gör klart sin låt och tar inga nya
+  power(id) { return this.d.power?.[id] || 'full'; }
+  setPower(id, v) { if (!['full', 'half', 'low', 'off'].includes(v)) throw new Error('Okänd fart'); this.d.power ||= {}; if (v === 'full') delete this.d.power[id]; else this.d.power[id] = v; this.save(); }
   // En kod räcker till flera datorer och gäller i en timme
   code() { const now = Date.now(); for (const [c, t] of this.codes) if (t < now) this.codes.delete(c); const c = Array.from(crypto.randomBytes(10), (b) => ABC[b % ABC.length]).join(''); this.codes.set(c, now + HOUR); return c; }
   codeOk(c) { const now = Date.now(); this.tries = this.tries.filter((t) => now - t < 60000); if (this.tries.length >= 20) return false; const ok = (this.codes.get(String(c)) || 0) > now; if (!ok) this.tries.push(now); return ok; }

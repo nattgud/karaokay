@@ -85,6 +85,26 @@ def doing():
         return 'Startar'
 
 
+LEVELS = [('full', 'Full fart'), ('half', 'Halv fart'), ('low', 'Låg fart'), ('off', 'Pausad')]
+
+
+def level():
+    try:
+        with open(os.path.join(HERE, 'power'), encoding='utf8') as f:
+            return f.read().strip() or 'full'
+    except OSError:
+        return 'full'
+
+
+def set_level(v):
+    """Sparas på servern, så att adminpanelen visar samma sak. Analysen får veta det inom en kvart minut."""
+    import requests
+    c = config()
+    requests.post(c['url'].rstrip('/') + '/worker/power', json={'level': v}, headers={'Authorization': 'Bearer ' + c['key']}, timeout=8).raise_for_status()
+    with open(os.path.join(HERE, 'power'), 'w', encoding='utf8') as f:
+        f.write(v)
+
+
 def runners():
     import psutil
     want, out = os.path.join(HERE, 'runner.py').lower(), []
@@ -212,6 +232,10 @@ def main():
         u.AppendMenuW(m, 0x2, 0, doing().replace('&', '&&'))
         u.AppendMenuW(m, 0x800, 0, None)
         u.AppendMenuW(m, 0x8 if on else 0, 1, 'Starta med Windows')
+        sub, cur = u.CreatePopupMenu(), level()
+        for i, (k, name) in enumerate(LEVELS):
+            u.AppendMenuW(sub, 0x8 if k == cur else 0, 10 + i, name)
+        u.AppendMenuW(m, 0x10, sub, 'Så mycket får datorn användas')
         u.AppendMenuW(m, 0, 2, 'Öppna adminpanelen')
         u.AppendMenuW(m, 0x800, 0, None)
         u.AppendMenuW(m, 0, 3, 'Stäng analysprogrammet')
@@ -232,6 +256,12 @@ def main():
             webbrowser.open(config()['url'].rstrip('/') + '/admin.html#pcs')
         elif c == 3:
             quit_all(hwnd)
+        elif c >= 10:
+            try:
+                set_level(LEVELS[c - 10][0])
+            except Exception as e:
+                print('Farten:', e, flush=True)
+                box('Det gick inte att nå spelet. Försök igen om en stund.', 0x30)
 
     def tick(hwnd):
         st['n'] += 1
