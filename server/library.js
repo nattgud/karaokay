@@ -8,7 +8,7 @@ import { middle } from '../public/js/viloton.js';
 export const ID = /^[a-z0-9_-]{1,40}$/i;
 export const FILES = new Set(['song.json', 'backing.wav', 'vocals.wav', 'backing.ogg', 'vocals.ogg', 'ref_b.pcm', 'ref_v.pcm']);
 
-const str = (x, n) => String(x ?? '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, n), OWN = ['title', 'artist', 'genre', 'named'], own = (s) => Object.fromEntries(OWN.filter((k) => s[k] !== undefined).map((k) => [k, s[k]]));
+const str = (x, n) => String(x ?? '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, n), OWN = ['title', 'artist', 'genre', 'named', 'ok'], own = (s) => Object.fromEntries(OWN.filter((k) => s[k] !== undefined).map((k) => [k, s[k]]));
 
 export class Library {
   constructor(dir) { this.dir = dir; this.rows = new Map(); fs.mkdirSync(dir, { recursive: true }); }
@@ -21,7 +21,7 @@ export class Library {
   list() {
     return this.ids().map((d) => { // läser bara om filer som har ändrats
       const { mtimeMs, size } = fs.statSync(this.path(d, 'song.json')), old = this.rows.get(d), v = `${mtimeMs}:${size}`; if (old?.v === v) return { ...old.row };
-      const { id, title, artist, duration, key, bpm, image, lyrics, lang, notes, genre, tag, named, rec } = this.raw(d), row = { id, lang, title, artist, duration, key: key.name, bpm, image, text: !!lyrics?.length, mid: middle(notes), genre, tag, named, ...(rec && { rec }) }; this.rows.set(d, { v, row }); return { ...row }; }).map((r) => ({ ...r, ...this.names?.(r.id, r) })).map((r) => (this.mark ? this.mark(r) : r))
+      const { id, title, artist, duration, key, bpm, image, lyrics, lang, notes, genre, tag, named, rec, sure, ok } = this.raw(d), row = { id, lang, title, artist, duration, key: key.name, bpm, image, text: !!lyrics?.length, mid: middle(notes), genre, tag, named, ...(rec && { rec }), ...(sure !== undefined && { sure }), ...(ok && { ok }) }; this.rows.set(d, { v, row }); return { ...row }; }).map((r) => ({ ...r, ...this.names?.(r.id, r) })).map((r) => (this.mark ? this.mark(r) : r))
       .sort((a, b) => (a.id === 'demo') - (b.id === 'demo') || a.title.localeCompare(b.title, 'sv'));
   }
   remove(id) { if (!this.has(id) || id === 'demo') throw new Error('Låten går inte att ta bort'); fs.rmSync(path.join(this.dir, id), { recursive: true, force: true }); }
@@ -37,7 +37,7 @@ export class Library {
   }
   put(id, s) { const f = this.path(id, 'song.json'); fs.writeFileSync(`${f}.part`, JSON.stringify(s)); fs.renameSync(`${f}.part`, f); }
   // En låt som analyseras om behåller namn och genre som någon har valt. file: den nya, innan den tar den gamlas plats
-  carry(id, file) { const s = this.raw(id); if (!s?.named && !s?.genre) return; const { title, artist, ...rest } = own(s); fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), ...rest, ...(s.named && { title, artist }) })); }
+  carry(id, file) { const s = this.raw(id); if (!s?.named && !s?.genre && !s?.ok) return; const { title, artist, ...rest } = own(s); fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), ...rest, ...(s.named && { title, artist }) })); }
   check(s, b) {
     const bad = (m) => { throw new Error(m); }, num = (x, a, z) => (Number.isFinite(x) && x >= a && x <= z ? Math.round(x * 1000) / 1000 : bad('Ogiltigt värde')), D = s.duration + 1;
     const arr = (x, n) => (Array.isArray(x) && x.length <= n ? x : bad('Ogiltig lista')), byT = (a, c) => a.t - c.t;

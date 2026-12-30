@@ -13,7 +13,10 @@
     <section id="a-sum" class="tiles"></section>
     <nav id="a-tabs" class="seg" role="tablist"><button role="tab" data-tab="songs">Låtar</button><button role="tab" data-tab="jobs">Nya låtar</button><button role="tab" data-tab="pcs">Datorer</button><button role="tab" data-tab="rooms">Rum</button><button role="tab" data-tab="set">Inställningar</button></nav>
 
-    <section id="a-songs" class="box" hidden><h2>Låtar</h2>
+    <section id="a-songs" class="box" hidden>
+      <div id="a-odd" hidden><h2><span id="o-sum"></span><button class="q" type="button" aria-label="Förklaring" aria-expanded="false" data-q="Ljudet från YouTube är jämfört med låten på skiva. Lyssna, och godkänn om det är rätt. Byt letar upp studioversionen och gör i ordning den. Låten går att sjunga som förut tills det är klart. Uppladdade filer kontrolleras aldrig.">?</button></h2>
+      <div class="row acts2"><button id="o-all" class="btn sm">Byt alla som är fel</button></div><ul id="o-list" class="rows"></ul><button id="o-more" class="btn sm" hidden></button></div>
+      <h2>Låtar</h2>
       <div class="row"><input id="l-filter" type="search" placeholder="Filtrera låtar" aria-label="Filtrera låtar"><select id="l-sort" aria-label="Sortera"><option value="title">Titel</option><option value="artist">Artist</option><option value="at">Nyast först</option><option value="size">Störst först</option></select></div>
       <div class="row bar2"><label class="mini"><input id="l-all" type="checkbox"> Markera alla som visas</label><button id="l-del" class="btn sm danger" disabled>Ta bort markerade</button></div>
       <ul id="l-list" class="rows"></ul></section>

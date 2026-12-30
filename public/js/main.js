@@ -1,4 +1,5 @@
 // Mobilen: gå med, välj låt, sjung.
+import { match as certain } from './sure.js';
 import { Net, BASE } from './net.js';
 import { Mic, devices } from './mic.js';
 import { Lane } from './lane.js';
@@ -119,7 +120,7 @@ function phone() {
     }
   }
   const dlg = $('#p-song'), dact = (f) => act(async (e) => { dlg.close(); await f(e); });
-  async function openSong(id) { const s = songs.find((x) => x.id === id); if (!s) return; openId = id; $('#d-title').textContent = s.title; $('#d-info').textContent = [s.artist, s.genre, s.key, s.bpm && `${Math.round(s.bpm)} bpm`, fmt(s.duration), s.text ? 'med sångtext' : 'utan sångtext'].filter(Boolean).join(' · '); $('#d-top').innerHTML = ''; $('#d-about').hidden = $('#d-words').hidden = $('#d-edit').hidden = !full; $('#d-edit').href = `${BASE}edit.html?id=${encodeURIComponent(id)}`; $('#d-redo').hidden = !full || !id.startsWith('yt-') || !jobs.online; $('#d-clip').hidden = !full || !id.startsWith('yt-') || !jobs.online; $('#d-del').hidden = !full || id === 'demo'; dlg.showModal(); const { top } = await net.call('top', { id }); if (openId === id) $('#d-top').innerHTML = top.map((x) => `<li><span>${esc(x.name)} <small>${LEVELS[x.level] || ''} ${esc(x.at)}</small></span><b>${num(x.pts)} p</b></li>`).join('') || '<li><small>Ingen har sjungit den än.</small></li>'; }
+  async function openSong(id) { const s = songs.find((x) => x.id === id); if (!s) return; openId = id; $('#d-title').textContent = s.title; $('#d-info').textContent = [s.artist, s.genre, s.key, s.bpm && `${Math.round(s.bpm)} bpm`, fmt(s.duration), s.text ? 'med sångtext' : 'utan sångtext', full && certain(s) && `Rätt inspelning: ${certain(s)[1].toLowerCase()}`].filter(Boolean).join(' · '); $('#d-top').innerHTML = ''; $('#d-about').hidden = $('#d-words').hidden = $('#d-edit').hidden = !full; $('#d-edit').href = `${BASE}edit.html?id=${encodeURIComponent(id)}`; $('#d-redo').hidden = !full || !id.startsWith('yt-') || !jobs.online; $('#d-clip').hidden = !full || !id.startsWith('yt-') || !jobs.online; $('#d-del').hidden = !full || id === 'demo'; dlg.showModal(); const { top } = await net.call('top', { id }); if (openId === id) $('#d-top').innerHTML = top.map((x) => `<li><span>${esc(x.name)} <small>${LEVELS[x.level] || ''} ${esc(x.at)}</small></span><b>${num(x.pts)} p</b></li>`).join('') || '<li><small>Ingen har sjungit den än.</small></li>'; }
   $('#d-close').onclick = () => dlg.close(); dlg.onclick = (e) => { if (e.target === dlg) dlg.close(); };
   $('#d-other').onclick = dact(() => { const s = songs.find((x) => x.id === openId), w = s && s.title.replace(/(.)(\s+[-–—]\s.*|\s*[([].*)$/, '$1'); if (w) { $('#p-tabs [data-tab="find"]').click(); return openShelf({ word: w }); } }); // samma låt i körversion, live, akustisk …
   $('#d-clip').onclick = dact(() => openMatch({ song: songs.find((x) => x.id === openId) }));
@@ -310,15 +311,6 @@ function phone() {
   const SORTS = { genre: [(s) => [s.genre || 'Övrigt'], sum, 'Alla genrer'], theme: [(s) => s.themes || [], sum, 'Alla teman'], artist: [null, null, 'Alla artister'] }, MOST = 40;
   let sort = store.get('visa') in SORTS ? store.get('visa') : 'all', inside = null, leaf = 0, abc = { artist: '', genre: '' };
   const part = (l) => { leaf = Math.max(0, Math.min(leaf, Math.ceil(l.length / MOST) - 1)); return l.slice(leaf * MOST, (leaf + 1) * MOST); }, turns = (n) => (n > MOST ? `<nav class="pages" aria-label="Sidor">${pager(leaf, n, MOST)}</nav>` : ''), rows = (l) => part(l).map(songRow).join('') + turns(l.length);
-  // Klipp som inte är studioinspelningen: ett tryck byter dem
-  const odd = () => (full ? songs.filter((s) => /^yt-/.test(s.id) && (s.rec === 'live' || s.rec === 'annan')) : []);
-  function drawOdd() {
-    const l = odd().sort((a, b) => (a.rec !== 'live') - (b.rec !== 'live') || byArtist(who(a), who(b))), busy = (s) => jobs.list.find((j) => j.songId === s.id || j.was?.includes(s.id)); $('#l-odd').hidden = !l.length || !!inside; if (!l.length) return; $('#o-sum').textContent = `${count(l.length)} är inte studioversionen`;
-    if ($('#l-odd').open) put($('#o-list'), l.map((s) => { const j = busy(s); return `<div class="song">${ear(s)}<span><b>${esc(s.title)}</b><small>${esc(who(s))} · ${s.rec === 'live' ? 'Live' : 'Annan inspelning'}${j ? `<br>${esc(j.step)}` : ''}</small></span><button class="btn sm" type="button" data-swap="${esc(s.id)}" ${j && j.state !== 'failed' ? 'disabled' : ''}>Byt</button><button class="btn sm" type="button" data-stay="${esc(s.id)}">Behåll</button></div>`; }).join('')); $('#o-all').disabled = !jobs.online;
-  }
-  $('#l-odd').ontoggle = drawOdd; const trade = (ids) => net.call('studio', { ids }).then((r) => toast(r.n === 1 ? 'Letar efter studioversionen.' : `Letar efter studioversionen av ${r.n} låtar. Andra låtar går före i kön.`));
-  $('#o-all').onclick = act(() => { const l = odd(); return confirm(`Byta ${count(l.length)} till studioversionen? Toner och text du ändrat i dem försvinner. Hittas ingen studioversion är låten kvar som den var.`) && trade(l.map((s) => s.id)); });
-  $('#o-list').onclick = act((e) => { const at = (k) => e.target.closest(`[data-${k}]`)?.dataset[k]; if (at('ear')) return listen(at('ear')); if (at('stay')) return net.call('studio', { ids: [at('stay')], keep: true }); if (at('swap')) return trade([at('swap')]); });
   let spelt = null, of = null; const who = (s) => { if (of !== songs) { of = songs; spelt = spelling(songs); } return spelt(s); };
   // Artister bläddras efter bokstav när de är för många för en sida
   const byLetter = (l, n, draw) => { if (n <= MOST) return draw(l); const all = letters(l.map((x) => x.name)), on = all.includes(abc[sort]) ? abc[sort] : all[0], bar = letterBar(all, on); return bar + draw(l.filter((x) => letter(x.name) === on)) + bar; };
@@ -332,12 +324,10 @@ function phone() {
 
   // Raden längst ner: vad som görs i ordning just nu, var på sidan man än är
   function drawJobs() {
-    drawOdd();
     const l = jobs.list, on = l.filter((j) => j.state === 'active'), bad = l.filter((j) => j.state === 'failed').length, wait = l.filter((j) => j.state === 'queued').length + (jobs.more || 0), rest = [on.length > 1 ? `${on.length - 1} till på gång` : '', wait ? `${on.length ? wait : count(wait)} väntar` : '', bad ? `${bad} gick inte` : ''].filter(Boolean).join(' · ');
     $('#p-jobs').hidden = !l.length; $('#p-jobs').classList.toggle('bad', !!bad); $('#j-sum').textContent = on[0] ? on[0].title : rest; $('#j-sub').textContent = on[0] ? [`Görs i ordning, ${Math.round(on[0].pct)} %`, rest].filter(Boolean).join(' · ') : wait ? (jobs.online ? 'Väntar på en ledig dator' : 'Ingen analysdator är igång') : 'Tryck för att se varför'; $('#j-bar').style.transform = `scaleX(${on[0] ? on[0].pct / 100 : 0})`; put($('#j-list'), jobs.list.map((j) => `<div class="song job ${j.state}"><span><b>${esc(j.title)}</b><small>${esc(j.step)}${j.pc && j.state === 'active' ? ` · ${esc(j.pc)}` : ''}</small>${j.state === 'failed' ? `<span class="row">${j.yt ? `<button class="btn sm" data-retry="${j.yt}" data-job="${j.id}" data-title="${esc(j.title)}">Försök igen</button>` : ''}${jobs.online && /^yt-/.test(j.songId) ? `<button class="btn sm" data-clip="${j.id}">Välj klipp</button>` : ''}<button class="btn sm" data-dismiss="${j.id}">Dölj</button></span>` : `<i style="transform:scaleX(${j.pct / 100})"></i>`}</span></div>`).join('') + (jobs.more ? `<p class="note">${jobs.more} låtar till väntar i kön.</p>` : ''));
   }
   function list() {
-    drawOdd();
     const f = $('#p-filter').value.toLowerCase().trim(), l = songs.filter((s) => !f || `${s.title} ${who(s)} ${s.genre || ''} ${(s.themes || []).join(' ')}`.toLowerCase().includes(f)).sort(byPop); $('#p-filter').hidden = songs.length < 6 || (!f && !!inside); $('#l-intro').hidden = !f && !!inside;
     $('#l-cats').hidden = !!f || songs.length < 6 || !!inside; for (const b of $$('#l-cats button')) b.setAttribute('aria-pressed', b.dataset.l === sort); put($('#p-lib'), (l.length ? (f ? `<p class="note">${count(l.length)} matchar ”${esc($('#p-filter').value.trim())}”</p>${rows(l)}` : songs.length < 6 ? rows(l) : browse(l)) : songs.length ? '<p class="note">Ingen låt i spelet matchar.</p>' : '<p class="note">Inga låtar än.</p><button class="btn main" type="button" data-go="find">Hitta den första</button>') + (f ? `<button class="btn" type="button" data-new="1">Leta efter ”${esc($('#p-filter').value.trim())}” bland nya låtar</button>` : '')); drawJobs();
     $('#p-off').hidden = jobs.online; $('#p-pcs').hidden = $('#f-box').hidden = $('#p-admin').hidden = !full; if (full && !$('#p-pcs').open) $('#c-sum').textContent = jobs.online ? 'igång' : 'ingen igång';

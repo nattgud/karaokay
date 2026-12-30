@@ -265,8 +265,9 @@ def pick(job, tmp, progress):
         artist, title = whose(job, i)
         progress('Jämför med studioversionen', 4)
         kind = compare(src, artist, title, job.get('duration') or i.get('duration') or 0)
+        sure = getattr(disc, 'sure', None) if kind else None
         print(f"  {yt}: {kind or 'går inte att jämföra'}")
-        got = yt, src, artist, title, kind
+        got = yt, src, artist, title, kind, sure
         first = first or got
         if kind == 'studio' or kind is None and not swap:
             return got
@@ -281,7 +282,7 @@ def song(job, tmp, progress):
     meta = {'id': job['songId'], 'title': job['title'], 'artist': ''}
     if job.get('yt'):
         progress('Hämtar från YouTube', 3)
-        yt, src, artist, title, kind = pick(job, tmp, progress)
+        yt, src, artist, title, kind, sure = pick(job, tmp, progress)
         if yt != job['yt']:  # ett annat klipp än det servern föreslog
             r = post(job['id'], 'swap', yt=yt)
             if not r.get('songId'):
@@ -289,8 +290,11 @@ def song(job, tmp, progress):
             job.update(yt=yt, songId=r['songId'])
         if kind == 'live' and not re.search(KIND, title, re.I):
             title += ' (Live)'
-        if kind:
-            meta['rec'] = 'vald' if job.get('own') and kind != 'studio' else kind
+        meta['rec'] = kind or 'okänd'
+        if sure is not None:
+            meta['sure'] = sure
+        if job.get('own'):  # någon har själv valt klippet
+            meta['ok'] = True
         meta.update(id=job['songId'], title=title, artist=artist, image=f"https://i.ytimg.com/vi/{job['yt']}/mqdefault.jpg")
     else:
         src = os.path.join(tmp, 'src')

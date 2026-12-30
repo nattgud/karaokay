@@ -37,12 +37,13 @@ def music(seed, secs=60, late=0):
 a_, live_ = music(1), music(1, late=.1); song_ = same.prints(a_ + r.normal(0, .05, len(a_)).astype(np.float32)); part = same.prints(a_[int(20.37 * R):int(45 * R)] * .5)
 check(same.found(song_, part), True, 'samma inspelning känns igen mitt i låten, med brus'); check(same.found(same.prints(live_), part), False, 'samma låt spelad på nytt är en annan inspelning'); check(same.found(same.prints(music(2)), part), False, 'en annan låt likaså')
 loop = np.tile(a_[:4 * R], 12); check(same.found(same.prints(loop + r.normal(0, .02, len(loop)).astype(np.float32)), same.prints(loop[int(8.3 * R):int(30 * R)])), True, 'en slinga som upprepas är ändå samma inspelning')
+check([same.surety('studio', 1500, 3), same.surety('studio', 22, 3), same.surety('annan', 5, 4), same.surety(None, 0, 0)], [99, 61, 5, None], 'säkerheten följer hur mycket som stämmer')
 class D:
     lengths = [200]
     def __init__(self, *a): pass
     def judge(self, src): return kinds[src]
 worker.fetch = lambda yt, tmp: ({'title': yt}, yt); same.Disc = D; J = {'yt': 'a', 'artist': 'K', 'name': 'L', 'title': 'L', 'alts': ['b', 'c']}; p = lambda **x: worker.pick({**J, **x}, '', lambda *a: None)
-kinds = {'a': 'live', 'b': 'annan', 'c': 'studio'}; check(p()[0], 'c', 'är klippet live prövas nästa'); kinds['c'] = 'live'; check(p()[::4], ('a', 'live'), 'finns ingen studioversion gäller det första'); kinds['a'] = None; check(p()[0], 'a', 'går det inte att jämföra duger det')
+kinds = {'a': 'live', 'b': 'annan', 'c': 'studio'}; check(p()[0], 'c', 'är klippet live prövas nästa'); kinds['c'] = 'live'; check((p()[0], p()[4]), ('a', 'live'), 'finns ingen studioversion gäller det första'); kinds['a'] = None; check(p()[0], 'a', 'går det inte att jämföra duger det')
 hit = lambda yt, title, d, ch='x': {'yt': yt, 'title': title, 'duration': d, 'channel': ch}; worker.search = lambda q: [hit('a', 'K - L', 200), hit('d', 'K - L (Live)', 200), hit('e', 'K - L', 290), hit('f', 'K - L', 203), hit('g', 'L', 200, 'K - Topic'), hit('h', 'Annat', 200)]
 check(worker.rivals(J, D()), ['g', 'f'], 'bara klipp som kan vara studioversionen prövas')
 print(f'{bad} fel' if bad else 'Allt stämmer'); sys.exit(bool(bad))

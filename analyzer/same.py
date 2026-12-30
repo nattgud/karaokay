@@ -61,9 +61,12 @@ def hits(song, clip):
     return best, int(h.max())
 
 
-def found(song, clip):
-    best, second = hits(song, clip)
+def same(best, second):
     return best >= 100 or best >= 20 and best >= 3 * second  # slingor som upprepas stämmer på flera ställen
+
+
+def found(song, clip):
+    return same(*hits(song, clip))
 
 
 def records(artist, title, duration=0, lengths=None):
@@ -96,11 +99,19 @@ def records(artist, title, duration=0, lengths=None):
     return few(studio, 6), few(live, 4)
 
 
+def surety(kind, best, second):
+    """Hur säkert det är att det är låten på skiva, 0-100"""
+    if kind == 'studio':
+        n = 60 + 39 * min(1, np.log(max(best, 20) / 20) / np.log(15))
+        return round(max(60, n - (15 if best < 1.5 * second else 0)))
+    return 0 if kind == 'live' else min(45, best) if kind == 'annan' else None
+
+
 class Disc:
     """Låten som den är på skiva. Smakproven hämtas när de behövs, och bara en gång."""
 
     def __init__(self, artist, title, duration=0):
-        self.got, self.lengths = {}, []
+        self.got, self.lengths, self.sure = {}, [], None
         self.studio, self.live = records(artist, title, duration, self.lengths) if artist and title else ([], [])
 
     def clip(self, u):
@@ -115,7 +126,17 @@ class Disc:
         if not self.studio and not self.live:
             return None
         song = prints(sound(src)) if isinstance(src, str) else src
+        top = 0, 0
         for kind, l in (('studio', self.studio), ('live', self.live)):
-            if any(found(song, self.clip(u)) for u in l):
+            got = (0, 0)
+            for u in l:
+                got = max(got, hits(song, self.clip(u)))
+                if got[0] >= 300:
+                    break
+            if same(*got):
+                self.sure = surety(kind, *got)
                 return kind
-        return 'annan' if self.studio else None
+            top = max(top, got)
+        kind = 'annan' if self.studio else None
+        self.sure = surety(kind, *top)
+        return kind
