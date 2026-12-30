@@ -43,7 +43,14 @@ export class Playlists {
     const r = await this.get(`https://open.spotify.com/embed/${m[1]}/${m[2]}`); if (!r?.ok) { if (r && r.status < 500 && r.status !== 429) throw new Error('Kunde inte läsa spellistan. Är den offentlig?'); if (!far || m[1] !== 'playlist') throw new Error('Spotify svarar inte just nu. Försök igen om en stund.'); const was = this.d.lists.find((x) => x.id === m[2]) || { id: m[2], name: 'Ny spellista', tracks: [] }; this.d.lists = [was, ...this.d.lists.filter((x) => x !== was)].slice(0, 10); this.save(); return m[2]; }
     let l; try { l = read(await r.text()); } catch (e) { throw e instanceof SyntaxError ? new Error('Kunde inte läsa spellistan') : e; }
     const old = this.d.lists.find((x) => x.id === m[2]); if (old?.whole) { const has = new Set(old.tracks.map((t) => t.id)); l = { ...l, whole: true, tracks: [...old.tracks, ...l.tracks.filter((t) => !has.has(t.id))].slice(0, MOST) }; } // de andra låtarna försvinner inte medan listan läses om
-    this.d.lists = [{ id: m[2], ...l }, ...this.d.lists.filter((x) => x.id !== m[2])].slice(0, 10); this.save(); return m[2];
+    const at = l.tracks.length >= 100 && m[1] === 'playlist' ? old?.at : Date.now(); // en lång lista är uppdaterad först när datorn har läst hela
+    this.d.lists = [{ id: m[2], kind: m[1], ...l, ...(at && { at }) }, ...this.d.lists.filter((x) => x.id !== m[2])].slice(0, 10); this.save(); return m[2];
+  }
+  // Hämtar listan på nytt, men låter Spotify vara om den nyss lästes. Listorna behåller sin ordning.
+  async refresh(id, far) {
+    const l = this.d.lists.find((x) => x.id === id); if (!l) throw new Error('Spellistan finns inte'); if (this.busy === id || Date.now() - (l.at || 0) < 60000) return false; const order = this.d.lists.map((x) => x.id), load = (kind) => this.add(`https://open.spotify.com/${kind}/${id}`, far);
+    try { await load(l.kind || 'playlist'); } catch (e) { if (l.kind || !/offentlig/.test(e.message)) throw e; await load('album'); } // äldre listor vet inte om de är ett album
+    this.d.lists.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id)); this.save(); return true;
   }
   // Den öppna sidan stannar vid 100 låtar. Då bläddrar en analysdator igenom hela listan i en osynlig webbläsare (analyzer/spotify.py).
   // ask(ref) ger svaret från datorn. En lista i taget, och går det inte prövas den igen av sig själv, allt mer sällan.
@@ -54,14 +61,14 @@ export class Playlists {
   }
   complete(id, r) {
     const l = this.d.lists.find((x) => x.id === id), seen = new Set(); if (!l) return; const tracks = (Array.isArray(r?.tracks) ? r.tracks : []).filter((t) => /^\w{22}$/.test(t?.id) && !seen.has(t.id) && seen.add(t.id)).slice(0, MOST).map((t) => ({ id: t.id, title: wash(t.title), artist: wash(t.artist), duration: Math.round(Number(t.duration) || 0) })).filter((t) => t.title);
-    const all = Math.min(Number(r?.all) || Infinity, MOST), whole = Number(r?.rows) >= all; if (!tracks.length || !(whole || tracks.length > l.tracks.length)) throw new Error(`bara ${tracks.length} låtar gick att läsa`); l.tracks = tracks; l.name = wash(r.name).slice(0, 80) || l.name; if (whole) l.whole = true; this.save(); console.log(`Spotify-listan ${l.name}: ${tracks.length} låtar`);
+    const all = Math.min(Number(r?.all) || Infinity, MOST), whole = Number(r?.rows) >= all; if (!tracks.length || !(whole || tracks.length > l.tracks.length)) throw new Error(`bara ${tracks.length} låtar gick att läsa`); l.tracks = tracks; l.name = wash(r.name).slice(0, 80) || l.name; if (whole) { l.whole = true; l.at = Date.now(); } this.save(); console.log(`Spotify-listan ${l.name}: ${tracks.length} låtar`);
   }
   drop(id) { this.d.lists = this.d.lists.filter((x) => x.id !== id); this.save(); }
   track(id) { return this.ready?.track(id) || this.browse?.track(id) || this.d.lists.flatMap((l) => l.tracks).find((t) => t.id === id); }
   set(id, song) { this.d.map[id] = song; this.save(); }
   // Vad finns redan: antingen vald härifrån, eller samma artist och titel i biblioteket
   view(songs, soon) {
-    const see = this.see(songs, soon); return this.d.lists.map((l) => ({ id: l.id, name: l.name, cut: this.short(l) && this.busy !== l.id, busy: this.busy === l.id, tracks: l.tracks.map(see) }));
+    const see = this.see(songs, soon); return this.d.lists.map((l) => ({ id: l.id, name: l.name, cut: this.short(l) && this.busy !== l.id, busy: this.busy === l.id, at: l.at, tracks: l.tracks.map(see) }));
   }
   see(songs, soon = []) { // soon: låtar som är på väg in
     const ids = new Set(songs.map((s) => s.id)), by = new Map(songs.map((s) => [fold(`${s.artist} ${s.title}`), s.id])), { find } = shelf([...songs, ...soon.filter((s) => !ids.has(s.id))]);

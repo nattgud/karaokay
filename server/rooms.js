@@ -158,6 +158,7 @@ export class Lobby {
     // Bläddra efter genre, tema, årtionde, språk eller fria ord
     on('browse', () => { room(); return { menu: this.lists.browse.menu() }; });
     on('browse-open', async (d) => { room(); const x = await this.lists.browse.open(String(d.id || ''), text(d.word, 60)), see = this.lists.see(this.lib.list(), coming([...this.jobs.jobs.values()])); return { id: x.k, name: x.name, tracks: x.tracks.map(see) }; });
+    on('list-refresh', async (d) => { may(); if (s.data.adding) throw new Error('Vänta på förra spellistan'); s.data.adding = true; try { const id = String(d.id); if (await this.lists.refresh(id, this.jobs.online)) this.grow(id); this.io.emit('lists'); return { ...lists(), open: id }; } finally { s.data.adding = false; } });
     on('list-drop', (d) => { if (!s.data.full) throw new Error('Det kräver att du är inloggad'); this.lists.drop(String(d.id)); return lists(); });
     on('track', async (d) => {
       may(); const t = this.lists.track(String(d.id)); if (!t) throw new Error('Låten finns inte i spellistan'); if (!this.jobs.online) throw new Error('Analysdatorn är inte igång'); space();
