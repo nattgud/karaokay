@@ -3,6 +3,8 @@ import crypto from 'crypto';
 import { points } from '../public/js/points.js';
 import fs from 'fs';
 import path from 'path';
+import { NONE, artist as known } from '../public/js/artists.js';
+import { clip, link } from './clip.js';
 import { fileURLToPath } from 'url';
 import { Settings, admin } from './admin.js';
 import { Contest } from './contest.js';
@@ -49,6 +51,15 @@ export class Lobby {
     for (const r of this.rooms.values()) if (r.song?.id === id && ['load', 'play'].includes(r.phase)) throw new Error('Låten spelas just nu');
     this.lib.remove(id); this.store.removed(id); this.learn.forget(id); this.scores.remove(id); for (const r of this.rooms.values()) { const c = r.contest; if (!c && !r.queue.some((x) => x.id === id)) continue; c?.lost(id); r.queue = r.queue.filter((x) => x.id !== id); c?.check(); r.sync(); }
   }
+  // Ett annat klipp har analyserats åt en låt: det tar över låtens plats i köer, tävlingar, topplista och spellistor. Spelas låten just nu väntar bytet.
+  replace({ songId: to, from, keep }) {
+    if (!this.lib.has(from) || !this.lib.has(to) || from === to) return; const live = [...this.rooms.values()].some((r) => r.song?.id === from && ['load', 'play'].includes(r.phase)); if (live) return void setTimeout(() => { try { this.replace({ songId: to, from, keep }); this.io.emit('library', this.lib.list()); } catch (e) { console.log(`Bytet av klipp: ${e.message}`); } }, 10000).unref();
+    const s = this.lib.get(from), name = keep && known(s) !== NONE; if (name) { this.lib.put(to, { ...this.lib.raw(to), title: s.title, artist: s.artist, genre: this.lib.raw(from).genre, named: true }); if (this.scores.d[from]) this.scores.d[to] = this.scores.d[from]; }
+    for (const [k, v] of Object.entries(this.lists.d.map)) if (v === from) this.lists.d.map[k] = to; this.lists.save();
+    for (const r of this.rooms.values()) { if (r.fetching === from) r.fetching = null; const both = r.queue.some((q) => q.id === to); if (!both) for (const q of r.queue) if (q.id === from) q.id = to; if (r.contest) for (const l of Object.values(r.contest.picks)) if (!l.includes(to) && l.includes(from)) l[l.indexOf(from)] = to; r.sync(); }
+    this.removeSong(from);
+  }
+  unqueue(f) { for (const j of [...this.jobs.jobs.values()]) if (j.kind === 'song' && !j.data.group && j.state !== 'done' && f(j)) this.jobs.cancel(j.id); }
   close(r) { // stänger rummet för alla
     if (r.phase !== 'lobby') { r.phase = r.phase === 'result' ? 'load' : r.phase; r.abort(null); } r.emit('kicked'); this.rooms.delete(r.code);
     for (const s of [...r.tvs, ...r.players.map((p) => p.sock).filter(Boolean)]) { s.data.player = null; s.data.room = null; s.leave(r.code); } r.tvs.clear(); for (const p of r.players) p.sock = null;
@@ -129,7 +140,7 @@ export class Lobby {
     on('keep', (d) => { const r = room(), p = who(r, d.id); if (!mine(r, p.id) && !(p.local && r.host === s.data.player.id)) throw new Error('Var och en väljer själv'); p.rec = !!d.on; if (!p.rec && r.singers?.includes(p.id)) r.take = null; r.sync(); }); // får mikrofonljudet sparas när spelaren sjunger?
     on('mic', (d) => { s.data.player.mic = !!d.on; s.data.player.ext = !!d.ext; s.data.player.late = d.late > 0 && d.late < 0.4 ? +d.late : null; const r = room(); r.sync(); r.tryGo(); });
     on('set', (d) => { const r = host(); if (r.phase !== 'lobby') return; if ('guide' in d) r.guide = [0, 0.25, 0.6].includes(d.guide) ? d.guide : 0; if ('rec' in d) r.rec = !!d.rec; r.sync(); });
-    on('search', async (d) => { may(); const q = text(d.q, 120); if (!q) throw new Error('Skriv något att söka efter'); if (!this.jobs.online) throw new Error('Analysdatorn är inte igång'); if (s.data.searching) throw new Error('Vänta på förra sökningen'); s.data.searching = true; try { return { hits: (await this.jobs.add('search', { q }).done).map(tell) }; } finally { s.data.searching = false; } });
+    on('search', async (d) => { may(); const q = text(d.q, 120); if (!q) throw new Error('Skriv något att söka efter'); const at = link(text(d.q, 300)); if (at === '') throw new Error('Länken går inte till ett klipp'); if (at) return { hits: [await clip(at)].map(tell) }; if (!this.jobs.online) throw new Error('Analysdatorn är inte igång'); if (s.data.searching) throw new Error('Vänta på förra sökningen'); s.data.searching = true; try { return { hits: (await this.jobs.add('search', { q }).done).map(tell) }; } finally { s.data.searching = false; } });
     // Spellistor: en låt görs i ordning först när någon väljer den
     const lists = () => ({ lists: this.lists.view(this.lib.list()) }), space = () => { if (!this.jobs.free) throw new Error('Kön är full. Välj fler när en låt är klar.'); };
     on('lists', () => { room(); this.grow(); return lists(); });
@@ -141,9 +152,16 @@ export class Lobby {
     on('track', async (d) => {
       may(); const t = this.lists.track(String(d.id)); if (!t) throw new Error('Låten finns inte i spellistan'); if (!this.jobs.online) throw new Error('Analysdatorn är inte igång'); space();
       let yt = /^[\w-]{11}$/.test(d.yt || '') ? d.yt : null; if (!yt) { if (s.data.searching) throw new Error('Vänta på förra sökningen'); s.data.searching = true; try { const { hits, best } = rank(t, await this.jobs.add('search', { q: query(t) }).done); if (!best) return { hits: hits.filter((h) => h.p > 0).slice(0, 5).map(tell) }; yt = best.yt; } finally { s.data.searching = false; } space(); }
-      const songId = `yt-${yt}`; this.lists.set(t.id, songId); if (this.lib.has(songId)) return { songId }; this.jobs.add('song', { songId, yt, title: `${t.artist.split(',')[0]} - ${t.title}`.slice(0, 100), list: true, us: t.ready ? t.id : this.lists.ready?.find(t.artist, t.title)?.id }); return { songId, queued: true };
+      const songId = `yt-${yt}`, was = this.lists.d.map[t.id]; if (d.yt && was && was !== songId && !this.lib.has(was)) this.unqueue((j) => j.data.songId === was); /* ett annat klipp valdes innan det förra var klart */ this.lists.set(t.id, songId); if (this.lib.has(songId)) return { songId }; this.jobs.add('song', { songId, yt, title: `${t.artist.split(',')[0]} - ${t.title}`.slice(0, 100), list: true, us: t.ready ? t.id : this.lists.ready?.find(t.artist, t.title)?.id }); return { songId, queued: true };
     });
-    on('import', (d) => { may(); if (!/^[\w-]{11}$/.test(d.yt || '')) throw new Error('Ogiltig låt'); const songId = `yt-${d.yt}`; if (this.lib.has(songId)) return { songId }; space(); this.jobs.add('song', { songId, yt: d.yt, title: text(d.title, 100) }); return { songId, queued: true }; });
+    on('import', (d) => { may(); if (!/^[\w-]{11}$/.test(d.yt || '')) throw new Error('Ogiltig låt'); const songId = `yt-${d.yt}`; if (this.lib.has(songId)) return { songId }; space(); const old = [...this.jobs.jobs.values()].find((j) => j.state === 'failed' && j.data.songId === songId && !j.data.group); this.jobs.add('song', old?.data || { songId, yt: d.yt, title: text(d.title, 100) }); return { songId, queued: true }; });
+    // Välj klipp själv: för en låt i spelet (song), som då analyseras på nytt, eller för en som inte gick att göra i ordning (job)
+    on('match', (d) => {
+      if (!/^[\w-]{11}$/.test(d.yt || '')) throw new Error('Ogiltigt klipp'); const songId = `yt-${d.yt}`, used = () => { if (this.lib.has(songId)) throw new Error(`Klippet används redan av ”${this.lib.get(songId).title}”`); };
+      if (d.job) { may(); const j = this.jobs.jobs.get(String(d.job)); if (j?.state !== 'failed' || j.data.group) throw new Error('Låten väntar inte på ett nytt klipp'); used(); space(); const { upload, bulk, again, ...x } = j.data; for (const [k, v] of Object.entries(this.lists.d.map)) if (v === x.songId) this.lists.set(k, songId); this.unqueue((o) => o === j); this.jobs.add('song', { ...x, songId, yt: d.yt }); return { songId }; }
+      full(); const id = String(d.song), s = this.lib.get(id); if (!s || id === 'demo') throw new Error('Låten finns inte'); if (!this.jobs.online) throw new Error('Analysdatorn är inte igång'); if (id === songId) throw new Error('Låten använder redan det klippet. Välj Analysera om i stället.'); used();
+      this.unqueue((j) => j.data.from === id || j.data.songId === songId || j.data.songId === id); space(); this.jobs.add('song', { songId, yt: d.yt, title: s.title, from: id, keep: !!d.keep }); return { songId };
+    });
     // Låtkön: alla får lägga till, även medan någon sjunger
     on('pick', (d) => { const r = calm(room()); if (!this.lib.has(String(d.id))) throw new Error('Låten finns inte'); if (r.queue.some((x) => x.id === d.id)) throw new Error('Låten ligger redan i kön'); if (!this.store.can(d.id)) throw new Error('Datorn där låten ligger är avstängd'); if (r.queue.length >= 30) throw new Error('Kön är full'); r.queue.push({ id: d.id, by: s.data.player.id, name: s.data.player.name, singers: [d.who === undefined ? s.data.player.id : who(r, d.who).id] }); r.sync(); });
     on('unpick', (d) => { const r = calm(room()), x = r.queue.find((q) => q.id === d.id); if (!x) return; if (x.by !== s.data.player.id && r.host !== s.data.player.id) throw new Error('Bara värden kan ta bort andras låtar'); if (r.busy(x)) throw new Error('Låten spelas just nu'); r.queue = r.queue.filter((q) => q !== x); r.sync(); });

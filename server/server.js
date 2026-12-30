@@ -89,6 +89,7 @@ function queue(id, u) {
 // Finns låten med färdiga toner och text används de, om de stämmer med sången i videon. Annars gäller analysens egna.
 const ready = new Ready(path.join(DATA, 'ready')); if (!process.env.DEMO) ready.start();
 jobs.onDone = ({ data: d }) => {
+  if (d.from) lobby.replace(d);
   if (d.upload || d.again) return; const s = lib.get(d.songId), pick = ready.track(d.us), x = pick || (s && ready.find(s.artist, split(s.title).core)); if (!s || !x) return;
   try { const m = lay(d.songId, ready.text(x.id), pick ? 0.35 : 0.5); console.log(`Färdiga toner ${Math.round(m * 100)} %: ${x.artist} - ${x.title}`); } catch (e) { console.log(`Färdiga toner passade inte: ${x.artist} - ${x.title}. ${e.message}`); }
 };
