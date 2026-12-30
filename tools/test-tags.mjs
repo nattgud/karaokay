@@ -27,6 +27,11 @@ w = lambda title, channel='Nisse', job={}, **i: worker.whose({'title': 'x', **jo
 check(w('Dancing Queen'), ('', 'Dancing Queen'), 'uppladdaren blir aldrig artist'); check(w('Dancing Queen', 'AbbaVEVO'), ('ABBA', 'Dancing Queen'), 'artisten kommer från Spotify'); check(w('Beat It - Michael Jackson (Official Video)'), ('Michael Jackson', 'Beat It'), 'ombytt ordning rättas')
 check(w('Beatles Help! lyrics'), ('The Beatles', 'Help!'), 'artist i titeln utan streck'); check(w('Okänt band - Egen låt'), ('Okänt band', 'Egen låt'), 'finns låten inte hos Spotify gäller videons titel'); check(w('Beat It - Michael Jackson (Live)'), ('Michael Jackson', 'Beat It (Live)'), 'versionen följer med')
 check(w('y', artist='Michael Jackson, Q. Jones, S. Porcaro', track='Beat It'), ('Michael Jackson', 'Beat It'), 'låtskrivare räknas inte som artister'); n = len(asked); check((w('vad som helst', job={'artist': 'Kent', 'name': 'Utan dina andetag'}), len(asked) - n), (('Kent', 'Utan dina andetag'), 0), 'är artisten känd ställs ingen fråga')
+m_ = spotify.main
+check(m_('Helloween, Andreas Deris', 'If I Could Fly'), 'Helloween', 'bandmedlemmar räknas inte upp'); check(m_('HUNTR/X, EJAE, AUDREY NUNA', 'Golden'), 'HUNTR/X', 'inte heller låtskrivare')
+check(m_('Eminem, Rihanna, A. Grant', 'Eminem - Love The Way You Lie ft. Rihanna'), 'Eminem, Rihanna', 'en gäst som titeln nämner får vara med'); check(m_('Earth, Wind & Fire, Maurice White', 'September'), 'Earth, Wind & Fire', 'komma i bandnamnet är inte flera artister')
+check(m_('Simon & Garfunkel', 'x'), 'Simon & Garfunkel', 'en duo med & lämnas hel'); check(m_('', 'x'), '', 'ingen artist är fortfarande ingen')
+check(w('y', job={'artist': 'Eurythmics, Annie Lennox, Dave Stewart', 'name': 'Sweet Dreams'}), ('Eurythmics', 'Sweet Dreams'), 'gäller även låtar från en spellista'); check(w('y', job={'artist': 'Elton John, Kiki Dee', 'name': 'B', 'keep': True}), ('Elton John, Kiki Dee', 'B'), 'ett namn som redan står på låten ändras inte')
 import numpy as np, same
 r = np.random.default_rng(1); R = same.RATE
 def music(seed, secs=60, late=0):

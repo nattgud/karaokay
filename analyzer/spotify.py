@@ -185,6 +185,29 @@ def fold(x):
     return ' '.join(re.sub(r"[^\w]+", ' ', re.sub(r"[\u0300-\u036f'’´`]", '', x)).split())
 
 
+COMMA = re.compile(r"(earth, wind (&|and) fire|tyler, the creator|blood, sweat (&|and) tears|emerson, lake (&|and) (palmer|powell)|peter, paul (&|and) mary|crosby, stills(, nash)?( (&|and) (nash|young))?|dave dee, dozy, beaky, mick (&|and) tich)(?=,|$)", re.I)
+
+
+def names(artists):
+    """'Eminem, Rihanna' -> ['Eminem', 'Rihanna']. Några band har komma i namnet."""
+    m = COMMA.match(artists.strip())
+    first, left = (m[0], artists.strip()[m.end():]) if m else ('', artists)
+    return [x for x in [first, *(p.strip() for p in left.split(','))] if x]
+
+
+def main(artists, text=''):
+    """Artisten eller bandet. Spotify och YouTube räknar också upp bandmedlemmar och låtskrivare, med den riktiga artisten först.
+    En gäst eller duettpartner följer med om titeln säger det: 'ft. Rihanna'."""
+    l, t = names(artists), f' {fold(text)} '
+    if not l:
+        return ''
+    out = l[:1]
+    for x in l[1:]:
+        if fold(x) and re.search(rf' (feat|ft|featuring|with|and|och|med|x|duet|duett) (the )?{re.escape(fold(x))} ', t):
+            out.append(x)
+    return ', '.join(out)
+
+
 def core(title):
     """Titeln utan '- Remastered 2011' och '(feat. …)'"""
     return re.sub(r'\s*[(\[](feat|ft|with)\b[^)\]]*[)\]]', '', re.split(r'\s+[-–—]\s+', title)[0], flags=re.I).strip() or title
@@ -197,7 +220,7 @@ def choose(hits, title, channel='', duration=0):
     full, plain = fold(title), fold(re.sub(r'[(\[][^)\]]*[)\]]', ' ', title))
     chan, best, top = fold(channel).replace(' ', ''), None, 0
     for h in hits:
-        t, a = fold(core(h['title'])), re.sub(r'^the ', '', fold(h['artist'].split(',')[0]))
+        t, a = fold(core(h['title'])), re.sub(r'^the ', '', fold((names(h['artist']) or [''])[0]))
         bare = fold(re.sub(r'[(\[][^)\]]*[)\]]', ' ', core(h['title']))) or t
         if not t or not a:
             continue

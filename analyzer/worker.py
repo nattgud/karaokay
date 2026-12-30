@@ -195,18 +195,19 @@ def search(q):
 
 def whose(job, i):
     """Artist och titel för en video. Den som laddade upp den räknas aldrig som artist. Högst en fråga till Spotify per låt."""
+    import spotify
     video = i.get('title') or job['title']
     if job.get('artist') and job.get('name'):  # vald ur en lista, eller namnet ska behållas
-        return job['artist'], job['name'] + extra(video, job['name'])
+        who = job['artist'] if job.get('keep') else spotify.main(job['artist'], f"{job['name']} {video}")  # keep: namnet som redan står på låten
+        return who, job['name'] + extra(video, job['name'])
     artist, title = split_title(video)
     if i.get('track') and i.get('artist'):  # skivbolagets egna uppgifter
-        artist, title = i['artist'], i['track'] + extra(video, i['track'])
-    import spotify
-    first = artist.split(',')[0].strip()
+        artist, title = spotify.main(i['artist'], video), i['track'] + extra(video, i['track'])
+    first = (spotify.names(artist) or [''])[0]
     h = spotify.choose(spotify.look(f'{first} {title}'.strip()), f'{first} - {title}' if i.get('track') and i.get('artist') else video, i.get('channel') or '', i.get('duration') or 0)
     if h:
         name = spotify.core(h['title'])
-        artist, title = h['artist'], name + extra(video, name)
+        artist, title = spotify.main(h['artist'], f"{h['title']} {video}"), name + extra(video, name)
     return artist, title
 
 
