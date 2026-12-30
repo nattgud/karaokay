@@ -5,7 +5,7 @@ Direkt på en fil:  python analyze.py låt.mp3 utmapp "Titel" "Artist"
 import json, os, subprocess, sys, time
 import numpy as np
 import imageio_ffmpeg
-import harmony
+import harmony, melody
 from melody import clean, measure
 
 FF = imageio_ffmpeg.get_ffmpeg_exe()
@@ -57,6 +57,25 @@ def separate(x, progress):
     return stems
 
 
+def ear():
+    """Laddar textmodellen direkt till grafikkortet. whisper.load_model packar annars upp den i datorns minne först, dubbelt så stor, och det tar över 3 GB."""
+    import torch, whisper
+    from unittest import mock
+    from whisper.model import ModelDimensions, Whisper
+    if not torch.cuda.is_available():
+        return whisper.load_model('small')
+    root = os.path.join(os.getenv('XDG_CACHE_HOME') or os.path.join(os.path.expanduser('~'), '.cache'), 'whisper')
+    c = torch.load(whisper._download(whisper._MODELS['turbo'], root, False), map_location='cuda', weights_only=True)
+    with torch.device('meta'), mock.patch.object(torch.Tensor, 'to_sparse', lambda s: s):  # bara formen, utan innehåll
+        m = Whisper(ModelDimensions(**c['dims']))
+    full = ('_ln.', 'ln_post.', 'decoder.ln.', 'embedding')  # räknas i full noggrannhet, precis som förut
+    m.load_state_dict({k: v.to(torch.float32 if any(x in k for x in full) else v.dtype) for k, v in c['model_state_dict'].items()}, assign=True)
+    n = m.dims.n_text_ctx
+    m.decoder.register_buffer('mask', torch.full((n, n), -np.inf, device='cuda').triu_(1), persistent=False)
+    m.set_alignment_heads(whisper._ALIGNMENT_HEADS['turbo'])
+    return m.to('cuda')
+
+
 def language(m, y):
     """Whisper gissar annars språk på de första 30 sekunderna, som ofta är intro. Här röstar de sex mest sjungna partierna."""
     import torch, whisper
@@ -79,7 +98,7 @@ def listen(voc):
     y = librosa.resample(voc.mean(0), orig_sr=SR, target_sr=16000).astype(np.float32)
     cuda = torch.cuda.is_available()
     try:
-        m = whisper.load_model('turbo' if cuda else 'small')
+        m = ear()
         res = m.transcribe(y, language=language(m, y), word_timestamps=True, condition_on_previous_text=False, fp16=cuda, verbose=None)
     finally:
         m = None
@@ -116,7 +135,7 @@ def relisten(voc, holes, lang, model=None):
         return []
     y = librosa.resample(voc.mean(0), orig_sr=SR, target_sr=16000).astype(np.float32)
     cuda, out = torch.cuda.is_available(), []
-    m = model or whisper.load_model('turbo' if cuda else 'small')
+    m = model or ear()
     try:
         for a, b in holes:
             a, b = max(0, a - 0.6), min(len(y) / 16000, b + 0.6)
@@ -255,6 +274,7 @@ def contour(midi):
 
 
 def analyze(src, out, meta, progress=lambda step, pct: None):
+    global _model
     import librosa
     os.makedirs(out, exist_ok=True)
     progress('Läser låten', 10)
@@ -266,21 +286,24 @@ def analyze(src, out, meta, progress=lambda step, pct: None):
         raise RuntimeError('Låten är längre än 10 minuter')
     progress('Separerar sång och komp', 20)
     st = separate(x, progress)
+    _model = None  # det som är klart släpps direkt, så att minnet räcker till annat
     voc = st['vocals']
     back = sum(v for k, v in st.items() if k != 'vocals')
     peak = max(np.abs(back).max(), np.abs(back + voc).max(), 1e-6)
     gain = min(0.95 / peak, 4)
-    voc, back = voc * gain, back * gain
+    voc, back, harm = voc * gain, back * gain, (st['other'] + st['bass']) * gain
+    del st
     progress('Följer melodin', 55)
     midi, sure, fine = measure(voc, SR)
+    melody._nets.clear()
     progress('Hittar takt, tonart och ackord', 75)
-    harm = (st['other'] + st['bass']) * gain
     y = librosa.resample(harm.mean(0), orig_sr=SR, target_sr=22050)
     tuning = float(librosa.estimate_tuning(y=y, sr=22050, bins_per_octave=12))
     notes = to_notes(midi, tuning)
     if sum(n['d'] for n in notes) < 5:
         raise RuntimeError('Hittade ingen sång i låten. Välj en version med sång, inte en karaokeversion.')
     bpm, beats, key, chords, chroma, tune, full, paced = beats_and_chords(harm, x, notes)
+    del harm, x, y
     progress('Lyssnar på ackorden', 80)
     try:
         chords = harmony.chords(full, np.array(beats), dur, tune, chords)

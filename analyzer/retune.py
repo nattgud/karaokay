@@ -7,11 +7,8 @@ import requests
 
 
 def gpu():
-    try:
-        import torch
-        return torch.cuda.is_available()
-    except Exception:
-        return False
+    import shutil  # torch laddas inte här, det tar för mycket minne
+    return bool(shutil.which('nvidia-smi'))
 
 
 def tones(vocals, backing, tuning, pcs, heard, lyrics):

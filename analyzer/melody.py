@@ -41,12 +41,19 @@ def to_midi(f):
     return 69 + 12 * np.log2(np.maximum(f, 1) / 440)
 
 
+def lean(ort):
+    """Lämnar tillbaka minnet efter varje bit i stället för att spara det till nästa"""
+    o = ort.SessionOptions()
+    o.enable_cpu_mem_arena = o.enable_mem_pattern = False
+    return o
+
+
 def rmvpe(y, n):
     """Tonhöjd (MIDI, nan = ingen ton) var 10:e ms. Räknas i bitar på 30 s med 1 s överlapp, så att minnet räcker."""
     import onnxruntime as ort
     if 'rmvpe' not in _nets:
         ensure_model()
-        _nets['rmvpe'] = ort.InferenceSession(MODEL, providers=['CPUExecutionProvider'])
+        _nets['rmvpe'] = ort.InferenceSession(MODEL, lean(ort), providers=['CPUExecutionProvider'])
     out, size, pad = np.full(n, np.nan), 3000, 100
     for a in range(0, n, size):
         lo, hi = max(0, a - pad), min(n, a + size + pad)

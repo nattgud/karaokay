@@ -214,8 +214,11 @@ def serve(url, head, name, base, default, idle=lambda: True):
     threading.Thread(target=lib.mover, daemon=True).start()
     takes = Takes(lib, base, idle)
     threading.Thread(target=takes.loop, args=(url, head), daemon=True).start()
-    threading.Thread(target=Retune(lib, idle).loop, args=(url, head), daemon=True).start()
-    threading.Thread(target=Pitch(lib).loop, args=(url, head), daemon=True).start()
+    from apart import Apart
+    calm = Retune(lib, idle)
+    calm.make, calm.beat = (lambda *a: Apart().run('tones', *a)), (lambda *a: Apart().run('pace', *a))
+    threading.Thread(target=calm.loop, args=(url, head), daemon=True).start()
+    threading.Thread(target=Pitch(lib, apart=Apart(180)).loop, args=(url, head), daemon=True).start()
     while True:
         try:
             r = requests.post(f'{url}/worker/files/next', json={'name': name, 'takes': takes.count, **lib.info()}, headers=head, timeout=30)

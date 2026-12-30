@@ -13,7 +13,7 @@ import yt_dlp
 import power
 from files import serve
 from spotify import playlist
-from pitch import step_aside
+from apart import Apart
 from lyrics import KIND, extra, find, split_title
 
 URL = os.environ.get('KARAOKAY_URL', 'http://localhost:3200').rstrip('/')
@@ -87,26 +87,22 @@ def watch():
 
 def measure_speed():
     """Provkör det tyngsta steget en gång och minns resultatet"""
-    import torch
-    me['gpu'] = torch.cuda.get_device_name(0) if torch.cuda.is_available() else ''
-    path, who = os.path.join(HERE, 'models', 'speed.json'), me['gpu'] or 'cpu'
+    path, g = os.path.join(HERE, 'models', 'speed.json'), smi()
     try:
         with open(path, encoding='utf8') as f:
-            me['speed'] = json.load(f)[who]
+            old = json.load(f)
+        who = g[0] if g else 'cpu'
+        if who in old:
+            me['speed'], me['gpu'] = old[who], who if g else ''
             return
-    except (OSError, ValueError, KeyError):
+    except (OSError, ValueError):
         pass
     print('Mäter hur snabb datorn är ...')
-    import numpy as np
-    from analyze import separate
-    x = np.random.default_rng(1).normal(0, .1, (2, 44100 * 10)).astype(np.float32)
-    separate(x, print)  # första gången laddas modellen
-    a = time.time()
-    separate(x, print)
-    me['speed'] = round((time.time() - a) / 10 * 4.6, 3)  # hela analysen tar ungefär 4,6 gånger så lång tid
+    me['gpu'], secs = Apart().run('speed')
+    me['speed'] = round(secs * 4.6, 3)  # hela analysen tar ungefär 4,6 gånger så lång tid
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, 'w', encoding='utf8') as f:
-        json.dump({who: me['speed']}, f)
+        json.dump({me['gpu'] or 'cpu': me['speed']}, f)
     print(f"En låt på fyra minuter tar ungefär {max(1, round((20 + 240 * me['speed']) / 60))} min")
 
 
@@ -280,7 +276,6 @@ def pick(job, tmp, progress):
 
 def song(job, tmp, progress):
     progress('Startar', 1)
-    from analyze import analyze
     meta = {'id': job['songId'], 'title': job['title'], 'artist': ''}
     if job.get('yt'):
         progress('Hämtar från YouTube', 3)
@@ -312,7 +307,7 @@ def song(job, tmp, progress):
         if tag:
             meta['tag'] = tag
     out = os.path.join(tmp, 'out')
-    secs = analyze(src, out, meta, progress)['duration']
+    secs = Apart().run('analyze', src, out, meta, say=progress)
     names = sorted(os.listdir(out), key=lambda n: n == 'song.json')  # song.json sist: då finns resten redan
     for k, n in enumerate(names):
         progress('Laddar upp', 92 + k)
@@ -359,8 +354,6 @@ def handle(job):
             return
         if not ok:
             raise RuntimeError('Servern har gett låten till en annan dator')
-        power.apply()
-        step_aside()  # någon väntar på en ny tonart
 
     def beat():  # visar servern att vi lever under långa steg
         while not stop.wait(15):

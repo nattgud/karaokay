@@ -12,6 +12,7 @@ const next = () => post('next/song', { name: 'Test', speed: 1 }), work = async (
 try {
   await call('join', { name: 'Anna' }); await call('pick', { id: 'yt-aaaaaaaaaaa' }); let n = next(); await wait(200); const m = await call('match', { song: 'yt-aaaaaaaaaaa', yt: 'bbbbbbbbbbb', keep: true }); let j = await n;
   check(m.ok && j.yt === 'bbbbbbbbbbb' && j.songId === 'yt-bbbbbbbbbbb' && fs.existsSync(at('yt-aaaaaaaaaaa')), 'ett nytt klipp startar en ny analys, och den gamla låten finns kvar så länge');
+  check(/analyseras just nu/.test((await call('match', { song: 'yt-aaaaaaaaaaa', yt: 'fffffffffff' })).error) && jobs.list.length === 1 && jobs.list[0].songId === 'yt-bbbbbbbbbbb' && jobs.list[0].from === 'yt-aaaaaaaaaaa', 'klippet går inte att byta medan låten analyseras');
   await work(j, { title: 'Klippets titel', artist: 'Kanalen' }); const b = songs.find((x) => x.id === 'yt-bbbbbbbbbbb'); check(b?.title === 'Rätt namn' && b.artist === 'Bandet' && b.genre === 'Visor' && !songs.some((x) => x.id === 'yt-aaaaaaaaaaa') && !fs.existsSync(at('yt-aaaaaaaaaaa')), 'klippet tar över låten med namn och genre');
   check(room.queue[0]?.id === 'yt-bbbbbbbbbbb' && (await call('top', { id: 'yt-bbbbbbbbbbb' })).top[0]?.name === 'Anna', 'platsen i kön och topplistan följer med');
   check(!(await call('match', { song: 'up-0123456789ab', yt: 'ccccccccccc' })).ok && !jobs.list.length && fs.existsSync(at('up-0123456789ab')), 'en uppladdad fil byts aldrig mot ett klipp');

@@ -4,7 +4,7 @@ Processorn begränsas till en del av kärnorna. Grafikkortet får vila mellan st
 """
 import os, sys, threading, time
 
-from pitch import want
+import pitch
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SHARE = {'full': 1, 'half': 0.5, 'low': 0.25, 'off': 0.25}  # off: gör klart låten den har, tar sedan inga nya
@@ -19,11 +19,24 @@ def use(level):
     now['level'] = level
     print('Fart:', level)
     apply()
+    import apart
+    apart.level(level)
     try:  # ikonen visar vad som är valt
         with open(os.path.join(HERE, 'power'), 'w', encoding='utf8') as f:
             f.write(level)
     except OSError:
         pass
+
+
+def cores():
+    """Alla kärnor datorn har, även när vi just nu håller oss till några av dem"""
+    if now['cores'] is None:
+        try:
+            import psutil
+            now['cores'] = psutil.Process().cpu_affinity()
+        except Exception:  # finns inte på alla system
+            pass
+    return now['cores']
 
 
 def apply():
@@ -32,8 +45,7 @@ def apply():
     try:
         import psutil
         p = psutil.Process()
-        if now['cores'] is None:
-            now['cores'] = p.cpu_affinity()
+        cores()
         keep = now['cores'][:max(1, round(len(now['cores']) * share))]
         if p.cpu_affinity() != keep:
             p.cpu_affinity(keep)
@@ -56,7 +68,7 @@ def apply():
 def rest(*_):
     """Efter varje bit på grafikkortet: vila så länge att vi bara använder vår del av tiden"""
     share, t = SHARE[now['level']], time.perf_counter()
-    if share == 1 or want.is_set():  # någon väntar på att få sjunga i en ny tonart: då går det för fullt
+    if share == 1 or pitch.want.is_set():  # någon väntar på att få sjunga i en ny tonart: då går det för fullt
         mine.t = None
         return
     last = getattr(mine, 't', None)

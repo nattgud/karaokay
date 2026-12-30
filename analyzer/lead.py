@@ -197,7 +197,11 @@ def melody(mix, voc, sr, full, tuning, pcs, heard, lines, progress=lambda p: Non
     from analyze import to_notes
     from melody import clean, measure
     full = full or measure(voc, sr)
-    own = measure(lead(mix, progress), sr)
+    global _net
+    voice = lead(mix, progress)
+    del mix
+    _net = None  # behövs inte mer för den här låten
+    own = measure(voice, sr)
     (midi, sure, fine), part = splice(own, full, [(w['t'], w['d']) for x in lines for w in x['words']])
     notes = clean(to_notes(midi, tuning), midi, sure, fine, tuning, pcs, heard, [(x['t'], x['d']) for x in lines])
     print(f'Huvudsångaren: {len(notes)} toner, kören tar över i {part:.1%} av låten')

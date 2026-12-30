@@ -63,8 +63,8 @@ def split(x, say, wait):
 
 
 class Pitch:
-    def __init__(self, lib, drums=drums):
-        self.lib, self.drums, self.last = lib, drums, (None, None)  # den senaste låtens trummor: provar man flera tonarter går nästa fortare
+    def __init__(self, lib, drums=drums, apart=None):
+        self.lib, self.drums, self.apart, self.last = lib, drums, apart, (None, None)  # den senaste låtens trummor: provar man flera tonarter går nästa fortare
 
     def make(self, back, voc, mark, semis, out, say):
         import numpy as np
@@ -124,7 +124,15 @@ class Pitch:
                             q.raise_for_status()
                             for c in q.iter_content(1 << 18):
                                 f.write(c)
-                self.make(src['backing'], src['vocals'], (job['song'], job['mark']), job['semis'], tmp, lambda p: pct.__setitem__(0, p))
+                what, say = (src['backing'], src['vocals'], (job['song'], job['mark']), job['semis'], tmp), lambda p: pct.__setitem__(0, p)
+                if self.apart:
+                    import apart
+                    try:
+                        self.apart.run('key', *what, say=say)
+                    finally:
+                        apart.want.clear()  # om det stängdes mitt i ska analysen inte vänta
+                else:
+                    self.make(*what, say)
                 for i, n in enumerate(('ref_b.pcm', 'ref_v.pcm', 'vocals.ogg', 'backing.ogg')):
                     with open(os.path.join(tmp, n), 'rb') as f:
                         requests.put(f'{base}/{n}', data=f, headers=head, timeout=600).raise_for_status()
