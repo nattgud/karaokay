@@ -10,6 +10,7 @@ import { Keep, blend, pack } from './keep.js';
 import { decode } from './ultrastar.js';
 import { kind, match } from './folder.js';
 import { toast } from './toast.js';
+import { genres } from './genre.js';
 import './help.js';
 import { pager } from './pager.js';
 import { waits, soon } from './eta.js';
@@ -118,11 +119,19 @@ function phone() {
     }
   }
   const dlg = $('#p-song'), dact = (f) => act(async (e) => { dlg.close(); await f(e); });
-  async function openSong(id) { const s = songs.find((x) => x.id === id); if (!s) return; openId = id; $('#d-title').textContent = s.title; $('#d-info').textContent = [s.artist, s.key, s.bpm && `${Math.round(s.bpm)} bpm`, fmt(s.duration), s.text ? 'med sångtext' : 'utan sångtext'].filter(Boolean).join(' · '); $('#d-top').innerHTML = ''; $('#d-words').hidden = $('#d-edit').hidden = !full; $('#d-edit').href = `${BASE}edit.html?id=${encodeURIComponent(id)}`; $('#d-redo').hidden = !full || !id.startsWith('yt-') || !jobs.online; $('#d-del').hidden = !full || id === 'demo'; dlg.showModal(); const { top } = await net.call('top', { id }); if (openId === id) $('#d-top').innerHTML = top.map((x) => `<li><span>${esc(x.name)} <small>${LEVELS[x.level] || ''} ${esc(x.at)}</small></span><b>${num(x.pts)} p</b></li>`).join('') || '<li><small>Ingen har sjungit den än.</small></li>'; }
+  async function openSong(id) { const s = songs.find((x) => x.id === id); if (!s) return; openId = id; $('#d-title').textContent = s.title; $('#d-info').textContent = [s.artist, s.genre, s.key, s.bpm && `${Math.round(s.bpm)} bpm`, fmt(s.duration), s.text ? 'med sångtext' : 'utan sångtext'].filter(Boolean).join(' · '); $('#d-top').innerHTML = ''; $('#d-about').hidden = $('#d-words').hidden = $('#d-edit').hidden = !full; $('#d-edit').href = `${BASE}edit.html?id=${encodeURIComponent(id)}`; $('#d-redo').hidden = !full || !id.startsWith('yt-') || !jobs.online; $('#d-del').hidden = !full || id === 'demo'; dlg.showModal(); const { top } = await net.call('top', { id }); if (openId === id) $('#d-top').innerHTML = top.map((x) => `<li><span>${esc(x.name)} <small>${LEVELS[x.level] || ''} ${esc(x.at)}</small></span><b>${num(x.pts)} p</b></li>`).join('') || '<li><small>Ingen har sjungit den än.</small></li>'; }
   $('#d-close').onclick = () => dlg.close(); dlg.onclick = (e) => { if (e.target === dlg) dlg.close(); };
   $('#d-other').onclick = dact(() => { const s = songs.find((x) => x.id === openId), w = s && s.title.replace(/(.)(\s+[-–—]\s.*|\s*[([].*)$/, '$1'); if (w) { $('#p-tabs [data-tab="find"]').click(); return openShelf({ word: w }); } }); // samma låt i körversion, live, akustisk …
-  $('#d-redo').onclick = dact(() => confirm('Analysera om låten? Ändringar du gjort i redigeraren skrivs över.') && net.call('again-analyze', { id: openId }).then(() => prep(openId, $('#d-title').textContent)));
+  $('#d-redo').onclick = dact(() => confirm('Analysera om låten? Toner och text du ändrat i redigeraren skrivs över.') && net.call('again-analyze', { id: openId }).then(() => prep(openId, $('#d-title').textContent)));
   $('#d-del').onclick = dact(() => confirm('Ta bort låten och dess topplista? Det går inte att ångra.') && net.call('delete', { id: openId }).then(() => toast('Låten är borttagen.')));
+
+  // Titel, artist och genre
+  const ab = $('#p-about'); let abId = null; $('#a-close').onclick = () => ab.close();
+  $('#d-about').onclick = dact(() => { const s = songs.find((x) => x.id === openId); if (!s) return; abId = s.id; $('#a-title').value = s.title; $('#a-artist').value = s.artist || ''; ab.showModal(); return genres($('#a-genre'), s); });
+  $('#a-form').onsubmit = act(async (e) => {
+    e.preventDefault(); const b = $('#a-ok'); b.disabled = true;
+    try { const r = await fetch(`${BASE}songs/${encodeURIComponent(abId)}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: $('#a-title').value, artist: $('#a-artist').value, genre: $('#a-genre').value }) }); if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'Det gick inte att spara'); ab.close(); toast('Sparat.'); } finally { b.disabled = false; }
+  });
 
   // Klistra in en hel låttext
   const wd = $('#p-words'), wmsg = (m, bad) => toast(m, { bad, key: 'words' });

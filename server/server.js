@@ -11,7 +11,7 @@ import express from 'express';
 import { Server } from 'socket.io';
 import { FILES, ID, Library } from './library.js';
 import { Auth } from './auth.js';
-import { Catalog } from './catalog.js';
+import { Catalog, NAMES as GENRES } from './catalog.js';
 import { Computers } from './computers.js';
 import { MAX, Member, cap, hub } from './group.js';
 import { Jobs } from './jobs.js';
@@ -62,13 +62,19 @@ app.post('/password', express.json({ limit: '2kb' }), (q, r) => {
 app.get('/songs/:id/:file', async (q, r) => {
   if (!full(q.headers) && !lobby.keyOk(q.query.k)) return r.sendStatus(403);
   if (!ID.test(q.params.id) || !FILES.has(q.params.file)) return r.sendStatus(404);
-  if (q.params.file === 'song.json') { const s = lib.get(q.params.id); r.set('Cache-Control', 'no-cache'); return s ? r.json(s) : r.sendStatus(404); }
+  if (q.params.file === 'song.json') { const s = lib.get(q.params.id); r.set('Cache-Control', 'no-cache'); if (!s) return r.sendStatus(404); const { genre, auto } = catalog.row(s); return r.json({ ...s, genre, auto }); }
   if (lib.has(q.params.id)) try { await store.need(q.params.id); } catch (e) { return r.status(503).json({ error: e.message }); }
   r.sendFile(lib.path(q.params.id, q.params.file), { maxAge: q.query.v ? '30d' : 0, dotfiles: 'allow' }, (e) => { if (e && !r.headersSent) r.sendStatus(404); });
 });
 app.get('/preview/:id', async (q, r) => { // Lyssna på en låt som inte finns i spelet än
   if (!full(q.headers) && !lobby.keyOk(q.query.k)) return r.sendStatus(403); const t = lobby.lists.track(q.params.id); r.set('Cache-Control', 'no-store'); if (!t) return r.sendStatus(404);
   const u = await browse.clip(t).catch(() => ''); if (u) r.redirect(302, u); else r.sendStatus(404);
+});
+// Titel, artist och genre, utan att öppna redigeraren
+app.get('/genres', (q, r) => (full(q.headers) ? r.json([...new Set([...GENRES, ...lib.list().map((s) => s.genre)])]) : r.sendStatus(403)));
+app.patch('/songs/:id', express.json(), (q, r) => {
+  if (!full(q.headers)) return r.sendStatus(403);
+  try { lib.about(q.params.id, q.body || {}); io.emit('library', lib.list()); r.json({ ok: true }); } catch (e) { r.status(400).json({ error: e.message }); }
 });
 app.put('/songs/:id', express.json({ limit: '3mb' }), (q, r) => {
   if (!full(q.headers)) return r.sendStatus(403);
@@ -148,7 +154,7 @@ w.get('/bundle', (q, r) => r.json(pcs.bundle()));
 w.get('/upload/:id', (q, r) => (/^up-[0-9a-f]{12}$/.test(q.params.id) ? r.sendFile(path.join(uploads, q.params.id), { dotfiles: 'allow' }, (e) => { if (e && !r.headersSent) r.sendStatus(404); }) : r.sendStatus(404)));
 w.put('/song/:id/:file', async (q, r) => {
   const { id, file } = q.params; if (!ID.test(id) || !FILES.has(file)) return r.sendStatus(400); const jd = jobs.owns(q.headers['x-job'], who(q)) && jobs.jobs.get(q.headers['x-job']).data; if (jd?.songId !== id) return r.sendStatus(409); const to = jd.group ? path.join(GDIR, id, file) : lib.path(id, file), tmp = `${to}.part`;
-  try { fs.mkdirSync(path.dirname(to), { recursive: true }); await pipeline(q, cap(MAX), fs.createWriteStream(tmp)); fs.renameSync(tmp, to); r.json({ ok: true }); } catch (e) { fs.rmSync(tmp, { force: true }); r.status(500).json({ error: e.message }); }
+  try { fs.mkdirSync(path.dirname(to), { recursive: true }); await pipeline(q, cap(MAX), fs.createWriteStream(tmp)); if (file === 'song.json' && !jd.group) lib.carry(id, tmp); fs.renameSync(tmp, to); r.json({ ok: true }); } catch (e) { fs.rmSync(tmp, { force: true }); r.status(500).json({ error: e.message }); }
 });
 
 app.get('/vendor/socket.io.js', (q, r) => r.sendFile(path.join(ROOT, 'node_modules/socket.io-client/dist/socket.io.esm.min.js')));

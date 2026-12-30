@@ -211,12 +211,16 @@ def song(job, tmp, progress):
             artist, title = i['artist'], i['track'] + extra(i.get('title') or '', i['track'])
         meta.update(title=title, artist=artist, image=f"https://i.ytimg.com/vi/{job['yt']}/mqdefault.jpg")
     else:
-        meta['artist'], meta['title'] = split_title(job['title'])
         src = os.path.join(tmp, 'src')
         with requests.get(f"{URL}/worker/upload/{job['upload']}", headers=HEAD, stream=True, timeout=60) as r:
             r.raise_for_status()
             with open(src, 'wb') as f:
                 shutil.copyfileobj(r.raw, f)
+        import tags
+        from analyze import FF
+        meta['artist'], meta['title'], tag = tags.about(tags.read(FF, src), job['title'])
+        if tag:
+            meta['tag'] = tag
     out = os.path.join(tmp, 'out')
     secs = analyze(src, out, meta, progress)['duration']
     names = sorted(os.listdir(out), key=lambda n: n == 'song.json')  # song.json sist: då finns resten redan

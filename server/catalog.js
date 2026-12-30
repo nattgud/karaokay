@@ -7,6 +7,9 @@ const DAY = 864e5, wait = (ms) => new Promise((r) => setTimeout(r, ms));
 export const THEMES = { karaoke: ['Karaokeklassiker', 'karaoke classics', 'karaoke party'], rock: ['Rockhymner', 'classic rock anthems', 'rock classics'], ballad: ['Powerballader', 'power ballads'], love: ['Kärlekslåtar', 'best love songs of all time'], heart: ['Olycklig kärlek', 'heartbreak songs'], party: ['Festlåtar', 'party anthems'], happy: ['Må bra', 'feel good hits'], road: ['Bilresan', 'road trip songs'], summer: ['Sommar', 'summer hits'], girl: ['Girl power', 'girl power'], metal: ['Metalklassiker', 'metal classics'], film: ['Film', 'movie soundtracks'], disney: ['Disney', 'disney hits'], musical: ['Musikal', 'musicals broadway'], euro: ['Eurovision och Mello', 'eurovision winners', 'melodifestivalen'], duet: ['Duetter', 'best duets'], xmas: ['Jul', 'christmas hits', 'julmusik'] };
 const GENRES = [[/metal|hard rock|hårdrock/i, 'Hårdrock och metal'], [/alternativ|indie|punk|grunge/i, 'Alternativ'], [/hip.?hop|rap/i, 'Hiphop'], [/r&b|soul|funk/i, 'R&B och soul'], [/dance|electro|house|techno|disco/i, 'Dance'], [/country/i, 'Country'], [/folk|celtic|singer/i, 'Visor och folk'], [/jazz|blues/i, 'Jazz och blues'], [/reggae|ska\b/i, 'Reggae'], [/latin|salsa/i, 'Latin'], [/classic(al)?\b|klassisk|opera|vocal/i, 'Klassiskt'], [/soundtrack|film|musical|children|barn|disney/i, 'Film och musikal'], [/holiday|christmas|jul/i, 'Jul'], [/rock/i, 'Rock'], [/pop/i, 'Pop']];
 export const genre = (x) => GENRES.find(([r]) => r.test(x || ''))?.[1] || null;
+export const NAMES = [...new Set(GENRES.map(([, n]) => n))];
+// Genren i filens metadata samlas i samma grupper när det går, annars gäller den som den är
+const tagged = (x) => genre(x) || (x ? x[0].toUpperCase() + x.slice(1) : null);
 export const norm = (x) => String(x || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/&/g, ' and ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 // Titeln utan tillägg som (2015 Remaster), [Official Video] och feat.
 export const bare = (x) => { const t = String(x || '').replace(/[[(][^\])]*[\])]/g, ' ').replace(/\s[-–]\s.*(remaster|version|live|video|edit|mix|lyric|audio).*$/i, '').replace(/\s(feat|ft)\.?\s.*$/i, '').replace(/[^\p{L}\p{N}\p{P}\p{Zs}$+]/gu, '').replace(/\s+/g, ' ').trim(); return t || String(x || ''); };
@@ -30,11 +33,11 @@ export class Catalog {
   }
   save() { fs.writeFileSync(`${this.file}.part`, JSON.stringify(this.d)); fs.renameSync(`${this.file}.part`, this.file); }
   // Rätt namn på låten. Det som någon själv har ändrat i redigeraren rörs inte.
-  names(id, s) { const c = this.d.songs[id]; return c?.name && c.src === `${s.artist}|${s.title}` && !this.lib.edited(id) ? { ...c.name, title: named(c.name.title, version(s.title)) } : null; } // en körversion ska inte se ut som originalet
+  names(id, s) { const c = this.d.songs[id]; return c?.name && c.src === `${s.artist}|${s.title}` && !s.named && !this.lib.edited(id) ? { ...c.name, title: named(c.name.title, version(s.title)) } : null; } // en körversion ska inte se ut som originalet
   row(r) {
     const c = this.d.songs[r.id] || {}, th = []; if (c.key) for (const k in THEMES) if (this.d.themes[k]?.keys?.includes(c.key)) th.push(THEMES[k][0]);
     if (c.year) th.push(c.year < 1960 ? 'Före 60-talet' : c.year < 2000 ? `${Math.floor(c.year / 10) * 10 - 1900}-tal` : `${Math.floor(c.year / 10) * 10}-tal`); if (r.lang === 'sv') th.push('Svenska låtar');
-    return { ...r, genre: c.genre || 'Övrigt', year: c.year || null, pop: c.pop || 0, themes: th };
+    const { tag, named: _, ...o } = r, auto = c.genre || tagged(tag) || 'Övrigt'; return { ...o, genre: r.genre || auto, ...(r.genre && { auto }), year: c.year || null, pop: c.pop || 0, themes: th };
   }
   async deezer(path, q) { const o = await this.get(`https://api.deezer.com/${path}?${new URLSearchParams(q)}`); await wait(this.gap / 16); if (o.error) throw new Error(o.error.message || 'Deezer'); return o; }
   async song(id, s) {

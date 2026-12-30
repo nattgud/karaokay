@@ -2,6 +2,7 @@
 import { chordTones, keyOf, NAMES } from './chords.js';
 import { $, $$, esc, fmt } from './ui.js';
 import { toast } from './toast.js';
+import { genres } from './genre.js';
 import './help.js';
 import { lineParts } from './parts.js';
 import { Net } from './net.js';
@@ -31,7 +32,7 @@ const info = (n) => `${n.g ? 'Rytm (growl eller rap)' : name(n.m)} · ${grid.pla
 
 async function load() {
   const r = await fetch(`${BASE}songs/${encodeURIComponent(id)}/song.json`, { cache: 'no-store' }); if (!r.ok) return msg(r.status === 403 ? 'Logga in på startsidan först.' : 'Låten finns inte.', true);
-  s = await r.json(); s.lyrics ||= []; $('#title').value = s.title; $('#artist').value = s.artist || ''; document.title = `${s.title} – Karaokay`; grid = new T.Grid(s);
+  s = await r.json(); s.lyrics ||= []; $('#title').value = s.title; $('#artist').value = s.artist || ''; document.title = `${s.title} – Karaokay`; grid = new T.Grid(s); genres($('#genre'), s);
   $('#key').innerHTML = [0, 1].map((m) => NAMES.map((n, i) => `<option value="${i}:${m}">${n} ${m ? 'moll' : 'dur'}</option>`).join('')).join(''); const [n, m] = s.key.name.split(' '); $('#key').value = `${NAMES.indexOf(n)}:${m === 'moll' ? 1 : 0}`;
   $('#tools').hidden = $('#rev').hidden = false; for (const k of ['#w-pitch', '#w-time', '#w-make']) $(k).disabled = !s.contour; range(); px = Math.max(60, Math.min(160, cv.clientWidth / 7)); if (s.notes.length) { t = Math.max(0, s.notes[0].t - 1); center(s.notes[0].t); } lines(); changed(); requestAnimationFrame(draw);
 }
@@ -224,7 +225,7 @@ $('#usf').onchange = async (e) => {
   } catch (x) { msg(x.message, true); }
 };
 // ---------- Spara ----------
-for (const k of ['#title', '#artist', '#key']) $(k).oninput = change; $('#key').onchange = () => { const [root, minor] = $('#key').value.split(':').map(Number); s.key = keyOf(root, !!minor); changed(); };
-async function save() { const [root, minor] = $('#key').value.split(':').map(Number); $('#save').disabled = true; const r = await fetch(`${BASE}songs/${encodeURIComponent(id)}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: $('#title').value, artist: $('#artist').value, key: { root, minor: !!minor }, notes: s.notes, chords: s.chords, lyrics: s.lyrics }) }).catch(() => null); if (!r?.ok) { $('#save').disabled = false; return msg((await r?.json().catch(() => null))?.error || 'Det gick inte att spara.', true); } dirty = false; msg('Sparat.'); }
+for (const k of ['#title', '#artist', '#genre', '#key']) $(k).oninput = change; $('#key').onchange = () => { const [root, minor] = $('#key').value.split(':').map(Number); s.key = keyOf(root, !!minor); changed(); };
+async function save() { const [root, minor] = $('#key').value.split(':').map(Number); $('#save').disabled = true; const r = await fetch(`${BASE}songs/${encodeURIComponent(id)}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: $('#title').value, artist: $('#artist').value, genre: $('#genre').value, key: { root, minor: !!minor }, notes: s.notes, chords: s.chords, lyrics: s.lyrics }) }).catch(() => null); if (!r?.ok) { $('#save').disabled = false; return msg((await r?.json().catch(() => null))?.error || 'Det gick inte att spara.', true); } dirty = false; msg('Sparat.'); }
 $('#save').onclick = save; addEventListener('beforeunload', (e) => { if (dirty) e.preventDefault(); });
 load();
