@@ -1,5 +1,6 @@
 // Mobilen: gå med, välj låt, sjung.
 import { match as certain } from './sure.js';
+import { card, facts, ytPage } from './clips.js';
 import { Net, BASE } from './net.js';
 import { Mic, devices } from './mic.js';
 import { Lane } from './lane.js';
@@ -171,13 +172,8 @@ function phone() {
   const picked = act(async (yt) => { const { title } = seen.get(yt), r = await net.call('import', { yt, title }); if (!r.queued) have(title); else prep(r.songId, title); }), have = (title) => toast(`”${title}” finns redan i spelet. Välj den under Köa låt.`);
   $('#p-hits').onclick = (e) => { const l = e.target.closest('[data-hear]'), b = e.target.closest('[data-v]'); if (l) hear(l.dataset.hear, picked); else if (b) picked(b.dataset.v); };
   // En video att välja: hela titeln, kanalen, längden, visningarna och sådant som skiljer den från originalet. t: låten den ska passa, om den är känd
-  const seen = new Map(), many = (n) => { const [d, w] = n >= 1e9 ? [1e9, 'miljarder'] : n >= 1e6 ? [1e6, 'miljoner'] : n >= 1e4 ? [1e3, 'tusen'] : [1, '']; const x = n / d; return `${(d > 1 && x < 10 ? Math.round(x * 10) / 10 : Math.round(x)).toLocaleString('sv-SE')} ${w}`.trim(); };
-  function facts(h, t) {
-    const d = t?.duration && h.duration ? Math.round(h.duration - t.duration) : null, long = h.duration > 600;
-    return `<small>${esc(h.channel)}${h.real ? ' <em class="real">Verifierad kanal</em>' : ''}</small><small>${[h.duration && fmt(h.duration), h.views ? `${many(h.views)} visningar` : ''].filter(Boolean).join(' · ')}</small>${long || d !== null || h.tags?.length ? `<span class="tags">${long ? '<i class="odd">För lång, högst 10 minuter</i>' : d === null ? '' : Math.abs(d) <= 4 ? '<i class="same">Samma längd som originalet</i>' : `<i>${Math.abs(d) < 60 ? `${Math.abs(d)} s` : `${fmt(Math.abs(d))} min`} ${d > 0 ? 'längre' : 'kortare'} än originalet</i>`}${(h.tags || []).map((x) => `<i class="odd">${esc(x)}</i>`).join('')}</span>` : ''}`;
-  }
-  const ytPage = (yt) => `https://www.youtube.com/watch?v=${encodeURIComponent(yt)}`;
-  function video(h, t, word = 'Hämta') { seen.set(h.yt, { ...h, t }); const had = songs.some((s) => s.id === `yt-${h.yt}`); return `<article class="video${had ? ' had' : ''}"><button class="shot" type="button" data-hear="${esc(h.yt)}" aria-label="Lyssna på ${esc(h.title)}"><img src="${esc(h.image)}" alt="" loading="lazy"><span aria-hidden="true">▶</span></button><div class="about"><b>${esc(h.title)}</b>${facts(h, t)}</div><div class="do"><button class="btn" type="button" data-hear="${esc(h.yt)}">Lyssna</button><a class="btn" href="${ytPage(h.yt)}" target="_blank" rel="noopener">YouTube</a><button class="btn main" type="button" data-v="${esc(h.yt)}" ${had || h.duration > 600 ? 'disabled' : ''}>${had ? 'Finns redan' : word}</button></div></article>`; }
+  const seen = new Map();
+  function video(h, t, word = 'Hämta') { seen.set(h.yt, { ...h, t }); return card(h, t, word, songs.some((s) => s.id === `yt-${h.yt}`)); }
   // Lyssna innan man väljer. Videon spelas i en egen ruta, så att den inte bryts när listan bakom ritas om
   const watch = $('#p-watch'); let chosen = null, turnClip = 0; const hush = () => { $('#h-film').innerHTML = ''; turnClip++; for (const a of [$('#h-sound'), $('#h-voice')]) { a.pause(); if (a.hasAttribute('src')) { a.removeAttribute('src'); a.load(); } } if (watch.open) watch.close(); }; /* tystnar direkt */ watch.onclose = () => { if (!watch.open) hush(); }; watch.onclick = (e) => { if (e.target === watch) hush(); }; $('#h-close').onclick = hush; $('#h-pick').onclick = () => { hush(); chosen?.(); };
   function hear(yt, pick, word = 'Hämta den här') { const h = seen.get(yt); if (!h) return; chosen = () => pick(yt); $('#h-clip').hidden = true; const had = songs.some((s) => s.id === `yt-${yt}`); $('#h-pick').textContent = had ? 'Finns redan' : word; $('#h-open').textContent = 'Öppna på YouTube'; $('#h-title').textContent = h.title; $('#h-about').innerHTML = facts(h, h.t); $('#h-open').href = ytPage(yt); $('#h-pick').disabled = had || h.duration > 600; film(yt); watch.showModal(); }
