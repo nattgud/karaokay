@@ -173,7 +173,7 @@ Alla behöver inte en egen mobil. En räcker till hela sällskapet.
 - Sångtext från [LRCLIB](https://lrclib.net) (gratis, ingen nyckel). Artist och titel skickas dit. Texten tidsätts ord för ord med det Whisper hör i låten, och finns ingen text som stämmer används Whispers egen. Flera utgåvor av texten jämförs, och den som täcker mest av sången vinner. Det som hörs tydligt men saknas i texten läggs till.
 - Spara din egen sång: tryck **Spara din sång** efter låten. Mobilen blandar din röst med musiken till en ljudfil som du kan lyssna på, spara eller dela. Det går i tio minuter. Rösten finns bara i mobilens minne och skickas ingenstans för det här.
 - Vers, refräng och mellanspel märks ut på TV:ns tidslinje. Refrängen är det stycke som kommer tillbaka. Går det inte att avgöra säkert visas ingen markör.
-- Under Köa låt finns allt som går att sjunga direkt. Visa alla på en gång, eller öppna en genre, ett tema eller en artist. Det mest populära kommer först.
+- Under Köa låt finns allt som går att sjunga direkt. Visa alla på en gång, eller öppna en genre, ett tema eller en artist. Artister står i bokstavsordning med en sida för varje bokstav (The Beatles ligger på B), och låtar utan artist samlas under **Okänd**. Annars kommer det mest populära först.
 - Lyssna-knappen till vänster på varje låt spelar upp den innan du väljer: videon eller filen för låtar i spelet, och ett smakprov på en halv minut från Deezer för nya låtar (gratis, utan nyckel; bara artist och titel skickas).
 - Solo eller duett. I en duett turas sångarna om och sjunger refrängen ihop. Vem som sjunger vilken rad går att ändra i redigeraren.
 - Låtkö som alla kan fylla på, tre svårighetsgrader, topplista per låt och kvällens ställning.
