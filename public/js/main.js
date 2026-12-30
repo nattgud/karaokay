@@ -311,7 +311,7 @@ function phone() {
   let sort = store.get('visa') in SORTS ? store.get('visa') : 'all', inside = null, leaf = 0, abc = { artist: '', genre: '' };
   const part = (l) => { leaf = Math.max(0, Math.min(leaf, Math.ceil(l.length / MOST) - 1)); return l.slice(leaf * MOST, (leaf + 1) * MOST); }, turns = (n) => (n > MOST ? `<nav class="pages" aria-label="Sidor">${pager(leaf, n, MOST)}</nav>` : ''), rows = (l) => part(l).map(songRow).join('') + turns(l.length);
   // Klipp som inte är studioinspelningen: ett tryck byter dem
-  const odd = () => (full ? songs.filter((s) => (s.rec === 'live' || s.rec === 'annan')) : []);
+  const odd = () => (full ? songs.filter((s) => /^yt-/.test(s.id) && (s.rec === 'live' || s.rec === 'annan')) : []);
   function drawOdd() {
     const l = odd().sort((a, b) => (a.rec !== 'live') - (b.rec !== 'live') || byArtist(who(a), who(b))), busy = (s) => jobs.list.find((j) => j.songId === s.id || j.was?.includes(s.id)); $('#l-odd').hidden = !l.length || !!inside; if (!l.length) return; $('#o-sum').textContent = `${count(l.length)} är inte studioversionen`;
     if ($('#l-odd').open) put($('#o-list'), l.map((s) => { const j = busy(s); return `<div class="song">${ear(s)}<span><b>${esc(s.title)}</b><small>${esc(who(s))} · ${s.rec === 'live' ? 'Live' : 'Annan inspelning'}${j ? `<br>${esc(j.step)}` : ''}</small></span><button class="btn sm" type="button" data-swap="${esc(s.id)}" ${j && j.state !== 'failed' ? 'disabled' : ''}>Byt</button><button class="btn sm" type="button" data-stay="${esc(s.id)}">Behåll</button></div>`; }).join('')); $('#o-all').disabled = !jobs.online;
