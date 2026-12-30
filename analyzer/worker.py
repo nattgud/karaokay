@@ -288,11 +288,13 @@ def song(job, tmp, progress):
             if not r.get('songId'):
                 raise RuntimeError(r.get('error') or 'Servern har gett låten till en annan dator')
             job.update(yt=yt, songId=r['songId'])
-        if kind == 'live' and not re.search(KIND, title, re.I):
+        if kind == 'live' and not job.get('want') and not re.search(KIND, title, re.I):
             title += ' (Live)'
         meta['rec'] = kind or 'okänd'
         if sure is not None:
             meta['sure'] = sure
+        if job.get('want') is not None:  # versionen som är vald, tom för studioversionen
+            meta['want'] = job['want']
         if job.get('own'):  # någon har själv valt klippet
             meta['ok'] = True
         meta.update(id=job['songId'], title=title, artist=artist, image=f"https://i.ytimg.com/vi/{job['yt']}/mqdefault.jpg")
