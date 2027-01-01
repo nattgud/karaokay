@@ -1,7 +1,7 @@
 // Tonbanan: melodin rullar mot nu-linjen och sångarnas toner ritas ovanpå.
 export class Lane {
   constructor(cv) { this.cv = cv; this.song = null; this.trail = new Map(); this.path = []; this.marks = []; }
-  load(song) { this.song = song; this.tint = null; this.trail.clear(); this.balls = new Map(); this.glide(); this.look(0); }
+  load(song) { this.song = song; this.tint = null; this.trail.clear(); this.states = new Map(); this.glide(); this.look(0); }
   // Fönstret visar bara en bit av tonhöjden, så att varje steg upp och ner syns. Det glider mjukt med melodin och är framme innan tonerna ska sjungas.
   glide() {
     const N = this.song.notes, D = this.song.duration || 0, STEP = 0.1, PAD = 2, C = []; let a0 = 0;
@@ -48,7 +48,7 @@ export class Lane {
     if (free && s.chords.length && free.b - free.a > 4 && free.b - t > 1.5) { g.font = `800 ${big ? H * 0.055 : 15}px system-ui`; g.textAlign = 'center'; g.fillStyle = '#ffd23f'; g.globalAlpha = Math.max(0, Math.min(1, (t - free.a) * 2, (free.b - t - 1.5) * 2)); g.fillText(big ? 'Fritt fram! Sjung vad du vill på de gula fälten' : 'Fritt fram! Sikta på de gula fälten', W / 2, top + (big ? H * 0.06 : 16)); g.textAlign = 'left'; }
     g.globalAlpha = 1; const on = players.filter((p) => this.trail.get(p.id)?.length);
     on.forEach((p, i) => this.voice(g, p, t, { X, Y, th, row, from: t - behind, now, half: on.length > 1 ? (i ? 1 : -1) : 0 }));
-    this.pulse(g, t, { Y, th, now, top, H }); on.forEach((p) => this.ball(g, p, t, { Y, th, now, top, end })); g.restore();
+    this.pulse(g, t, { Y, th, now, top, H }); on.forEach((p) => this.arrow(g, p, { Y, th, now })); g.restore();
   }
   // Nu-linjen slår i takt med musiken. Före en ny fras krymper en ring in mot första tonen och är framme precis när man ska börja.
   pulse(g, t, { Y, th, now, top, H }) {
@@ -66,10 +66,10 @@ export class Lane {
       else { const y = v; if (!line || line.kind !== kind || Math.abs(line.p[line.p.length - 1][1] - y) > 3 || u - line.p[line.p.length - 1][0] > 0.1) { const old = line, z = old ? old.p[old.p.length - 1] : last; line = { kind, p: z && u - z[0] < 0.06 && Math.abs(z[1] - y) < 1.2 ? [z] : [] }; lines.push(line); } line.p.push([u, y]); last = [u, y]; }
       p.at = { u, m, y: last[1], hit: kind === 'hit', kind, n };
     }
-    const live = p.at && t - p.at.u < 0.3, fill = (p.ball = this.calm(p, t)).fill * p.ball.on; g.lineCap = g.lineJoin = 'round';
+    const live = p.at && t - p.at.u < 0.3, fill = (p.calm = this.calm(p, t)).fill * p.calm.on; g.lineCap = g.lineJoin = 'round';
     for (const l of lines) { // rösten utanför tonen: jämnad, så att den inte hackar
-      const q = l.p, tail = live && l === lines[lines.length - 1] && !p.at.hit && fill < 0.5, P = q.map((_, i) => { let s = 0, c = 0; for (let j = Math.max(0, i - 4); j <= Math.min(q.length - 1, i + 4); j++) { s += q[j][1]; c++; } return [X(q[i][0]), Y(i ? s / c : q[0][1])]; }); if (tail) { P.push([X(t), P[P.length - 1][1]]); } if (P.length < 4) continue;
-      const style = l.kind === 'chord'; g.strokeStyle = style ? '#ffd23f' : p.color; g.globalAlpha = style ? 0.95 : l.kind === 'scale' ? 0.6 : 0.5; g.lineWidth = th * (style ? 0.42 : 0.24); g.beginPath(); g.moveTo(P[0][0], P[0][1]); for (let i = 1; i < P.length - 1; i++) g.quadraticCurveTo(P[i][0], P[i][1], (P[i][0] + P[i + 1][0]) / 2, (P[i][1] + P[i + 1][1]) / 2); g.lineTo(P[P.length - 1][0], P[P.length - 1][1]); g.stroke();
+      const q = l.p, tail = live && l === lines[lines.length - 1] && !p.at.hit, P = q.map((_, i) => { let s = 0, c = 0; for (let j = Math.max(0, i - 4); j <= Math.min(q.length - 1, i + 4); j++) { s += q[j][1]; c++; } return [X(q[i][0]), Y(i ? s / c : q[0][1])]; }); if (tail) { P.push([X(t), P[P.length - 1][1]]); } if (P.length < 4) continue;
+      const style = l.kind === 'chord'; g.strokeStyle = style ? '#ffd23f' : p.color; g.globalAlpha = style || tail ? 0.95 : l.kind === 'scale' ? 0.6 : 0.5; g.lineWidth = th * (style ? 0.42 : tail ? 0.34 : 0.24); g.beginPath(); g.moveTo(P[0][0], P[0][1]); for (let i = 1; i < P.length - 1; i++) g.quadraticCurveTo(P[i][0], P[i][1], (P[i][0] + P[i + 1][0]) / 2, (P[i][1] + P[i + 1][1]) / 2); g.lineTo(P[P.length - 1][0], P[P.length - 1][1]); g.stroke();
     }
     const got = new Map();
     for (const r of runs) {
@@ -84,20 +84,18 @@ export class Lane {
     }
     g.globalAlpha = 1;
   }
-  // Kulans läge jämnas ut, så att den glider och tonar i stället för att blinka när rösten vinglar. on: hur synlig, fill: hur fylld (1 när tonen sitter), dir: pilen åt det håll rösten ska
+  // Skenet och pilen tonas mjukt, så att de inte blinkar när rösten vinglar. on: sjunger just nu, fill: tonen sitter, arrow och dir: pilen åt det håll rösten ska
   calm(p, t) {
-    const a = p.at, live = !!a && t - a.u < 0.3, M = (this.balls ||= new Map()); let b = M.get(p.id); if (!b || Math.abs(t - b.t) > 1) M.set(p.id, (b = { t, y: null, on: 0, fill: 0, gold: 0, dir: 0, arrow: 0, off: 0, way: 0, seen: -9 })); const dt = Math.max(0, t - b.t), to = (v, w, s) => v + (w - v) * (1 - Math.exp(-dt / s)); b.t = t;
-    if (live) { b.seen = t; if (b.y === null || b.on < 0.05) { b.y = a.y; b.fill = +a.hit; } } const show = t - b.seen < 0.35; b.on = to(b.on, show ? 1 : 0, show ? 0.05 : 0.2); if (!live) { b.off = 0; b.arrow = to(b.arrow, 0, 0.1); return b; }
-    b.y = to(b.y, a.y, 0.06); b.fill = to(b.fill, a.hit ? 1 : 0, a.hit ? 0.05 : 0.3); b.gold = to(b.gold, a.kind === 'chord' ? 1 : 0, 0.12);
+    const a = p.at, live = !!a && t - a.u < 0.3, M = (this.states ||= new Map()); let b = M.get(p.id); if (!b || Math.abs(t - b.t) > 1) M.set(p.id, (b = { t, on: 0, fill: 0, dir: 0, arrow: 0, off: 0, way: 0, seen: -9, n: null })); const dt = Math.max(0, t - b.t), to = (v, w, s) => v + (w - v) * (1 - Math.exp(-dt / s)); b.t = t;
+    if (live) { b.seen = t; if (b.on < 0.05) b.fill = +a.hit; } const show = t - b.seen < 0.35; b.on = to(b.on, show ? 1 : 0, show ? 0.05 : 0.2); if (!live) { b.off = 0; b.arrow = to(b.arrow, 0, 0.1); return b; }
+    b.fill = to(b.fill, a.hit ? 1 : 0, a.hit ? 0.05 : 0.3);
     const n = this.noteAt(t), d = n ? n.m - a.y : 0, way = a.hit || a.kind === 'chord' || !n || n.g || t < n.t - 0.05 || t > n.t + n.d || Math.abs(d) < 0.6 ? 0 : Math.sign(d); // pilen kommer först när rösten legat fel åt samma håll en stund
-    if (way && way === b.way) b.off += dt; else if (way) { b.off = 0; b.way = way; } else b.off = Math.max(0, b.off - 2 * dt); const want = b.off > 0.18; if (want && b.arrow < 0.1) b.dir = b.way; b.arrow = to(b.arrow, want && b.dir === b.way ? 1 : 0, 0.08); return b;
+    if (b.n && b.n !== n) { b.n = null; b.off = b.arrow = 0; } if (way && way === b.way) b.off = Math.min(0.26, b.off + dt); else if (way) { b.off = 0; b.way = way; } else b.off = Math.max(0, b.off - 2 * dt); const want = b.off > 0.18; if (want && b.arrow < 0.1) b.dir = b.way; if (want) b.n = n; b.arrow = to(b.arrow, want && b.dir === b.way ? 1 : 0, 0.05); return b;
   }
-  // Kulan vid nu-linjen: fylld när tonen sitter, annars ihålig med en pil åt det håll rösten ska
-  ball(g, p, t, { Y, th, now, top, end }) {
-    const b = p.ball; if (!b || b.y === null || b.on < 0.02) return; const r = th * 0.64, y = Math.max(top + r * 1.3, Math.min(end - r * 1.3, Y(b.y))), dot = (k) => { g.beginPath(); g.arc(now, y, k, 0, 7); }; // utanför fönstret stannar kulan vid kanten
-    g.fillStyle = p.color; g.globalAlpha = 0.3 * b.fill * b.on; dot(r * 1.55); g.fill(); g.globalAlpha = b.on; g.fillStyle = '#130a28'; dot(r); g.fill(); g.fillStyle = p.color; g.globalAlpha = b.on * b.fill; dot(r); g.fill();
-    g.lineWidth = Math.max(2, th * 0.14); for (const [c, k] of [[p.color, 1], ['#ffd23f', b.gold], ['#fff', b.fill]]) if (k > 0.02) { g.strokeStyle = c; g.globalAlpha = b.on * k; dot(r); g.stroke(); }
-    if (b.arrow > 0.03) { const s = b.dir > 0 ? -1 : 1, k = th * 0.5, q = y + s * (r + th * 0.35); g.globalAlpha = b.on * b.arrow; g.fillStyle = '#fff'; g.beginPath(); g.moveTo(now, q + s * k * 1.2); g.lineTo(now - k, q); g.lineTo(now + k, q); g.closePath(); g.fill(); } g.globalAlpha = 1;
+  // Pil vid tonen som ska sjungas, åt det håll rösten ska. Den sitter still vid tonen och följer inte rösten
+  arrow(g, p, { Y, th, now }) {
+    const b = p.calm; if (!b?.n || b.arrow < 0.03) return; const s = b.dir > 0 ? -1 : 1, k = th * 0.5, q = Y(b.n.m) - s * th * 1.5;
+    g.globalAlpha = b.on * b.arrow; g.fillStyle = '#fff'; g.beginPath(); g.moveTo(now, q + s * k * 1.2); g.lineTo(now - k, q); g.lineTo(now + k, q); g.closePath(); g.fill(); g.globalAlpha = 1;
   }
 }
 function bar(g, x, y, w, h, r = 0, line = false) { r = r || Math.min(h / 2, w / 2); g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); line ? g.stroke() : g.fill(); }
